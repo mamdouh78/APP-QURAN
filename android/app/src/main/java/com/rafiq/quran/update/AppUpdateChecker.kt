@@ -42,12 +42,12 @@ object AppUpdateChecker {
         OkHttpClient.Builder()
             .followRedirects(true)
             .followSslRedirects(true)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
             .build()
     }
 
-    fun repoSlug(): String = BuildConfig.GITHUB_REPOSITORY.ifBlank { "mamdouhidris78/App-Quran" }
+    fun repoSlug(): String = BuildConfig.GITHUB_REPOSITORY.ifBlank { "mamdouh78/APP-QURAN" }
 
     suspend fun checkForUpdates(currentVersionCode: Int = BuildConfig.VERSION_CODE): UpdateInfo? {
         return when (val res = checkForUpdatesDetailed(currentVersionCode)) {
@@ -62,7 +62,7 @@ object AppUpdateChecker {
             var lastHttpError: Int? = null
             var sawSuccessResponse = false
 
-            // 1) البحث عبر ملف version.json في فرع main ثم master (مع تجاهل الكاش عبر query param)
+            // 1) البحث عبر ملف version.json في فرع main ثم master (مع تجاهل الكاش)
             val cacheBuster = System.currentTimeMillis()
             for (branch in listOf("main", "master")) {
                 val url = "https://raw.githubusercontent.com/$slug/$branch/version.json?t=$cacheBuster"
@@ -90,7 +90,8 @@ object AppUpdateChecker {
                             rawDownloadUrl.isBlank() ||
                             rawDownloadUrl.contains("mamdouhidris78/RafiqAlQuran")
                         ) {
-                            "https://github.com/$slug/releases/download/latest/RafiqAlQuran-latest.apk"
+                            fetchLatestReleaseApkUrl(slug)
+                                ?: "https://github.com/$slug/releases/download/latest/RafiqAlQuran-latest.apk"
                         } else {
                             rawDownloadUrl
                         }
@@ -126,18 +127,7 @@ object AppUpdateChecker {
                     val parsedCode = parseVersionCode(tagName)
                     if (parsedCode <= currentVersionCode) return@use null
 
-                    val assets = json.optJSONArray("assets")
-                    var apkUrl: String? = null
-                    if (assets != null) {
-                        for (i in 0 until assets.length()) {
-                            val asset = assets.optJSONObject(i) ?: continue
-                            val name = asset.optString("name", "")
-                            if (name.endsWith(".apk", ignoreCase = true)) {
-                                apkUrl = asset.optString("browser_download_url", "")
-                                break
-                            }
-                        }
-                    }
+                    val apkUrl = extractApkUrl(json)
                     val htmlUrl = json.optString("html_url", "https://github.com/$slug/releases/latest")
                     val notes = json.optString("body", "").ifBlank {
                         "يتوفر إصدار جديد ($tagName) جاهز للتثبيت فوق النسخة الحالية."
@@ -163,6 +153,33 @@ object AppUpdateChecker {
                 UpdateCheckResult.NetworkError
             }
         }
+    }
+
+    private fun fetchLatestReleaseApkUrl(slug: String): String? {
+        return runCatching {
+            val req = Request.Builder()
+                .url("https://api.github.com/repos/$slug/releases/latest")
+                .header("Accept", "application/vnd.github+json")
+                .header("Cache-Control", "no-cache")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val json = JSONObject(resp.body?.string() ?: return@use null)
+                extractApkUrl(json)
+            }
+        }.getOrNull()
+    }
+
+    private fun extractApkUrl(releaseJson: JSONObject): String? {
+        val assets = releaseJson.optJSONArray("assets") ?: return null
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            val name = asset.optString("name", "")
+            if (name.endsWith(".apk", ignoreCase = true)) {
+                return asset.optString("browser_download_url", "").takeIf { it.isNotBlank() }
+            }
+        }
+        return null
     }
 
     private fun parseVersionCode(versionTag: String): Int {
@@ -197,41 +214,64 @@ object AppUpdateChecker {
             return UpdateInstallResult.PermissionRequired
         }
 
+        var httpStatusError: Int? = null
         val downloadedFile = withContext(Dispatchers.IO) {
             runCatching {
                 val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
                 val targetFile = File(updatesDir, "rafiq-update.apk")
                 if (targetFile.exists()) targetFile.delete()
 
-                val req = Request.Builder().url(downloadUrl).build()
+                val resolvedUrl = fetchLatestReleaseApkUrl(repoSlug()) ?: downloadUrl
+                val req = Request.Builder()
+                    .url(resolvedUrl)
+                    .header("Accept", "application/octet-stream")
+                    .build()
                 httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@runCatching null
+                    if (!resp.isSuccessful) {
+                        httpStatusError = resp.code
+                        return@runCatching null
+                    }
                     val body = resp.body ?: return@runCatching null
                     val totalBytes = body.contentLength()
                     var downloadedBytes = 0L
+                    var lastReportedPct = -1
 
                     body.byteStream().use { input ->
                         FileOutputStream(targetFile).use { output ->
-                            val buffer = ByteArray(8 * 1024)
+                            val buffer = ByteArray(16 * 1024)
                             var read: Int
                             while (input.read(buffer).also { read = it } != -1) {
                                 output.write(buffer, 0, read)
                                 downloadedBytes += read
-                                if (totalBytes > 0L) {
-                                    val pct = ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                val pct = if (totalBytes > 0L) {
+                                    ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(1, 100)
+                                } else {
+                                    ((downloadedBytes / 350_000L).toInt()).coerceIn(1, 95)
+                                }
+                                if (pct != lastReportedPct) {
+                                    lastReportedPct = pct
                                     withContext(Dispatchers.Main) { onProgress(pct) }
                                 }
                             }
                             output.flush()
                         }
                     }
+                    withContext(Dispatchers.Main) { onProgress(100) }
                 }
                 targetFile.takeIf { it.exists() && it.length() > 100_000L }
             }.getOrNull()
         }
 
         if (downloadedFile == null) {
-            return UpdateInstallResult.Error("تعذر تنزيل ملف التحديث من GitHub، تأكد أن المستودع عام (Public) وأن ملف APK منشور في Releases.")
+            return if (httpStatusError == 404) {
+                UpdateInstallResult.Error(
+                    "ملف التحديث غير منشور في Releases على GitHub حتى الآن (خطأ 404). تأكد أن ملف build-apk.yml يحتوي على خطوة Publish to GitHub Releases."
+                )
+            } else if (httpStatusError != null) {
+                UpdateInstallResult.Error("تعذر تنزيل التحديث من GitHub (رمز الخطأ $httpStatusError).")
+            } else {
+                UpdateInstallResult.Error("تعذر تنزيل ملف التحديث من GitHub، تأكد من اتصال الإنترنت وحاول مرة أخرى.")
+            }
         }
 
         return runCatching {

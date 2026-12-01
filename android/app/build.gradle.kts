@@ -20,7 +20,7 @@ android {
 
         val githubRepo = (System.getenv("GITHUB_REPOSITORY") ?: "")
             .trim()
-            .ifEmpty { "mamdouhidris78/App-Quran" }
+            .ifEmpty { "mamdouh78/APP-QURAN" }
         buildConfigField("String", "GITHUB_REPOSITORY", "\"$githubRepo\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

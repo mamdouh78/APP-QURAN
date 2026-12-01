@@ -41,12 +41,8 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$ALIAS_NAME" ]; then
             echo "$KEYSTORE_B64" | base64 --decode > app/upload-keystore.jks
-            cat <<EOF > keystore.properties
-          storeFile=app/upload-keystore.jks
-          storePassword=$STORE_PASS
-          keyAlias=$ALIAS_NAME
-          keyPassword=${KEY_PASS:-$STORE_PASS}
-          EOF
+            printf 'storeFile=app/upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$STORE_PASS" "$ALIAS_NAME" "${KEY_PASS:-$STORE_PASS}" > keystore.properties
             echo "has_release_key=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_release_key=false" >> "$GITHUB_OUTPUT"
