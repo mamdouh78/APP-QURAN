@@ -1,3 +1,6 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -28,13 +31,13 @@ android {
 
     signingConfigs {
         val keystorePropsFile = rootProject.file("keystore.properties")
-        val props = java.util.Properties()
+        val props = Properties()
         if (keystorePropsFile.exists()) {
-            java.io.FileInputStream(keystorePropsFile).use { props.load(it) }
+            FileInputStream(keystorePropsFile).use { props.load(it) }
         }
-        val resolvedPath = System.getenv("RELEASE_KEYSTORE_PATH")
+        val resolvedPath: String? = System.getenv("RELEASE_KEYSTORE_PATH")
             ?.takeIf { it.isNotBlank() }
-            ?: props.getProperty("storeFile")
+            ?: props.getProperty("storeFile")?.takeIf { it.isNotBlank() }
         val resolvedStoreFile = resolvedPath?.let { rootProject.file(it) }
         if (resolvedStoreFile != null && resolvedStoreFile.exists()) {
             create("release") {
