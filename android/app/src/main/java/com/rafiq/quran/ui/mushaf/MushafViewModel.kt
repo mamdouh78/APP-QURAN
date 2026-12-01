@@ -1,0 +1,1140 @@
+package com.rafiq.quran.ui.mushaf
+
+import android.content.ComponentName
+import android.content.Context
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.rafiq.quran.audio.QuranAudioService
+import com.rafiq.quran.data.db.BookmarkDao
+import com.rafiq.quran.data.db.MushafBookmarkEntity
+import com.rafiq.quran.data.model.AppThemeMode
+import com.rafiq.quran.data.model.Ayah
+import com.rafiq.quran.data.model.AyahTafsir
+import com.rafiq.quran.data.model.DownloadedSurahFile
+import com.rafiq.quran.data.model.FavoriteAyah
+import com.rafiq.quran.data.model.KhatmahDailySummary
+import com.rafiq.quran.data.model.KhatmahPlan
+import com.rafiq.quran.data.model.MushafDownloadState
+import com.rafiq.quran.data.model.MushafPageAyah
+import com.rafiq.quran.data.model.MushafPageData
+import com.rafiq.quran.data.model.Qari
+import com.rafiq.quran.data.model.QuranFontChoice
+import com.rafiq.quran.data.model.Riwayah
+import com.rafiq.quran.data.model.SurahDirectoryItem
+import com.rafiq.quran.data.model.TafsirBook
+import com.rafiq.quran.data.model.UserPreferences
+import com.rafiq.quran.data.offline.BatchDownloadProgress
+import com.rafiq.quran.data.offline.DownloadOutcome
+import com.rafiq.quran.data.offline.MushafDownloadManager
+import com.rafiq.quran.data.offline.OfflineAudioManager
+import com.rafiq.quran.data.offline.TafsirDownloadManager
+import com.rafiq.quran.data.offline.TafsirDownloadState
+import com.rafiq.quran.data.preferences.AppPreferencesDataStore
+import com.rafiq.quran.data.repository.QuranRepository
+import com.rafiq.quran.khatmah.KhatmahReminderScheduler
+import com.rafiq.quran.sensors.AmbientLightMonitor
+import com.rafiq.quran.sensors.AmbientLightReading
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import javax.inject.Inject
+
+data class ScrollToPageRequest(
+    val pageNumber: Int,
+    val requestId: Long = System.nanoTime()
+)
+
+enum class RepeatMode {
+    OFF,
+    REPEAT_AYAH,
+    REPEAT_SURAH
+}
+
+data class RepeatConfig(
+    val isAutoPlayNextEnabled: Boolean = true,
+    val repeatMode: RepeatMode = RepeatMode.OFF,
+    val repeatStartAyah: Int = 1,
+    val repeatEndAyah: Int = 5,
+    val repeatCountTarget: Int = 3,
+    val currentRepeatCount: Int = 0,
+    val continueAfterRepeat: Boolean = true
+)
+
+data class MushafUiState(
+    val currentPage: Int = 1,
+    val totalPages: Int = 604,
+    val currentSurahAyahCount: Int = 7,
+    val surahDirectory: List<SurahDirectoryItem> = emptyList(),
+    val lastReadSurahNameAr: String = "الفاتحة",
+    val scrollToPageRequest: ScrollToPageRequest? = null,
+    val mushafDownloadState: MushafDownloadState = MushafDownloadState(),
+    val qaris: List<Qari> = emptyList(),
+    val selectedRiwayahFilter: Riwayah? = null,
+    val qariSearchQuery: String = "",
+    val selectedQari: Qari? = null,
+    val tafsirBooks: List<TafsirBook> = emptyList(),
+    val activeTafsir: AyahTafsir? = null,
+    val isTafsirLoading: Boolean = false,
+    val tafsirError: String? = null,
+    val tafsirDownloadState: TafsirDownloadState = TafsirDownloadState(),
+    val favoriteTafsirs: Map<String, AyahTafsir> = emptyMap(),
+    val selectedAyahForSheet: MushafPageAyah? = null,
+    val isFullScreen: Boolean = false,
+    val zoomScale: Float = 1.0f,
+    val isPlaying: Boolean = false,
+    val playingSurahNumber: Int? = null,
+    val playingAyahNumber: Int? = null,
+    val currentPageSurahName: String = "الفاتحة",
+    val isCurrentSurahCached: Boolean = false,
+    val statusMessage: String? = null,
+    val downloadedFiles: List<DownloadedSurahFile> = emptyList(),
+    val activeDownloads: Set<String> = emptySet(),
+    val batchDownloadProgress: BatchDownloadProgress? = null,
+    val preferences: UserPreferences = AppPreferencesDataStore.DEFAULT_PREFERENCES,
+    val repeatConfig: RepeatConfig = RepeatConfig(),
+    val isAutoNightActive: Boolean = false,
+    val ambientLux: Float = 150f,
+    val khatmahPlan: KhatmahPlan = KhatmahPlan(),
+    val khatmahSummary: KhatmahDailySummary = KhatmahDailySummary(),
+    val bookmarks: List<MushafBookmarkEntity> = emptyList(),
+    val latestBookmark: MushafBookmarkEntity? = null,
+    val isCurrentPageBookmarked: Boolean = false,
+    val bookmarkedAyahKeys: Set<Pair<Int, Int>> = emptySet()
+) {
+    val isAutoPlayNextEnabled: Boolean get() = repeatConfig.isAutoPlayNextEnabled
+    val repeatMode: RepeatMode get() = repeatConfig.repeatMode
+    val repeatStartAyah: Int get() = repeatConfig.repeatStartAyah
+    val repeatEndAyah: Int get() = repeatConfig.repeatEndAyah
+    val repeatCountTarget: Int get() = repeatConfig.repeatCountTarget
+    val currentRepeatCount: Int get() = repeatConfig.currentRepeatCount
+    val continueAfterRepeat: Boolean get() = repeatConfig.continueAfterRepeat
+}
+
+@HiltViewModel
+class MushafViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val repository: QuranRepository,
+    private val preferencesDataStore: AppPreferencesDataStore,
+    private val offlineAudioManager: OfflineAudioManager,
+    private val mushafDownloadManager: MushafDownloadManager,
+    private val tafsirDownloadManager: TafsirDownloadManager,
+    private val ambientLightMonitor: AmbientLightMonitor,
+    private val khatmahReminderScheduler: KhatmahReminderScheduler,
+    private val bookmarkDao: BookmarkDao
+) : ViewModel() {
+
+    private val _currentPage = MutableStateFlow(1)
+    private val _isFullScreen = MutableStateFlow(false)
+    private val _zoomScale = MutableStateFlow(1.0f)
+    private val _isPlaying = MutableStateFlow(false)
+    private val _playingAyahTarget = MutableStateFlow<Pair<Int, Int>?>(null)
+    private val _selectedAyah = MutableStateFlow<MushafPageAyah?>(null)
+    private val _loadedTafsir = MutableStateFlow<AyahTafsir?>(null)
+    private val _isTafsirLoading = MutableStateFlow(false)
+    private val _tafsirError = MutableStateFlow<String?>(null)
+    private val _favoriteTafsirs = MutableStateFlow<Map<String, AyahTafsir>>(emptyMap())
+    private var tafsirLoadJob: Job? = null
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    private val _scrollRequest = MutableStateFlow<ScrollToPageRequest?>(null)
+    private val _riwayahFilter = MutableStateFlow<Riwayah?>(null)
+    private val _qariQuery = MutableStateFlow("")
+    private val _repeatConfig = MutableStateFlow(RepeatConfig())
+    private var isPlayingContinuationTail = false
+
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var mediaController: MediaController? = null
+
+    private val allSurahDirectory = repository.getSurahDirectory()
+    private val allQaris = repository.getQaris()
+    private val allTafsirBooks = repository.getTafsirBooks()
+
+    val uiState: StateFlow<MushafUiState> = combine(
+        _currentPage,
+        _isFullScreen,
+        _zoomScale,
+        _isPlaying,
+        _selectedAyah,
+        _statusMessage,
+        _scrollRequest,
+        _riwayahFilter,
+        _qariQuery,
+        preferencesDataStore.userPreferencesFlow,
+        offlineAudioManager.downloadedFiles,
+        offlineAudioManager.activeDownloads,
+        offlineAudioManager.batchProgress,
+        mushafDownloadManager.downloadState,
+        _repeatConfig,
+        ambientLightMonitor.observeAmbientLux(),
+        preferencesDataStore.khatmahPlanFlow,
+        _playingAyahTarget,
+        _loadedTafsir,
+        _isTafsirLoading,
+        _tafsirError,
+        tafsirDownloadManager.state,
+        _favoriteTafsirs,
+        bookmarkDao.observeAllBookmarks()
+    ) { values ->
+        val page = (values[0] as Int).coerceIn(1, 604)
+        val fullScreen = values[1] as Boolean
+        val zoom = values[2] as Float
+        val playing = values[3] as Boolean
+        val selectedAyah = values[4] as MushafPageAyah?
+        val status = values[5] as String?
+        val scrollReq = values[6] as ScrollToPageRequest?
+        val riwayahFilter = values[7] as Riwayah?
+        val qariQuery = values[8] as String
+        val prefs = values[9] as UserPreferences
+        @Suppress("UNCHECKED_CAST")
+        val downloaded = values[10] as List<DownloadedSurahFile>
+        @Suppress("UNCHECKED_CAST")
+        val activeDl = values[11] as Set<String>
+        val batchProgress = values[12] as BatchDownloadProgress?
+        val mushafDlState = values[13] as MushafDownloadState
+        val repeatCfg = values[14] as RepeatConfig
+        val lightReading = values[15] as AmbientLightReading
+        val khatmahPlan = values[16] as KhatmahPlan
+        @Suppress("UNCHECKED_CAST")
+        val playingAyahPair = values[17] as Pair<Int, Int>?
+        val loadedTafsir = values[18] as AyahTafsir?
+        val isTafsirLoading = values[19] as Boolean
+        val tafsirError = values[20] as String?
+        val tafsirDlState = values[21] as TafsirDownloadState
+        @Suppress("UNCHECKED_CAST")
+        val favoriteTafsirs = values[22] as Map<String, AyahTafsir>
+        @Suppress("UNCHECKED_CAST")
+        val bookmarks = values[23] as List<MushafBookmarkEntity>
+
+        val qari = allQaris.firstOrNull { it.id == prefs.selectedQariId } ?: allQaris.first()
+        val filteredQaris = allQaris.filter { item ->
+            val matchesRiwayah = riwayahFilter == null || item.riwayah == riwayahFilter
+            val matchesQuery = qariQuery.isBlank() || item.nameAr.contains(qariQuery.trim())
+            matchesRiwayah && matchesQuery
+        }
+
+        val pageData = mushafDownloadManager.getPage(page)
+        val currentSurahEntry = allSurahDirectory.firstOrNull { it.number == pageData.primarySurahNumber }
+        val maxAyahs = currentSurahEntry?.ayahCount ?: 7
+
+        val lastReadSurah = allSurahDirectory.firstOrNull { it.number == prefs.lastReadSurah }
+            ?: allSurahDirectory.first()
+
+        val tafsir = selectedAyah?.let { ayah ->
+            if (loadedTafsir != null &&
+                loadedTafsir.surahNumber == ayah.surahNumber &&
+                loadedTafsir.ayahNumber == ayah.numberInSurah &&
+                loadedTafsir.bookId == prefs.selectedTafsirBookId
+            ) {
+                loadedTafsir
+            } else {
+                val cached = tafsirDownloadManager.getCachedTafsirText(
+                    ayah.surahNumber,
+                    ayah.numberInSurah,
+                    prefs.selectedTafsirBookId
+                )
+                if (cached != null) {
+                    AyahTafsir(
+                        surahNumber = ayah.surahNumber,
+                        ayahNumber = ayah.numberInSurah,
+                        bookId = prefs.selectedTafsirBookId,
+                        textAr = cached
+                    )
+                } else {
+                    repository.getTafsirForAyah(
+                        ayah.surahNumber,
+                        ayah.numberInSurah,
+                        prefs.selectedTafsirBookId
+                    )
+                }
+            }
+        }
+
+        val autoNight = prefs.autoNightModeEnabled &&
+            lightReading.hasSensor &&
+            lightReading.lux <= prefs.autoNightLuxThreshold
+
+        val khatmahSummary = KhatmahDailySummary.calculate(khatmahPlan, page)
+        val latestBookmark = bookmarks.firstOrNull()
+        val isCurrentPageBookmarked = bookmarks.any { it.pageNumber == page }
+        val bookmarkedAyahKeys = bookmarks.mapNotNull { b ->
+            b.ayahNumber?.let { ayahNum -> b.surahNumber to ayahNum }
+        }.toSet()
+
+        MushafUiState(
+            currentPage = page,
+            totalPages = 604,
+            currentSurahAyahCount = maxAyahs,
+            surahDirectory = allSurahDirectory,
+            lastReadSurahNameAr = lastReadSurah.nameAr,
+            scrollToPageRequest = scrollReq,
+            mushafDownloadState = mushafDlState,
+            qaris = filteredQaris,
+            selectedRiwayahFilter = riwayahFilter,
+            qariSearchQuery = qariQuery,
+            selectedQari = qari,
+            tafsirBooks = allTafsirBooks,
+            activeTafsir = tafsir,
+            isTafsirLoading = isTafsirLoading,
+            tafsirError = tafsirError,
+            tafsirDownloadState = tafsirDlState,
+            favoriteTafsirs = favoriteTafsirs,
+            selectedAyahForSheet = selectedAyah,
+            isFullScreen = fullScreen,
+            zoomScale = zoom,
+            isPlaying = playing,
+            playingSurahNumber = playingAyahPair?.first,
+            playingAyahNumber = playingAyahPair?.second,
+            currentPageSurahName = pageData.primarySurahNameAr,
+            isCurrentSurahCached = offlineAudioManager.isSurahCached(qari.id, pageData.primarySurahNumber),
+            statusMessage = status,
+            downloadedFiles = downloaded,
+            activeDownloads = activeDl,
+            batchDownloadProgress = batchProgress,
+            preferences = prefs,
+            repeatConfig = repeatCfg,
+            isAutoNightActive = autoNight,
+            ambientLux = lightReading.lux,
+            khatmahPlan = khatmahPlan,
+            khatmahSummary = khatmahSummary,
+            bookmarks = bookmarks,
+            latestBookmark = latestBookmark,
+            isCurrentPageBookmarked = isCurrentPageBookmarked,
+            bookmarkedAyahKeys = bookmarkedAyahKeys
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = MushafUiState(
+            surahDirectory = allSurahDirectory,
+            qaris = allQaris,
+            selectedQari = allQaris.firstOrNull(),
+            tafsirBooks = allTafsirBooks
+        )
+    )
+
+    init {
+        restoreLastSession()
+        connectMediaController()
+    }
+
+    fun getPageData(pageNumber: Int): MushafPageData {
+        return mushafDownloadManager.getPage(pageNumber)
+    }
+
+    private fun restoreLastSession() {
+        viewModelScope.launch {
+            val saved = preferencesDataStore.lastReadPositionFlow.first()
+            val prefs = preferencesDataStore.userPreferencesFlow.first()
+            _currentPage.value = saved.pageNumber
+            if (prefs.autoFullScreenOnRead) {
+                _isFullScreen.value = true
+            }
+            if (saved.pageNumber > 1) {
+                _scrollRequest.value = ScrollToPageRequest(pageNumber = saved.pageNumber)
+            }
+        }
+    }
+
+    private fun connectMediaController() {
+        val token = SessionToken(context, ComponentName(context, QuranAudioService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            val controller = runCatching { future.get() }.getOrNull() ?: return@addListener
+            mediaController = controller
+            controller.volume = 1.0f
+            controller.addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    _isPlaying.value = isPlaying
+                    if (isPlaying) {
+                        controller.volume = 1.0f
+                        updateActiveAyahFromMediaItem(controller.currentMediaItem)
+                    }
+                }
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    updateActiveAyahFromMediaItem(mediaItem)
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_ENDED) {
+                        handlePlaybackEnded()
+                    }
+                }
+            })
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    private fun updateActiveAyahFromMediaItem(mediaItem: MediaItem?) {
+        val parts = mediaItem?.mediaId?.split("_") ?: return
+        val surahNum = parts.getOrNull(parts.size - 2)?.toIntOrNull()
+        val ayahNum = parts.lastOrNull()?.toIntOrNull()
+        if (surahNum != null && ayahNum != null) {
+            // إذا كان المعرّف يحتوي سورة وآية (مثل qari_surah_ayah)
+            val pair = if (parts.size >= 3) surahNum to ayahNum else ayahNum to 1
+            _playingAyahTarget.value = pair
+            val targetPage = findPageForAyah(pair.first, pair.second)
+            if (targetPage != _currentPage.value) {
+                jumpToPage(targetPage)
+            }
+        }
+    }
+
+    private fun findPageForAyah(surahNumber: Int, ayahNumber: Int): Int {
+        val startPage = repository.getSurahStartPage(surahNumber).coerceIn(1, 604)
+        for (p in startPage..604) {
+            val pageData = mushafDownloadManager.getPage(p)
+            if (pageData.ayahs.any { it.surahNumber == surahNumber && it.numberInSurah == ayahNumber }) {
+                return p
+            }
+            if (pageData.ayahs.isNotEmpty() && pageData.ayahs.first().surahNumber > surahNumber) {
+                break
+            }
+        }
+        return startPage
+    }
+
+    private fun handlePlaybackEnded() {
+        val state = uiState.value
+        val cfg = state.repeatConfig
+        val pageData = getPageData(state.currentPage)
+        val currentSurah = pageData.primarySurahNumber
+        val maxAyahs = state.currentSurahAyahCount
+
+        if (isPlayingContinuationTail) {
+            isPlayingContinuationTail = false
+            if (cfg.isAutoPlayNextEnabled && currentSurah < 114) {
+                val nextSurah = currentSurah + 1
+                jumpToPage(repository.getSurahStartPage(nextSurah))
+                playSurah(nextSurah)
+            } else {
+                _playingAyahTarget.value = null
+            }
+            return
+        }
+
+        if (cfg.repeatMode != RepeatMode.OFF) {
+            if (cfg.repeatCountTarget == -1 || cfg.currentRepeatCount < cfg.repeatCountTarget - 1) {
+                _repeatConfig.update { it.copy(currentRepeatCount = it.currentRepeatCount + 1) }
+                mediaController?.seekTo(0, 0L)
+                mediaController?.play()
+                return
+            } else {
+                _repeatConfig.update { it.copy(currentRepeatCount = 0) }
+                if (!cfg.continueAfterRepeat) {
+                    _playingAyahTarget.value = null
+                    return
+                }
+                // التكملة بعد انتهاء عدد التكرار
+                if (cfg.repeatMode == RepeatMode.REPEAT_AYAH) {
+                    val safeEnd = cfg.repeatEndAyah.coerceIn(1, maxAyahs)
+                    if (safeEnd < maxAyahs) {
+                        isPlayingContinuationTail = true
+                        playAyahRange(currentSurah, safeEnd + 1, maxAyahs)
+                        _statusMessage.value = "اكتمل التكرار — جاري إكمال باقي سورة ${pageData.primarySurahNameAr}"
+                        return
+                    }
+                }
+            }
+        }
+
+        // الانتقال والتشغيل التلقائي للسورة التالية في المصحف
+        if (cfg.isAutoPlayNextEnabled && currentSurah < 114) {
+            val nextSurah = currentSurah + 1
+            jumpToPage(repository.getSurahStartPage(nextSurah))
+            playSurah(nextSurah)
+        } else {
+            _playingAyahTarget.value = null
+        }
+    }
+
+    fun setAutoPlayNextEnabled(enabled: Boolean) {
+        _repeatConfig.update { it.copy(isAutoPlayNextEnabled = enabled) }
+    }
+
+    fun setContinueAfterRepeat(enabled: Boolean) {
+        _repeatConfig.update { it.copy(continueAfterRepeat = enabled) }
+    }
+
+    fun setRepeatMode(mode: RepeatMode) {
+        isPlayingContinuationTail = false
+        val maxAyahs = uiState.value.currentSurahAyahCount
+        _repeatConfig.update {
+            it.copy(
+                repeatMode = mode,
+                currentRepeatCount = 0,
+                repeatStartAyah = it.repeatStartAyah.coerceIn(1, maxAyahs),
+                repeatEndAyah = it.repeatEndAyah.coerceIn(it.repeatStartAyah.coerceIn(1, maxAyahs), maxAyahs)
+            )
+        }
+    }
+
+    fun setRepeatCountTarget(target: Int) {
+        _repeatConfig.update { it.copy(repeatCountTarget = target, currentRepeatCount = 0) }
+    }
+
+    fun setRepeatAyahRange(startAyah: Int, endAyah: Int) {
+        val maxAyahs = uiState.value.currentSurahAyahCount
+        val safeStart = startAyah.coerceIn(1, maxAyahs)
+        val safeEnd = endAyah.coerceIn(safeStart, maxAyahs)
+        _repeatConfig.update {
+            it.copy(
+                repeatStartAyah = safeStart,
+                repeatEndAyah = safeEnd,
+                currentRepeatCount = 0
+            )
+        }
+    }
+
+    fun setAyahCountFromStart(ayahCount: Int) {
+        val start = _repeatConfig.value.repeatStartAyah
+        setRepeatAyahRange(start, start + ayahCount - 1)
+    }
+
+    fun playSurah(surahNumber: Int, startAyah: Int = 1) {
+        val state = uiState.value
+        val qari = state.selectedQari ?: return
+        val surahEntry = allSurahDirectory.firstOrNull { it.number == surahNumber }
+        val maxAyahs = surahEntry?.ayahCount ?: 7
+        isPlayingContinuationTail = false
+
+        // إذا كانت السورة محفوظة كملف واحد دون اتصال فقط، نشغّل الملف المحلي مع تمييز السورة،
+        // وإلا نشغّل التلاوة آية بآية لتمييز كل آية بصرياً أثناء التلاوة
+        if (offlineAudioManager.isSurahCached(qari.id, surahNumber)) {
+            val controller = mediaController
+            val surahName = surahEntry?.nameAr ?: "السورة"
+            val uri = offlineAudioManager.resolvePlayableUri(qari, surahNumber)
+            val mediaItem = MediaItem.Builder()
+                .setUri(uri)
+                .setMediaId("${qari.id}_${surahNumber}_$startAyah")
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle("سورة $surahName")
+                        .setArtist("${qari.nameAr} · ${qari.riwayah.titleAr}")
+                        .build()
+                )
+                .build()
+            _playingAyahTarget.value = surahNumber to startAyah
+            controller?.apply {
+                setMediaItem(mediaItem)
+                prepare()
+                play()
+            }
+        } else {
+            playAyahRange(surahNumber, startAyah, maxAyahs)
+        }
+
+        viewModelScope.launch {
+            preferencesDataStore.saveLastListenedSurah(surahNumber)
+            if (state.preferences.autoCacheAfterListen) {
+                cacheSurah(qari, surahNumber, state.preferences.wifiOnlyDownload)
+            }
+        }
+    }
+
+    fun playFromAyah(surahNumber: Int, ayahNumber: Int) {
+        val surahEntry = allSurahDirectory.firstOrNull { it.number == surahNumber }
+        val maxAyahs = surahEntry?.ayahCount ?: ayahNumber
+        isPlayingContinuationTail = false
+        playAyahRange(surahNumber, ayahNumber, maxAyahs)
+    }
+
+    fun playAyahRange(surahNumber: Int, startAyah: Int, endAyah: Int) {
+        val controller = mediaController ?: return
+        val state = uiState.value
+        val qari = state.selectedQari ?: return
+        val surahEntry = allSurahDirectory.firstOrNull { it.number == surahNumber }
+        val maxAyahs = surahEntry?.ayahCount ?: endAyah
+        val safeStart = startAyah.coerceIn(1, maxAyahs)
+        val safeEnd = endAyah.coerceIn(safeStart, maxAyahs)
+        val surahName = surahEntry?.nameAr ?: "السورة"
+
+        val items = (safeStart..safeEnd).map { ayahNum ->
+            MediaItem.Builder()
+                .setUri(qari.buildAyahAudioUrl(surahNumber, ayahNum))
+                .setMediaId("${qari.id}_${surahNumber}_$ayahNum")
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle("سورة $surahName — آية $ayahNum")
+                        .setArtist("${qari.nameAr} · ${qari.riwayah.titleAr}")
+                        .build()
+                )
+                .build()
+        }
+
+        _playingAyahTarget.value = surahNumber to safeStart
+        controller.setMediaItems(items)
+        controller.prepare()
+        controller.play()
+    }
+
+    fun onPageSettled(pageNumber: Int, saveToDataStore: Boolean = true) {
+        val prevPage = _currentPage.value
+        val safePage = pageNumber.coerceIn(1, 604)
+        _currentPage.value = safePage
+        val pageData = mushafDownloadManager.getPage(safePage)
+        val firstAyah = pageData.ayahs.firstOrNull()
+        val surahNum = firstAyah?.surahNumber ?: pageData.primarySurahNumber
+        val ayahNum = firstAyah?.numberInSurah ?: 1
+        val maxAyahs = allSurahDirectory.firstOrNull { it.number == surahNum }?.ayahCount ?: 7
+
+        // مزامنة حدود الآيات المتاحة عند تغيير الصفحة
+        _repeatConfig.update { cfg ->
+            val clampedStart = cfg.repeatStartAyah.coerceIn(1, maxAyahs)
+            val clampedEnd = cfg.repeatEndAyah.coerceIn(clampedStart, maxAyahs)
+            cfg.copy(repeatStartAyah = clampedStart, repeatEndAyah = clampedEnd)
+        }
+
+        if (saveToDataStore) {
+            viewModelScope.launch {
+                preferencesDataStore.saveLastReadPosition(surahNum, ayahNum, safePage)
+                val delta = safePage - prevPage
+                if (delta in 1..4) {
+                    preferencesDataStore.logKhatmahPagesCompleted(delta)
+                }
+            }
+        }
+    }
+
+    fun setKhatmahTargetDaysFromNow(days: Int) {
+        val safeDays = days.coerceIn(1, 365)
+        val targetEpoch = LocalDate.now().plusDays(safeDays.toLong()).toEpochDay()
+        setKhatmahTargetEpochDay(targetEpoch)
+    }
+
+    fun setKhatmahTargetEpochDay(targetEpochDay: Long) {
+        val currentPage = uiState.value.currentPage
+        viewModelScope.launch {
+            preferencesDataStore.saveKhatmahTargetDate(targetEpochDay, currentPage)
+            val plan = preferencesDataStore.khatmahPlanFlow.first()
+            if (plan.dailyReminderEnabled) {
+                khatmahReminderScheduler.scheduleDailyReminder(
+                    plan.reminderHour,
+                    plan.reminderMinute,
+                    plan.reminderDays
+                )
+            }
+            val summary = KhatmahDailySummary.calculate(plan, currentPage)
+            _statusMessage.value = "الورد المقترح يومياً: ${summary.suggestedDailyPages} صفحة (${summary.daysRemaining} يوماً)"
+        }
+    }
+
+    fun setKhatmahReminder(enabled: Boolean, hour: Int, minute: Int) {
+        viewModelScope.launch {
+            preferencesDataStore.setKhatmahReminder(enabled, hour, minute)
+            val plan = preferencesDataStore.khatmahPlanFlow.first()
+            if (enabled) {
+                khatmahReminderScheduler.scheduleDailyReminder(hour, minute, plan.reminderDays)
+                _statusMessage.value = "تم ضبط تنبيه الختمة اليومي الساعة %02d:%02d".format(hour, minute)
+            } else {
+                khatmahReminderScheduler.cancelDailyReminder()
+                _statusMessage.value = "تم إيقاف التنبيه اليومي للختمة"
+            }
+        }
+    }
+
+    fun updateKhatmahReminderConfig(
+        enabled: Boolean,
+        hour: Int,
+        minute: Int,
+        message: String,
+        days: Set<Int>
+    ) {
+        viewModelScope.launch {
+            preferencesDataStore.setKhatmahReminderConfig(enabled, hour, minute, message, days)
+            if (enabled) {
+                khatmahReminderScheduler.scheduleDailyReminder(hour, minute, days)
+                _statusMessage.value = "تم حفظ إعدادات تذكير الورد اليومي بنجاح"
+            } else {
+                khatmahReminderScheduler.cancelDailyReminder()
+                _statusMessage.value = "تم حفظ الإعدادات مع إيقاف التنبيه مؤقتاً"
+            }
+        }
+    }
+
+    fun logKhatmahDailyReading(pagesToAdd: Int) {
+        if (pagesToAdd <= 0) return
+        val currentPage = uiState.value.currentPage
+        val nextPage = (currentPage + pagesToAdd).coerceAtMost(604)
+        viewModelScope.launch {
+            preferencesDataStore.logKhatmahPagesCompleted(pagesToAdd)
+            jumpToPage(nextPage)
+            _statusMessage.value = "بارك الله فيك! تم تسجيل قراءة $pagesToAdd صفحة"
+        }
+    }
+
+    fun testKhatmahNotification() {
+        val state = uiState.value
+        khatmahReminderScheduler.triggerImmediateTestReminder(state.khatmahPlan, state.currentPage)
+        _statusMessage.value = "تم إرسال تنبيه الختمة اليومي"
+    }
+
+    fun jumpToSurah(surahNumber: Int) {
+        val targetPage = repository.getSurahStartPage(surahNumber)
+        jumpToPage(targetPage)
+    }
+
+    fun jumpToPage(pageNumber: Int) {
+        val safePage = pageNumber.coerceIn(1, 604)
+        _currentPage.value = safePage
+        _scrollRequest.value = ScrollToPageRequest(pageNumber = safePage)
+    }
+
+    fun jumpToLastReadPosition() {
+        val prefs = uiState.value.preferences
+        jumpToPage(prefs.lastReadPage)
+    }
+
+    fun consumeScrollRequest(requestId: Long) {
+        if (_scrollRequest.value?.requestId == requestId) {
+            _scrollRequest.value = null
+        }
+    }
+
+    fun downloadFullMushaf() {
+        viewModelScope.launch {
+            val ok = mushafDownloadManager.downloadFullMushaf()
+            _statusMessage.value = if (ok) {
+                "تم تنزيل المصحف الشريف كاملاً (٦٠٤ صفحة) للعمل بدون إنترنت"
+            } else {
+                mushafDownloadManager.downloadState.value.errorMessage ?: "تعذر تنزيل المصحف"
+            }
+        }
+    }
+
+    fun deleteFullMushaf() {
+        mushafDownloadManager.deleteFullMushaf()
+        _statusMessage.value = "تم حذف نسخة المصحف الكامل المحفوظة"
+    }
+
+    fun bookmarkAyah(ayah: MushafPageAyah, note: String = "") {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val existing = bookmarkDao.getAyahBookmark(ayah.surahNumber, ayah.numberInSurah)
+            val pageData = mushafDownloadManager.getPage(ayah.page)
+            bookmarkDao.upsertBookmark(
+                MushafBookmarkEntity(
+                    id = existing?.id ?: 0L,
+                    pageNumber = ayah.page,
+                    surahNumber = ayah.surahNumber,
+                    surahNameAr = ayah.surahNameAr,
+                    ayahNumber = ayah.numberInSurah,
+                    juzNumber = pageData.juz,
+                    previewText = ayah.textUthmani.take(100),
+                    note = note.trim().ifBlank { existing?.note ?: "" },
+                    isPageBookmark = false,
+                    createdAtMillis = existing?.createdAtMillis ?: now,
+                    updatedAtMillis = now
+                )
+            )
+            preferencesDataStore.saveLastReadPosition(ayah.surahNumber, ayah.numberInSurah, ayah.page)
+            _statusMessage.value = "تم حفظ العلامة المرجعية: ${ayah.surahNameAr} ﴿${ayah.numberInSurah}﴾ (ص ${ayah.page})"
+        }
+    }
+
+    fun toggleBookmarkAyah(ayah: MushafPageAyah) {
+        viewModelScope.launch {
+            val existing = bookmarkDao.getAyahBookmark(ayah.surahNumber, ayah.numberInSurah)
+            if (existing != null) {
+                bookmarkDao.deleteBookmarkById(existing.id)
+                _statusMessage.value = "تمت إزالة علامة الآية ${ayah.numberInSurah} من سورة ${ayah.surahNameAr}"
+            } else {
+                val now = System.currentTimeMillis()
+                val pageData = mushafDownloadManager.getPage(ayah.page)
+                bookmarkDao.upsertBookmark(
+                    MushafBookmarkEntity(
+                        pageNumber = ayah.page,
+                        surahNumber = ayah.surahNumber,
+                        surahNameAr = ayah.surahNameAr,
+                        ayahNumber = ayah.numberInSurah,
+                        juzNumber = pageData.juz,
+                        previewText = ayah.textUthmani.take(100),
+                        isPageBookmark = false,
+                        createdAtMillis = now,
+                        updatedAtMillis = now
+                    )
+                )
+                preferencesDataStore.saveLastReadPosition(ayah.surahNumber, ayah.numberInSurah, ayah.page)
+                _statusMessage.value = "تم حفظ العلامة المرجعية: ${ayah.surahNameAr} ﴿${ayah.numberInSurah}﴾ (ص ${ayah.page})"
+            }
+        }
+    }
+
+    fun toggleBookmarkCurrentPage(note: String = "") {
+        val page = uiState.value.currentPage
+        viewModelScope.launch {
+            val existingPageBookmark = bookmarkDao.getPageBookmark(page)
+            if (existingPageBookmark != null && note.isBlank()) {
+                bookmarkDao.deleteBookmarkById(existingPageBookmark.id)
+                _statusMessage.value = "تمت إزالة العلامة المرجعية لصفحة $page"
+            } else {
+                savePageBookmarkInternal(page, note)
+            }
+        }
+    }
+
+    fun savePageBookmarkWithNote(pageNumber: Int, note: String) {
+        viewModelScope.launch {
+            savePageBookmarkInternal(pageNumber.coerceIn(1, 604), note)
+        }
+    }
+
+    private suspend fun savePageBookmarkInternal(page: Int, note: String) {
+        val now = System.currentTimeMillis()
+        val existing = bookmarkDao.getPageBookmark(page)
+        val pageData = mushafDownloadManager.getPage(page)
+        val firstAyah = pageData.ayahs.firstOrNull()
+        bookmarkDao.upsertBookmark(
+            MushafBookmarkEntity(
+                id = existing?.id ?: 0L,
+                pageNumber = page,
+                surahNumber = pageData.primarySurahNumber,
+                surahNameAr = pageData.primarySurahNameAr,
+                ayahNumber = null,
+                juzNumber = pageData.juz,
+                previewText = firstAyah?.textUthmani?.take(100)
+                    ?: "صفحة $page — سورة ${pageData.primarySurahNameAr}",
+                note = note.trim().ifBlank { existing?.note ?: "" },
+                isPageBookmark = true,
+                createdAtMillis = existing?.createdAtMillis ?: now,
+                updatedAtMillis = now
+            )
+        )
+        preferencesDataStore.saveLastReadPosition(
+            pageData.primarySurahNumber,
+            firstAyah?.numberInSurah ?: 1,
+            page
+        )
+        _statusMessage.value = "تم حفظ العلامة المرجعية: صفحة $page · سورة ${pageData.primarySurahNameAr}"
+    }
+
+    fun updateBookmarkNote(bookmarkId: Long, note: String) {
+        viewModelScope.launch {
+            bookmarkDao.updateBookmarkNote(bookmarkId, note.trim())
+            _statusMessage.value = "تم تحديث ملاحظة العلامة المرجعية"
+        }
+    }
+
+    fun deleteBookmark(bookmarkId: Long) {
+        viewModelScope.launch {
+            bookmarkDao.deleteBookmarkById(bookmarkId)
+            _statusMessage.value = "تم حذف العلامة المرجعية"
+        }
+    }
+
+    fun clearAllBookmarks() {
+        viewModelScope.launch {
+            bookmarkDao.clearAllBookmarks()
+            _statusMessage.value = "تم مسح جميع العلامات المرجعية"
+        }
+    }
+
+    fun jumpToBookmark(bookmark: MushafBookmarkEntity) {
+        viewModelScope.launch {
+            preferencesDataStore.saveLastReadPosition(
+                bookmark.surahNumber,
+                bookmark.ayahNumber ?: 1,
+                bookmark.pageNumber
+            )
+            jumpToPage(bookmark.pageNumber)
+            _statusMessage.value = if (bookmark.ayahNumber != null) {
+                "تم الانتقال إلى ${bookmark.surahNameAr} ﴿${bookmark.ayahNumber}﴾ · ص ${bookmark.pageNumber}"
+            } else {
+                "تم الانتقال إلى صفحة ${bookmark.pageNumber} · سورة ${bookmark.surahNameAr}"
+            }
+        }
+    }
+
+    fun openTafsirForAyah(ayah: MushafPageAyah) {
+        _selectedAyah.value = ayah
+        val bookId = uiState.value.preferences.selectedTafsirBookId
+        loadTafsirInternal(ayah.surahNumber, ayah.numberInSurah, bookId)
+        viewModelScope.launch {
+            preferencesDataStore.saveLastReadPosition(ayah.surahNumber, ayah.numberInSurah, ayah.page)
+        }
+    }
+
+    fun dismissTafsir() {
+        tafsirLoadJob?.cancel()
+        _selectedAyah.value = null
+        _isTafsirLoading.value = false
+        _tafsirError.value = null
+    }
+
+    fun selectTafsirBook(bookId: String) {
+        viewModelScope.launch {
+            preferencesDataStore.setSelectedTafsirBook(bookId)
+        }
+        _selectedAyah.value?.let { ayah ->
+            loadTafsirInternal(ayah.surahNumber, ayah.numberInSurah, bookId)
+        }
+    }
+
+    fun retryLoadTafsir() {
+        val ayah = _selectedAyah.value ?: return
+        val bookId = uiState.value.preferences.selectedTafsirBookId
+        loadTafsirInternal(ayah.surahNumber, ayah.numberInSurah, bookId)
+    }
+
+    private fun loadTafsirInternal(surahNumber: Int, ayahNumber: Int, bookId: String) {
+        tafsirLoadJob?.cancel()
+        val cached = tafsirDownloadManager.getCachedTafsirText(surahNumber, ayahNumber, bookId)
+        if (cached != null) {
+            _loadedTafsir.value = AyahTafsir(surahNumber, ayahNumber, bookId, cached)
+            _isTafsirLoading.value = false
+            _tafsirError.value = null
+            return
+        }
+
+        _isTafsirLoading.value = true
+        _tafsirError.value = null
+        tafsirLoadJob = viewModelScope.launch {
+            val result = tafsirDownloadManager.fetchAyahTafsir(surahNumber, ayahNumber, bookId)
+            result.onSuccess { text ->
+                _loadedTafsir.value = AyahTafsir(surahNumber, ayahNumber, bookId, text)
+                _tafsirError.value = null
+            }.onFailure { err ->
+                val builtIn = repository.getBuiltInTafsirEntry(surahNumber, ayahNumber, bookId)
+                if (builtIn != null) {
+                    _loadedTafsir.value = AyahTafsir(surahNumber, ayahNumber, bookId, builtIn)
+                    _tafsirError.value = null
+                } else {
+                    _tafsirError.value = err.message ?: "تعذر تحميل التفسير"
+                }
+            }
+            _isTafsirLoading.value = false
+        }
+    }
+
+    fun downloadTafsirBook(bookId: String) {
+        viewModelScope.launch {
+            val ok = tafsirDownloadManager.downloadFullBook(bookId)
+            val title = allTafsirBooks.firstOrNull { it.id == bookId }?.titleAr ?: "التفسير"
+            _statusMessage.value = if (ok) {
+                "تم تنزيل كتاب ($title) كاملاً للعمل بدون إنترنت"
+            } else {
+                tafsirDownloadManager.state.value.errorMessage ?: "تعذر تنزيل كتاب التفسير"
+            }
+            if (ok) {
+                _selectedAyah.value?.let { ayah ->
+                    loadTafsirInternal(ayah.surahNumber, ayah.numberInSurah, bookId)
+                }
+            }
+        }
+    }
+
+    fun deleteTafsirBook(bookId: String) {
+        tafsirDownloadManager.deleteBook(bookId)
+        _statusMessage.value = "تم حذف نسخة التفسير المحلية"
+    }
+
+    fun toggleFavoriteAyah(ayah: MushafPageAyah) {
+        viewModelScope.launch {
+            val added = preferencesDataStore.toggleFavoriteAyah(
+                FavoriteAyah(
+                    surahNumber = ayah.surahNumber,
+                    surahNameAr = ayah.surahNameAr,
+                    ayahNumber = ayah.numberInSurah,
+                    page = ayah.page,
+                    textUthmani = ayah.textUthmani
+                )
+            )
+            _statusMessage.value = if (added) {
+                "تم حفظ الآية في قائمة المفضلة: ${ayah.surahNameAr} ﴿${ayah.numberInSurah}﴾"
+            } else {
+                "تمت إزالة الآية من المفضلة"
+            }
+        }
+    }
+
+    fun removeFavoriteAyah(surahNumber: Int, ayahNumber: Int) {
+        viewModelScope.launch {
+            preferencesDataStore.removeFavoriteAyah(surahNumber, ayahNumber)
+            _statusMessage.value = "تمت إزالة الآية من المفضلة"
+        }
+    }
+
+    fun loadTafsirForFavorite(surahNumber: Int, ayahNumber: Int, bookId: String) {
+        val key = "${surahNumber}_${ayahNumber}_$bookId"
+        if (_favoriteTafsirs.value.containsKey(key)) return
+        val cached = tafsirDownloadManager.getCachedTafsirText(surahNumber, ayahNumber, bookId)
+        if (cached != null) {
+            _favoriteTafsirs.update { it + (key to AyahTafsir(surahNumber, ayahNumber, bookId, cached)) }
+            return
+        }
+        viewModelScope.launch {
+            tafsirDownloadManager.fetchAyahTafsir(surahNumber, ayahNumber, bookId).onSuccess { text ->
+                _favoriteTafsirs.update { it + (key to AyahTafsir(surahNumber, ayahNumber, bookId, text)) }
+            }
+        }
+    }
+
+    fun getTafsirForFavorite(surahNumber: Int, ayahNumber: Int, bookId: String): AyahTafsir {
+        val key = "${surahNumber}_${ayahNumber}_$bookId"
+        _favoriteTafsirs.value[key]?.let { return it }
+        tafsirDownloadManager.getCachedTafsirText(surahNumber, ayahNumber, bookId)?.let { cached ->
+            return AyahTafsir(surahNumber, ayahNumber, bookId, cached)
+        }
+        return repository.getTafsirForAyah(surahNumber, ayahNumber, bookId)
+    }
+
+    fun pauseAudioForTafsir() {
+        val controller = mediaController
+        if (controller != null && controller.isPlaying) {
+            controller.pause()
+        }
+    }
+
+    fun toggleFullScreen() {
+        _isFullScreen.value = !_isFullScreen.value
+    }
+
+    fun updatePinchZoom(zoomChange: Float) {
+        _zoomScale.value = (_zoomScale.value * zoomChange).coerceIn(0.85f, 3.0f)
+    }
+
+    fun setZoomScale(scale: Float) {
+        _zoomScale.value = scale.coerceIn(0.85f, 3.0f)
+    }
+
+    fun resetZoom() {
+        _zoomScale.value = 1.0f
+    }
+
+    fun setRiwayahFilter(riwayah: Riwayah?) {
+        _riwayahFilter.value = riwayah
+    }
+
+    fun setQariSearchQuery(query: String) {
+        _qariQuery.value = query
+    }
+
+    fun selectQari(qariId: String) {
+        viewModelScope.launch {
+            preferencesDataStore.setSelectedQari(qariId)
+        }
+    }
+
+    fun downloadAllSurahsForQari(qari: Qari) {
+        val wifiOnly = uiState.value.preferences.wifiOnlyDownload
+        viewModelScope.launch {
+            val count = offlineAudioManager.downloadAllSurahsForQari(qari, wifiOnly)
+            _statusMessage.value = if (count > 0) {
+                "تم تنزيل $count سورة بصوت ${qari.nameAr}"
+            } else if (wifiOnly && !offlineAudioManager.isOnWifi()) {
+                "التنزيل مقيّد بشبكة Wi-Fi فقط من الإعدادات"
+            } else {
+                "تعذر إتمام تنزيل المصحف الصوتي"
+            }
+        }
+    }
+
+    fun getCachedCountForQari(qariId: String): Int = offlineAudioManager.getCachedCountForQari(qariId)
+
+    fun togglePlayback() = togglePlayPause()
+
+    fun togglePlayPause() {
+        val controller = mediaController
+        val state = uiState.value
+        val pageData = getPageData(state.currentPage)
+        val surahNumber = pageData.primarySurahNumber
+
+        if (controller != null && controller.isPlaying) {
+            controller.pause()
+            return
+        }
+
+        _repeatConfig.update { it.copy(currentRepeatCount = 0) }
+        if (state.repeatMode == RepeatMode.REPEAT_AYAH) {
+            isPlayingContinuationTail = false
+            playAyahRange(surahNumber, state.repeatStartAyah, state.repeatEndAyah)
+        } else {
+            val startAyah = pageData.ayahs.firstOrNull { it.surahNumber == surahNumber }?.numberInSurah ?: 1
+            playSurah(surahNumber, startAyah)
+        }
+    }
+
+    fun downloadCurrentSurahManually() {
+        val state = uiState.value
+        val pageData = getPageData(state.currentPage)
+        val qari = state.selectedQari ?: return
+        viewModelScope.launch {
+            cacheSurah(qari, pageData.primarySurahNumber, state.preferences.wifiOnlyDownload)
+        }
+    }
+
+    private suspend fun cacheSurah(qari: Qari, surahNumber: Int, wifiOnly: Boolean) {
+        when (val outcome = offlineAudioManager.cacheSurahAudio(qari, surahNumber, wifiOnly)) {
+            is DownloadOutcome.Cached -> {
+                _statusMessage.value = "تم حفظ السورة للاستماع بدون إنترنت"
+            }
+            DownloadOutcome.SkippedWifiOnly -> {
+                _statusMessage.value = "تم تأجيل التحميل: خيار Wi-Fi فقط مفعّل"
+            }
+            is DownloadOutcome.Failed -> {
+                _statusMessage.value = "تعذر التحميل: ${outcome.reason}"
+            }
+        }
+    }
+
+    fun deleteCachedSurah(qariId: String, surahNumber: Int) {
+        offlineAudioManager.deleteCachedSurah(qariId, surahNumber)
+    }
+
+    fun deleteAllCachedSurahs() {
+        offlineAudioManager.deleteAllCachedSurahs()
+    }
+
+    fun setWifiOnlyDownload(enabled: Boolean) {
+        viewModelScope.launch { preferencesDataStore.setWifiOnlyDownload(enabled) }
+    }
+
+    fun setAutoCacheAfterListen(enabled: Boolean) {
+        viewModelScope.launch { preferencesDataStore.setAutoCacheAfterListen(enabled) }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch { preferencesDataStore.setThemeMode(mode) }
+    }
+
+    fun setFontScale(scale: Float) {
+        viewModelScope.launch { preferencesDataStore.setFontScale(scale) }
+    }
+
+    fun setFontChoice(choice: QuranFontChoice) {
+        viewModelScope.launch { preferencesDataStore.setFontChoice(choice) }
+    }
+
+    fun clearStatusMessage() {
+        _statusMessage.value = null
+    }
+
+    fun asLegacyAyah(ayah: MushafPageAyah): Ayah {
+        return Ayah(
+            numberInSurah = ayah.numberInSurah,
+            textUthmani = ayah.textUthmani,
+            page = ayah.page,
+            juz = ayah.juz
+        )
+    }
+
+    override fun onCleared() {
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        super.onCleared()
+    }
+}

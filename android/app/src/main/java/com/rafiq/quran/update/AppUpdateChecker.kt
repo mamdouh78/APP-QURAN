@@ -1,0 +1,223 @@
+package com.rafiq.quran.update
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import com.rafiq.quran.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+
+data class UpdateInfo(
+    val latestVersionName: String,
+    val latestVersionCode: Int,
+    val releaseNotes: String,
+    val downloadUrl: String
+)
+
+sealed class UpdateInstallResult {
+    data object InstallerLaunched : UpdateInstallResult()
+    data object PermissionRequired : UpdateInstallResult()
+    data object OpenedInBrowser : UpdateInstallResult()
+    data class Error(val message: String) : UpdateInstallResult()
+}
+
+object AppUpdateChecker {
+    private val httpClient by lazy {
+        OkHttpClient.Builder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun repoSlug(): String = BuildConfig.GITHUB_REPOSITORY.ifBlank { "mamdouhidris78/App-Quran" }
+
+    suspend fun checkForUpdates(currentVersionCode: Int = BuildConfig.VERSION_CODE): UpdateInfo? {
+        return withContext(Dispatchers.IO) {
+            val slug = repoSlug()
+
+            // 1) البحث عبر ملف version.json في فرع main ثم master
+            for (branch in listOf("main", "master")) {
+                val url = "https://raw.githubusercontent.com/$slug/$branch/version.json"
+                val fromJson = runCatching {
+                    val req = Request.Builder()
+                        .url(url)
+                        .header("Cache-Control", "no-cache")
+                        .build()
+                    httpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        val body = resp.body?.string() ?: return@use null
+                        val json = JSONObject(body)
+                        val versionCode = json.optInt("versionCode", currentVersionCode)
+                        val versionName = json.optString("versionName", BuildConfig.VERSION_NAME)
+                        val notes = json.optString(
+                            "releaseNotes",
+                            "تحديث جديد متوفر لتطبيق رفيق القرآن (الإصدار $versionName)"
+                        )
+                        val rawDownloadUrl = json.optString("downloadUrl", "").trim()
+                        val resolvedUrl = if (
+                            rawDownloadUrl.isBlank() ||
+                            rawDownloadUrl.contains("mamdouhidris78/RafiqAlQuran")
+                        ) {
+                            "https://github.com/$slug/releases/download/latest/RafiqAlQuran-latest.apk"
+                        } else {
+                            rawDownloadUrl
+                        }
+                        if (versionCode > currentVersionCode) {
+                            UpdateInfo(versionName, versionCode, notes, resolvedUrl)
+                        } else {
+                            null
+                        }
+                    }
+                }.getOrNull()
+
+                if (fromJson != null) return@withContext fromJson
+            }
+
+            // 2) احتياطياً: التحقق من أحدث إصدار في GitHub Releases API مباشرة
+            runCatching {
+                val apiUrl = "https://api.github.com/repos/$slug/releases/latest"
+                val req = Request.Builder()
+                    .url(apiUrl)
+                    .header("Accept", "application/vnd.github+json")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val json = JSONObject(resp.body?.string() ?: return@use null)
+                    val tagName = json.optString("tag_name", "").removePrefix("v").trim()
+                    val parsedCode = parseVersionCode(tagName)
+                    if (parsedCode <= currentVersionCode) return@use null
+
+                    val assets = json.optJSONArray("assets")
+                    var apkUrl: String? = null
+                    if (assets != null) {
+                        for (i in 0 until assets.length()) {
+                            val asset = assets.optJSONObject(i) ?: continue
+                            val name = asset.optString("name", "")
+                            if (name.endsWith(".apk", ignoreCase = true)) {
+                                apkUrl = asset.optString("browser_download_url", "")
+                                break
+                            }
+                        }
+                    }
+                    val htmlUrl = json.optString("html_url", "https://github.com/$slug/releases/latest")
+                    val notes = json.optString("body", "").ifBlank {
+                        "يتوفر إصدار جديد ($tagName) جاهز للتثبيت فوق النسخة الحالية."
+                    }
+                    UpdateInfo(
+                        latestVersionName = tagName.ifBlank { "الأحدث" },
+                        latestVersionCode = parsedCode,
+                        releaseNotes = notes,
+                        downloadUrl = apkUrl?.takeIf { it.isNotBlank() } ?: htmlUrl
+                    )
+                }
+            }.getOrNull()
+        }
+    }
+
+    private fun parseVersionCode(versionTag: String): Int {
+        val parts = versionTag.split('.').mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
+        if (parts.isEmpty()) return 0
+        val major = parts.getOrElse(0) { 0 }
+        val minor = parts.getOrElse(1) { 0 }
+        val patch = parts.getOrElse(2) { 0 }
+        return major * 100 + minor * 10 + patch
+    }
+
+    suspend fun downloadAndInstall(
+        context: Context,
+        downloadUrl: String,
+        onProgress: (Int) -> Unit
+    ): UpdateInstallResult {
+        if (!downloadUrl.endsWith(".apk", ignoreCase = true)) {
+            openDownloadLink(context, downloadUrl)
+            return UpdateInstallResult.OpenedInBrowser
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            runCatching {
+                val permIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(permIntent)
+            }
+            return UpdateInstallResult.PermissionRequired
+        }
+
+        val downloadedFile = withContext(Dispatchers.IO) {
+            runCatching {
+                val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+                val targetFile = File(updatesDir, "rafiq-update.apk")
+                if (targetFile.exists()) targetFile.delete()
+
+                val req = Request.Builder().url(downloadUrl).build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val body = resp.body ?: return@runCatching null
+                    val totalBytes = body.contentLength()
+                    var downloadedBytes = 0L
+
+                    body.byteStream().use { input ->
+                        FileOutputStream(targetFile).use { output ->
+                            val buffer = ByteArray(8 * 1024)
+                            var read: Int
+                            while (input.read(buffer).also { read = it } != -1) {
+                                output.write(buffer, 0, read)
+                                downloadedBytes += read
+                                if (totalBytes > 0L) {
+                                    val pct = ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                    withContext(Dispatchers.Main) { onProgress(pct) }
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+                }
+                targetFile.takeIf { it.exists() && it.length() > 100_000L }
+            }.getOrNull()
+        }
+
+        if (downloadedFile == null) {
+            return UpdateInstallResult.Error("تعذر تنزيل ملف التحديث من GitHub، تأكد من اتصال الإنترنت أو افتح صفحة الإصدارات.")
+        }
+
+        return runCatching {
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                downloadedFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(installIntent)
+            UpdateInstallResult.InstallerLaunched
+        }.getOrElse {
+            UpdateInstallResult.Error("تعذر تشغيل مثبت التحديثات التلقائي.")
+        }
+    }
+
+    fun openDownloadLink(context: Context, url: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+}

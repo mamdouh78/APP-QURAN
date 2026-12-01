@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">رفيق القرآن</string>
+    <string name="audio_notification_channel_name">تلاوة القرآن الكريم</string>
+    <string name="audio_notification_channel_desc">التحكم في تشغيل التلاوات القرآنية في الخلفية</string>
+</resources>

@@ -1,0 +1,99 @@
+name: Build & Publish Rafiq Al-Quran APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Preserve consistent Debug signing key across builds
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: rafiq-debug-keystore-${{ github.repository }}-v1
+
+      - name: Grant execute permission for gradlew
+        run: |
+          if [ -f "gradlew" ]; then
+            chmod +x gradlew
+          elif [ -f "android/gradlew" ]; then
+            chmod +x android/gradlew
+          fi
+
+      - name: Decode Release Keystore if configured in Secrets
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          ALIAS_NAME: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          WORKDIR="."
+          if [ -f "android/gradlew" ]; then WORKDIR="android"; fi
+          echo "workdir=$WORKDIR" >> "$GITHUB_OUTPUT"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$ALIAS_NAME" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "$WORKDIR/app/upload-keystore.jks"
+            cat <<EOF > "$WORKDIR/keystore.properties"
+          storeFile=app/upload-keystore.jks
+          storePassword=$STORE_PASS
+          keyAlias=$ALIAS_NAME
+          keyPassword=${KEY_PASS:-$STORE_PASS}
+          EOF
+            echo "has_release_key=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_release_key=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build APK
+        run: |
+          cd "${{ steps.keystore.outputs.workdir }}"
+          if [ "${{ steps.keystore.outputs.has_release_key }}" = "true" ]; then
+            ./gradlew assembleRelease bundleRelease --no-daemon
+          else
+            ./gradlew assembleDebug --no-daemon
+          fi
+
+      - name: Prepare APK for Release
+        run: |
+          WORKDIR="${{ steps.keystore.outputs.workdir }}"
+          mkdir -p release-out
+          if [ "${{ steps.keystore.outputs.has_release_key }}" = "true" ]; then
+            cp "$WORKDIR/app/build/outputs/apk/release/app-release.apk" release-out/RafiqAlQuran-latest.apk
+            cp "$WORKDIR/app/build/outputs/bundle/release/app-release.aab" release-out/RafiqAlQuran-release.aab
+          else
+            cp "$WORKDIR/app/build/outputs/apk/debug/app-debug.apk" release-out/RafiqAlQuran-latest.apk
+          fi
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RafiqAlQuran-APK
+          path: release-out/*
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "أحدث إصدار من رفيق القرآن"
+          body: "تحديث تلقائي مباشر لتطبيق رفيق القرآن — يثبت فوق النسخة الحالية بدون حذف التطبيق أو بياناتك."
+          make_latest: true
+          files: release-out/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,6 @@
+{
+  "name": "رفيق القرآن — Native Android Phase 1",
+  "description": "المشروع الأصلي لتطبيق رفيق القرآن (Kotlin & Jetpack Compose) — المرحلة الأولى: المصحف الشريف، الصوتيات، التخزين دون إنترنت، والتفسير.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
