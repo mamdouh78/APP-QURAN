@@ -719,9 +719,4 @@ class PrayerViewModel @Inject constructor(
                 runCatching { context.startService(intent) }
             }
     }
-
-    override fun onCleared() {
-        stopMuezzinPreview()
-        super.onCleared()
-    }
 }

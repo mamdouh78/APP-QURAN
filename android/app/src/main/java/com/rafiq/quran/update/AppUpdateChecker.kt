@@ -23,6 +23,13 @@ data class UpdateInfo(
     val downloadUrl: String
 )
 
+sealed class UpdateCheckResult {
+    data class Available(val info: UpdateInfo) : UpdateCheckResult()
+    data object UpToDate : UpdateCheckResult()
+    data class RepoNotAccessible(val repoSlug: String, val httpCode: Int) : UpdateCheckResult()
+    data object NetworkError : UpdateCheckResult()
+}
+
 sealed class UpdateInstallResult {
     data object InstallerLaunched : UpdateInstallResult()
     data object PermissionRequired : UpdateInstallResult()
@@ -40,22 +47,36 @@ object AppUpdateChecker {
             .build()
     }
 
-    private fun repoSlug(): String = BuildConfig.GITHUB_REPOSITORY.ifBlank { "mamdouhidris78/App-Quran" }
+    fun repoSlug(): String = BuildConfig.GITHUB_REPOSITORY.ifBlank { "mamdouhidris78/App-Quran" }
 
     suspend fun checkForUpdates(currentVersionCode: Int = BuildConfig.VERSION_CODE): UpdateInfo? {
+        return when (val res = checkForUpdatesDetailed(currentVersionCode)) {
+            is UpdateCheckResult.Available -> res.info
+            else -> null
+        }
+    }
+
+    suspend fun checkForUpdatesDetailed(currentVersionCode: Int = BuildConfig.VERSION_CODE): UpdateCheckResult {
         return withContext(Dispatchers.IO) {
             val slug = repoSlug()
+            var lastHttpError: Int? = null
+            var sawSuccessResponse = false
 
-            // 1) البحث عبر ملف version.json في فرع main ثم master
+            // 1) البحث عبر ملف version.json في فرع main ثم master (مع تجاهل الكاش عبر query param)
+            val cacheBuster = System.currentTimeMillis()
             for (branch in listOf("main", "master")) {
-                val url = "https://raw.githubusercontent.com/$slug/$branch/version.json"
-                val fromJson = runCatching {
+                val url = "https://raw.githubusercontent.com/$slug/$branch/version.json?t=$cacheBuster"
+                val outcome = runCatching {
                     val req = Request.Builder()
                         .url(url)
                         .header("Cache-Control", "no-cache")
                         .build()
                     httpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use null
+                        if (!resp.isSuccessful) {
+                            lastHttpError = resp.code
+                            return@use null
+                        }
+                        sawSuccessResponse = true
                         val body = resp.body?.string() ?: return@use null
                         val json = JSONObject(body)
                         val versionCode = json.optInt("versionCode", currentVersionCode)
@@ -81,18 +102,25 @@ object AppUpdateChecker {
                     }
                 }.getOrNull()
 
-                if (fromJson != null) return@withContext fromJson
+                if (outcome != null) {
+                    return@withContext UpdateCheckResult.Available(outcome)
+                }
             }
 
-            // 2) احتياطياً: التحقق من أحدث إصدار في GitHub Releases API مباشرة
-            runCatching {
+            // 2) التحقق من أحدث إصدار في GitHub Releases API مباشرة
+            val releaseOutcome = runCatching {
                 val apiUrl = "https://api.github.com/repos/$slug/releases/latest"
                 val req = Request.Builder()
                     .url(apiUrl)
                     .header("Accept", "application/vnd.github+json")
+                    .header("Cache-Control", "no-cache")
                     .build()
                 httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use null
+                    if (!resp.isSuccessful) {
+                        lastHttpError = resp.code
+                        return@use null
+                    }
+                    sawSuccessResponse = true
                     val json = JSONObject(resp.body?.string() ?: return@use null)
                     val tagName = json.optString("tag_name", "").removePrefix("v").trim()
                     val parsedCode = parseVersionCode(tagName)
@@ -122,6 +150,18 @@ object AppUpdateChecker {
                     )
                 }
             }.getOrNull()
+
+            if (releaseOutcome != null) {
+                return@withContext UpdateCheckResult.Available(releaseOutcome)
+            }
+
+            if (sawSuccessResponse) {
+                UpdateCheckResult.UpToDate
+            } else if (lastHttpError != null) {
+                UpdateCheckResult.RepoNotAccessible(slug, lastHttpError!!)
+            } else {
+                UpdateCheckResult.NetworkError
+            }
         }
     }
 
@@ -191,7 +231,7 @@ object AppUpdateChecker {
         }
 
         if (downloadedFile == null) {
-            return UpdateInstallResult.Error("تعذر تنزيل ملف التحديث من GitHub، تأكد من اتصال الإنترنت أو افتح صفحة الإصدارات.")
+            return UpdateInstallResult.Error("تعذر تنزيل ملف التحديث من GitHub، تأكد أن المستودع عام (Public) وأن ملف APK منشور في Releases.")
         }
 
         return runCatching {

@@ -121,7 +121,7 @@ fun HomeScreen(
     val fivePrayers = remember(prayerState.dailyTimes) {
         prayerState.dailyTimes.filter { it.type != PrayerType.SUNRISE }
     }
-    val todayAdhkarCount = remember(adhkarState.dhikrCounts, adhkarState.tasbih.totalCount) {
+    val todayAdhkarCount = remember(adhkarState.dhikrCounts, adhkarState.tasbih.currentCount) {
         adhkarState.dhikrCounts.values.sum() + adhkarState.tasbih.currentCount
     }
 

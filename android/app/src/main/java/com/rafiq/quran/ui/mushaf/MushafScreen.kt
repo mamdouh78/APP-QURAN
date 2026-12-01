@@ -116,6 +116,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -520,6 +521,7 @@ fun MushafScreen(
             }
 
             // عرض صفحات المصحف بطول الموبايل الكامل مع طي الصفحة وتكبير الكلام انسيابياً داخل الإطار
+            val layoutDirection = LocalLayoutDirection.current
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,

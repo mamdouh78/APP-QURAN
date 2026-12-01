@@ -87,6 +87,7 @@ import com.rafiq.quran.ui.theme.LocalHomePalette
 import com.rafiq.quran.ui.theme.LocalMushafTypography
 import com.rafiq.quran.ui.theme.fontFamilyForChoice
 import com.rafiq.quran.update.AppUpdateChecker
+import com.rafiq.quran.update.UpdateCheckResult
 import com.rafiq.quran.update.UpdateInfo
 import com.rafiq.quran.update.UpdateInstallResult
 import kotlinx.coroutines.launch
@@ -874,14 +875,25 @@ fun SettingsScreen(
                                     isCheckingUpdate = true
                                     updateCheckStatus = "جاري البحث عن تحديث جديد على GitHub..."
                                     coroutineScope.launch {
-                                        val update = AppUpdateChecker.checkForUpdates(BuildConfig.VERSION_CODE)
-                                        isCheckingUpdate = false
-                                        foundUpdate = update
-                                        updateCheckStatus = if (update != null) {
-                                            "يتوفر تحديث جديد (${update.latestVersionName}): ${update.releaseNotes}"
-                                        } else {
-                                            "✓ أنت تستخدم أحدث إصدار حالياً (${BuildConfig.VERSION_NAME})"
+                                        when (val result = AppUpdateChecker.checkForUpdatesDetailed(BuildConfig.VERSION_CODE)) {
+                                            is UpdateCheckResult.Available -> {
+                                                foundUpdate = result.info
+                                                updateCheckStatus = "يتوفر تحديث جديد (${result.info.latestVersionName}): ${result.info.releaseNotes}"
+                                            }
+                                            UpdateCheckResult.UpToDate -> {
+                                                foundUpdate = null
+                                                updateCheckStatus = "✓ أنت تستخدم أحدث إصدار حالياً (${BuildConfig.VERSION_NAME})"
+                                            }
+                                            is UpdateCheckResult.RepoNotAccessible -> {
+                                                foundUpdate = null
+                                                updateCheckStatus = "تعذر الوصول للتحديثات على (${result.repoSlug}) — رمز ${result.httpCode}. تأكد أن المستودع على GitHub عام (Public) وأن البناء منشور في Releases."
+                                            }
+                                            UpdateCheckResult.NetworkError -> {
+                                                foundUpdate = null
+                                                updateCheckStatus = "تعذر الاتصال بخادم GitHub، تأكد من اتصال الإنترنت وحاول مجدداً."
+                                            }
                                         }
+                                        isCheckingUpdate = false
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
