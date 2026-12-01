@@ -1,9 +1,12 @@
-name: Build Rafiq Al-Quran APK
+name: Build & Publish Rafiq Al-Quran APK
 
 on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -18,118 +21,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: 'gradle'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Fix build.gradle.kts keystore reference
-        run: |
-          python3 - <<'EOF'
-          from pathlib import Path
-
-          for candidate in [Path("android/app/build.gradle.kts"), Path("app/build.gradle.kts")]:
-              if candidate.exists():
-                  text = candidate.read_text(encoding="utf-8")
-                  header = "import java.io.FileInputStream\nimport java.util.Properties\n"
-                  if "import java.util.Properties" not in text:
-                      text = header + text
-                  text = text.replace("java.util.Properties()", "Properties()")
-                  text = text.replace("java.io.FileInputStream(", "FileInputStream(")
-                  candidate.write_text(text, encoding="utf-8")
-          EOF
-
-      - name: Fix Kotlin compilation issues
-        run: |
-          git checkout -- android/app/src/main/java/com/rafiq/quran/ui/home/HomeScreen.kt || true
-          python3 - <<'EOF'
-          import re
-          from pathlib import Path
-
-          base = Path("android/app/src/main/java/com/rafiq/quran")
-
-          def ensure_import(content: str, fqcn: str) -> str:
-              if fqcn in content:
-                  return content
-              if re.search(r"^package\s+[^\n]+\n", content, flags=re.M):
-                  return re.sub(r"^(package\s+[^\n]+\n)", rf"\1import {fqcn}\n", content, count=1, flags=re.M)
-              return f"import {fqcn}\n" + content
-
-          # 1. ReadingStatsScreen.kt -> TextAlign
-          stats_file = base / "ui/stats/ReadingStatsScreen.kt"
-          if stats_file.exists():
-              s = stats_file.read_text(encoding="utf-8")
-              s = ensure_import(s, "androidx.compose.ui.text.style.TextAlign")
-              stats_file.write_text(s, encoding="utf-8")
-
-          # 2. MushafScreen.kt -> LayoutDirection
-          mushaf_file = base / "ui/mushaf/MushafScreen.kt"
-          if mushaf_file.exists():
-              m = mushaf_file.read_text(encoding="utf-8")
-              m = ensure_import(m, "androidx.compose.ui.platform.LocalLayoutDirection")
-              m = ensure_import(m, "androidx.compose.ui.unit.LayoutDirection")
-              lines = m.splitlines()
-              fixed_lines = []
-              for idx, line in enumerate(lines, start=1):
-                  if idx in (587, 588, 603, 604) and "layoutDirection" in line:
-                      indent = re.match(r"\s*", line).group(0)
-                      fixed_lines.append(f"{indent}val layoutDirection = LayoutDirection.Rtl")
-                  fixed_lines.append(line)
-              m = "\n".join(fixed_lines) + "\n"
-              if not re.search(r"\bval\s+layoutDirection\b", m):
-                  m = re.sub(
-                      r"(fun\s+MushafScreen[^{]*\{)",
-                      r"\1\n    val layoutDirection = LocalLayoutDirection.current",
-                      m,
-                      count=1,
-                      flags=re.S,
-                  )
-              mushaf_file.write_text(m, encoding="utf-8")
-
-          # 3. PrayerViewModel.kt -> merge duplicate override fun onCleared()
-          prayer_file = base / "ui/prayer/PrayerViewModel.kt"
-          if prayer_file.exists():
-              p = prayer_file.read_text(encoding="utf-8")
-              sig_pattern = re.compile(r"override\s+fun\s+onCleared\s*\(\s*\)\s*(?::\s*Unit\s*)?\{")
-              blocks = []
-              spans = []
-              for match in sig_pattern.finditer(p):
-                  start = match.start()
-                  brace_idx = p.find("{", match.end() - 1)
-                  if brace_idx == -1:
-                      continue
-                  depth = 0
-                  end = -1
-                  for i in range(brace_idx, len(p)):
-                      if p[i] == "{":
-                          depth += 1
-                      elif p[i] == "}":
-                          depth -= 1
-                          if depth == 0:
-                              end = i + 1
-                              break
-                  if end != -1:
-                      inner = p[brace_idx + 1 : end - 1].strip()
-                      if inner:
-                          blocks.append(inner)
-                      spans.append((start, end))
-
-              if len(spans) > 1:
-                  for start, end in reversed(spans):
-                      p = p[:start] + p[end:]
-                  merged_inner = "\n        ".join(blocks)
-                  merged_fn = f"\n    override fun onCleared() {{\n        {merged_inner}\n    }}\n"
-                  last_brace = p.rfind("}")
-                  if last_brace != -1:
-                      p = p[:last_brace] + merged_fn + p[last_brace:]
-              prayer_file.write_text(p, encoding="utf-8")
-
-          # 4. HomeScreen.kt -> replace adhkarState.tasbih.totalCount with currentCount
-          home_file = base / "ui/home/HomeScreen.kt"
-          if home_file.exists():
-              h = home_file.read_text(encoding="utf-8")
-              h = h.replace("adhkarState.tasbih.totalCount", "adhkarState.tasbih.currentCount")
-              home_file.write_text(h, encoding="utf-8")
-          EOF
+      - name: Preserve consistent Debug signing key across builds
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: rafiq-debug-keystore-${{ github.repository }}-v1
 
       - name: Grant execute permission for gradlew
         run: |
@@ -139,22 +37,59 @@ jobs:
             chmod +x android/gradlew
           fi
 
-      - name: Build Debug APK
+      - name: Decode Release Keystore if configured in Secrets
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          ALIAS_NAME: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -f "gradlew" ]; then
-            ./gradlew assembleDebug --no-daemon
-          elif [ -f "android/gradlew" ]; then
-            cd android
-            ./gradlew assembleDebug --no-daemon
+          WORKDIR="."
+          if [ -f "android/gradlew" ]; then WORKDIR="android"; fi
+          echo "workdir=$WORKDIR" >> "$GITHUB_OUTPUT"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$ALIAS_NAME" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "$WORKDIR/app/upload-keystore.jks"
+            printf 'storeFile=app/upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$STORE_PASS" "$ALIAS_NAME" "${KEY_PASS:-$STORE_PASS}" > "$WORKDIR/keystore.properties"
+            echo "has_release_key=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Gradle wrapper not found!"
-            exit 1
+            echo "has_release_key=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Upload APK
+      - name: Build APK
+        run: |
+          cd "${{ steps.keystore.outputs.workdir }}"
+          if [ "${{ steps.keystore.outputs.has_release_key }}" = "true" ]; then
+            ./gradlew assembleRelease bundleRelease --no-daemon
+          else
+            ./gradlew assembleDebug --no-daemon
+          fi
+
+      - name: Prepare APK for Release
+        run: |
+          WORKDIR="${{ steps.keystore.outputs.workdir }}"
+          mkdir -p release-out
+          if [ "${{ steps.keystore.outputs.has_release_key }}" = "true" ]; then
+            cp "$WORKDIR/app/build/outputs/apk/release/app-release.apk" release-out/RafiqAlQuran-latest.apk
+            cp "$WORKDIR/app/build/outputs/bundle/release/app-release.aab" release-out/RafiqAlQuran-release.aab
+          else
+            cp "$WORKDIR/app/build/outputs/apk/debug/app-debug.apk" release-out/RafiqAlQuran-latest.apk
+          fi
+
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RafiqAlQuran-APK
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            android/app/build/outputs/apk/debug/app-debug.apk
+          path: release-out/*
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "أحدث إصدار من رفيق القرآن"
+          body: "تحديث تلقائي مباشر لتطبيق رفيق القرآن — يثبت فوق النسخة الحالية بدون حذف التطبيق أو بياناتك."
+          make_latest: true
+          files: release-out/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
