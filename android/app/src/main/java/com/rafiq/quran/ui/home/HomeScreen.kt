@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rafiq.quran.R
+import com.rafiq.quran.calendar.IslamicCalendarCatalog
 import com.rafiq.quran.data.model.AdhkarCatalog
 import com.rafiq.quran.data.model.AppThemeMode
 import com.rafiq.quran.data.model.PrayerType
@@ -83,9 +84,7 @@ import com.rafiq.quran.ui.prayer.PrayerViewModel
 import com.rafiq.quran.ui.radio.RadioViewModel
 import com.rafiq.quran.ui.theme.LocalHomePalette
 import com.rafiq.quran.ui.theme.LocalMushafTypography
-import java.time.chrono.HijrahDate
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoField
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,8 +114,7 @@ fun HomeScreen(
 
     val hijriTodayText = remember {
         runCatching {
-            val h = HijrahDate.now()
-            "${h.get(ChronoField.DAY_OF_MONTH)} / ${h.get(ChronoField.MONTH_OF_YEAR)} / ${h.get(ChronoField.YEAR)} هـ · رفيقك اليومي للقرآن والذكر"
+            "${IslamicCalendarCatalog.formatHijriDate()} · رفيقك اليومي للقرآن والذكر"
         }.getOrDefault("رفيقك اليومي للقرآن الكريم والذكر والصلاة")
     }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }

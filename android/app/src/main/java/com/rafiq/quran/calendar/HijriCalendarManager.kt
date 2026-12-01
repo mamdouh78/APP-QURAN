@@ -13,8 +13,7 @@ import com.rafiq.quran.MainActivity
 import com.rafiq.quran.R
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.chrono.HijrahDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import java.time.temporal.ChronoField
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,8 +25,36 @@ data class IslamicEvent(
 )
 
 object IslamicCalendarCatalog {
+    val hijriMonthNames = listOf(
+        "محرم",
+        "صفر",
+        "ربيع الأول",
+        "ربيع الآخر",
+        "جمادى الأولى",
+        "جمادى الآخرة",
+        "رجب",
+        "شعبان",
+        "رمضان",
+        "شوال",
+        "ذو القعدة",
+        "ذو الحجة"
+    )
+
+    fun monthNameAr(month: Int): String =
+        hijriMonthNames.getOrElse(month - 1) { month.toString() }
+
+    fun formatHijriDate(date: HijrahDate = HijrahDate.now(), includeYear: Boolean = true): String {
+        val day = date.get(ChronoField.DAY_OF_MONTH)
+        val month = date.get(ChronoField.MONTH_OF_YEAR)
+        val year = date.get(ChronoField.YEAR)
+        val monthName = monthNameAr(month)
+        return if (includeYear) "$day $monthName $year هـ" else "$day $monthName"
+    }
+
+    fun formatHijriDayMonth(day: Int, month: Int): String = "$day ${monthNameAr(month)}"
+
     val importantEvents = listOf(
-        IslamicEvent(1, 1, "رأس السنة الهجرية", "بداية العام الهجري الجديد 1448 هـ"),
+        IslamicEvent(1, 1, "رأس السنة الهجرية", "بداية العام الهجري الجديد"),
         IslamicEvent(10, 1, "يوم عاشوراء", "يوم مبارك يُستحب صيامه"),
         IslamicEvent(12, 3, "المولد النبوي الشريف", "ذكرى مولد النبي محمد صلى الله عليه وسلم"),
         IslamicEvent(27, 7, "الإسراء والمعراج", "ذكرى ليلة الإسراء والمعراج"),

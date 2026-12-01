@@ -58,8 +58,8 @@ fun HijriCalendarScreen(
     val gregToday = LocalDate.now()
 
     val hijriFormatted = hijriToday?.let {
-        "${it.get(java.time.temporal.ChronoField.DAY_OF_MONTH)} / ${it.get(java.time.temporal.ChronoField.MONTH_OF_YEAR)} / ${it.get(java.time.temporal.ChronoField.YEAR)} هـ"
-    } ?: "1448 هـ"
+        IslamicCalendarCatalog.formatHijriDate(it)
+    } ?: "التقويم الهجري"
 
     val gregFormatted = gregToday.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale("ar")))
 
@@ -181,7 +181,7 @@ fun HijriCalendarScreen(
                         modifier = Modifier.padding(start = 12.dp)
                     ) {
                         Text(
-                            text = "${event.hijriDay} / ${event.hijriMonth}",
+                            text = IslamicCalendarCatalog.formatHijriDayMonth(event.hijriDay, event.hijriMonth),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
