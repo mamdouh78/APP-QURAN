@@ -161,25 +161,25 @@ fun RadioScreen(
                         Spacer(modifier = Modifier.height(14.dp))
 
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedButton(
                                 onClick = viewModel::prevStation,
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                                shape = RoundedCornerShape(12.dp)
+                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
+                                shape = RoundedCornerShape(10.dp)
                             ) {
-                                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Text("السابقة", fontSize = 11.sp)
+                                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Text("السابقة", fontSize = 10.sp, maxLines = 1)
                             }
 
                             Button(
                                 onClick = viewModel::togglePlayPause,
-                                modifier = Modifier.weight(1.3f),
-                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1.2f),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                                     containerColor = if (state.isPlaying) Color(0xFF0F766E) else MaterialTheme.colorScheme.primary
                                 )
@@ -187,28 +187,27 @@ fun RadioScreen(
                                 Icon(
                                     imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (state.isPlaying) "إيقاف" else "تشغيل", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(if (state.isPlaying) "إيقاف" else "تشغيل", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
                             }
 
                             OutlinedButton(
                                 onClick = viewModel::nextStation,
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                                shape = RoundedCornerShape(12.dp)
+                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
+                                shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("التالية", fontSize = 11.sp)
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text("التالية", fontSize = 10.sp, maxLines = 1)
+                                Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(15.dp))
                             }
 
                             IconButton(
                                 onClick = viewModel::refreshLiveStreamLink,
-                                modifier = Modifier.size(40.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = "تحديث رابط البث", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Refresh, contentDescription = "تحديث", modifier = Modifier.size(16.dp))
                             }
                         }
                     }
