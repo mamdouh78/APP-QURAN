@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -36,8 +37,6 @@ import com.rafiq.quran.calendar.IslamicCalendarCatalog
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.chrono.HijrahDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import javax.inject.Inject
 
 @HiltViewModel
@@ -54,14 +53,22 @@ class HijriCalendarViewModel @Inject constructor(
 fun HijriCalendarScreen(
     viewModel: HijriCalendarViewModel = hiltViewModel()
 ) {
-    val hijriToday = runCatching { HijrahDate.now() }.getOrNull()
-    val gregToday = LocalDate.now()
+    val hijriToday = remember { runCatching { HijrahDate.now() }.getOrNull() }
+    val gregToday = remember { LocalDate.now() }
 
-    val hijriFormatted = hijriToday?.let {
-        IslamicCalendarCatalog.formatHijriDate(it)
-    } ?: "التقويم الهجري"
+    val weekdayFormatted = remember(gregToday) {
+        IslamicCalendarCatalog.formatWeekdayAr(gregToday)
+    }
 
-    val gregFormatted = gregToday.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Locale("ar")))
+    val hijriFormatted = remember(hijriToday) {
+        hijriToday?.let {
+            IslamicCalendarCatalog.formatHijriDate(it)
+        } ?: "التقويم الهجري"
+    }
+
+    val gregFormatted = remember(gregToday) {
+        IslamicCalendarCatalog.formatGregorianDateAr(gregToday, includeWeekday = false)
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -78,7 +85,7 @@ fun HijriCalendarScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "عرض متوازي للتاريخ الهجري والميلادي مع أبرز المناسبات والأيام المباركة",
+                    text = "عرض متوازي للتاريخ الهجري والميلادي واليوم الموافق مع أبرز المناسبات المباركة",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -103,12 +110,29 @@ fun HijriCalendarScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CalendarMonth,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(36.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarMonth,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = "اليوم: $weekdayFormatted",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                     Text(
                         text = hijriFormatted,
                         style = MaterialTheme.typography.headlineSmall,
@@ -116,8 +140,9 @@ fun HijriCalendarScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = gregFormatted,
+                        text = "الموافق ميلادياً: $gregFormatted",
                         style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -137,7 +162,7 @@ fun HijriCalendarScreen(
 
         item {
             Text(
-                text = "أبرز المناسبات والأيام المباركة في السنة الهجرية",
+                text = "أبرز المناسبات الهجرية وما يوافقها ميلادياً",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 4.dp)
@@ -145,6 +170,20 @@ fun HijriCalendarScreen(
         }
 
         items(IslamicCalendarCatalog.importantEvents, key = { "${it.hijriDay}_${it.hijriMonth}" }) { event ->
+            val occurrence = remember(event) {
+                runCatching {
+                    IslamicCalendarCatalog.nextOccurrence(event.hijriDay, event.hijriMonth)
+                }.getOrNull()
+            }
+            val hijriBadgeText = occurrence?.first?.let {
+                IslamicCalendarCatalog.formatHijriDate(it, includeYear = true)
+            } ?: IslamicCalendarCatalog.formatHijriDayMonth(event.hijriDay, event.hijriMonth)
+            val gregorianMatchText = occurrence?.second?.let { gregDate ->
+                "${IslamicCalendarCatalog.formatWeekdayAr(gregDate)} · ${
+                    IslamicCalendarCatalog.formatGregorianDateAr(gregDate, includeWeekday = false)
+                }"
+            }
+
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -156,37 +195,69 @@ fun HijriCalendarScreen(
                         RoundedCornerShape(12.dp)
                     )
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = event.titleAr,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = event.descriptionAr,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        modifier = Modifier.padding(start = 12.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
                     ) {
-                        Text(
-                            text = IslamicCalendarCatalog.formatHijriDayMonth(event.hijriDay, event.hijriMonth),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = event.titleAr,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = event.descriptionAr,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            modifier = Modifier.padding(start = 10.dp)
+                        ) {
+                            Text(
+                                text = hijriBadgeText,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    if (gregorianMatchText != null) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "اليوم الموافق: $gregorianMatchText",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
                     }
                 }
             }

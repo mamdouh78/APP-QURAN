@@ -173,7 +173,7 @@ fun RadioScreen(
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Icon(Icons.Rounded.SkipPrevious, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Text("السابقة", fontSize = 10.sp, maxLines = 1)
+                                Text("السابقة", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
 
                             Button(
@@ -191,7 +191,7 @@ fun RadioScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(2.dp))
-                                Text(if (state.isPlaying) "إيقاف" else "تشغيل", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                                Text(if (state.isPlaying) "إيقاف" else "تشغيل", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                             }
 
                             OutlinedButton(
@@ -200,7 +200,7 @@ fun RadioScreen(
                                 contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("التالية", fontSize = 10.sp, maxLines = 1)
+                                Text("التالية", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(15.dp))
                             }
 

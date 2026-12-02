@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rafiq.quran.calendar.IslamicCalendarCatalog
 import com.rafiq.quran.data.model.KhatmahPlan
 import com.rafiq.quran.ui.adhkar.AdhkarAndMoreScreen
 import com.rafiq.quran.ui.calendar.HijriCalendarScreen
@@ -97,6 +98,7 @@ import java.util.UUID
 
 enum class LibrarySubTab(val titleAr: String) {
     RADIO("الإذاعة"),
+    BOOKS("الكتب"),
     RECITATION("التسميع"),
     ADHKAR("الأذكار"),
     FAVORITES("المفضلة")
@@ -144,6 +146,7 @@ fun LibraryHubScreen(
         Box(modifier = Modifier.weight(1f)) {
             when (activeTab) {
                 LibrarySubTab.RADIO -> RadioScreen(viewModel = radioViewModel)
+                LibrarySubTab.BOOKS -> IslamicBooksScreen()
                 LibrarySubTab.RECITATION -> RecitationScreen()
                 LibrarySubTab.ADHKAR -> AdhkarAndMoreScreen()
                 LibrarySubTab.FAVORITES -> FavoritesLibraryScreen(
@@ -176,10 +179,24 @@ fun FavoritesLibraryScreen(
         var engineRef: TextToSpeech? = null
         engineRef = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                engineRef?.let { AudioBoostController.configureTtsAudio(it) }
-                val res = engineRef?.setLanguage(Locale("ar"))
-                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    ttsError = "حزمة النطق العربي غير مثبتة على الجهاز"
+                engineRef?.let {
+                    AudioBoostController.configureTtsAudio(it)
+                    val res = it.setLanguage(Locale("ar"))
+                    if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        ttsError = "حزمة النطق العربي غير مثبتة على الجهاز"
+                    }
+                    try {
+                        val availableVoices = it.voices
+                        val maleVoice = availableVoices?.firstOrNull { v ->
+                            val locStr = v.locale?.language?.lowercase().orEmpty()
+                            val nameStr = v.name?.lowercase().orEmpty()
+                            locStr.startsWith("ar") && (nameStr.contains("male") || nameStr.contains("maged") || nameStr.contains("tarik") || nameStr.contains("hamed") || nameStr.contains("fahd") || nameStr.contains("naif") || nameStr.contains("salim") || nameStr.contains("mohamed") || nameStr.contains("zayd") || nameStr.contains("hussain") || !nameStr.contains("female"))
+                        } ?: availableVoices?.firstOrNull { v -> v.locale?.language?.lowercase().orEmpty().startsWith("ar") }
+                        if (maleVoice != null) {
+                            it.voice = maleVoice
+                        }
+                    } catch (_: Exception) {}
+                    it.setPitch(0.88f)
                 }
             }
         }
@@ -606,7 +623,7 @@ fun MoreHubScreen(
                                     ),
                                     MoreMenuItem(
                                         title = "التقويم الهجري والمناسبات",
-                                        subtitle = "التاريخ الهجري والميلادي وتنبيهات الأيام المباركة",
+                                        subtitle = IslamicCalendarCatalog.formatDualTodaySummary(),
                                         icon = Icons.Rounded.CalendarMonth,
                                         onClick = { onSelectTab(MoreSubTab.CALENDAR) }
                                     )

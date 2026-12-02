@@ -129,6 +129,18 @@ fun TafsirBottomSheet(
                         }
                     }
                     AudioBoostController.configureTtsAudio(activeTts)
+                    try {
+                        val availableVoices = activeTts.voices
+                        val maleVoice = availableVoices?.firstOrNull { v ->
+                            val locStr = v.locale?.language?.lowercase().orEmpty()
+                            val nameStr = v.name?.lowercase().orEmpty()
+                            locStr.startsWith("ar") && (nameStr.contains("male") || nameStr.contains("maged") || nameStr.contains("tarik") || nameStr.contains("hamed") || nameStr.contains("fahd") || nameStr.contains("naif") || nameStr.contains("salim") || nameStr.contains("mohamed") || nameStr.contains("zayd") || nameStr.contains("hussain") || !nameStr.contains("female"))
+                        } ?: availableVoices?.firstOrNull { v -> v.locale?.language?.lowercase().orEmpty().startsWith("ar") }
+                        if (maleVoice != null) {
+                            activeTts.voice = maleVoice
+                        }
+                    } catch (_: Exception) {}
+                    activeTts.setPitch(0.88f)
                     ttsInitialized = true
                     if (!supported) {
                         ttsError = "قد يتطلب النطق العربي تفعيل صوت عربي في إعدادات تحويل النص إلى كلام بالجهاز"

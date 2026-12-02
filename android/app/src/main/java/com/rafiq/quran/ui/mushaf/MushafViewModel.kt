@@ -431,8 +431,11 @@ class MushafViewModel @Inject constructor(
         if (cfg.repeatMode != RepeatMode.OFF) {
             if (cfg.repeatCountTarget == -1 || cfg.currentRepeatCount < cfg.repeatCountTarget - 1) {
                 _repeatConfig.update { it.copy(currentRepeatCount = it.currentRepeatCount + 1) }
-                mediaController?.seekTo(0, 0L)
-                mediaController?.play()
+                if (cfg.repeatMode == RepeatMode.REPEAT_AYAH) {
+                    playAyahRange(currentSurah, cfg.repeatStartAyah, cfg.repeatEndAyah)
+                } else {
+                    playSurah(currentSurah, 1)
+                }
                 return
             } else {
                 _repeatConfig.update { it.copy(currentRepeatCount = 0) }

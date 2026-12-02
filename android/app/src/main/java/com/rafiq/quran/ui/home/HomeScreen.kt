@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,6 +79,7 @@ import com.rafiq.quran.R
 import com.rafiq.quran.calendar.IslamicCalendarCatalog
 import com.rafiq.quran.data.model.AdhkarCatalog
 import com.rafiq.quran.data.model.AppThemeMode
+import com.rafiq.quran.data.model.DailyAyahCatalog
 import com.rafiq.quran.data.model.PrayerType
 import com.rafiq.quran.ui.adhkar.AdhkarAndMoreViewModel
 import com.rafiq.quran.ui.mushaf.MushafViewModel
@@ -111,10 +114,13 @@ fun HomeScreen(
     val homePalette = LocalHomePalette.current
     var showMenuSheet by remember { mutableStateOf(false) }
     var showDeveloperDialog by remember { mutableStateOf(false) }
+    val defaultDailyAyahIndex = remember { runCatching { DailyAyahCatalog.dailyIndex() }.getOrDefault(0) }
+    var ayahIndex by remember { mutableIntStateOf(defaultDailyAyahIndex) }
+    val currentDailyAyah = DailyAyahCatalog.entries[ayahIndex]
 
     val hijriTodayText = remember {
         runCatching {
-            "${IslamicCalendarCatalog.formatHijriDate()} · رفيقك اليومي للقرآن والذكر"
+            IslamicCalendarCatalog.formatDualTodaySummary()
         }.getOrDefault("رفيقك اليومي للقرآن الكريم والذكر والصلاة")
     }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
@@ -185,8 +191,8 @@ fun HomeScreen(
                                 Text(
                                     text = hijriTodayText,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = homePalette.onEmeraldHeader.copy(alpha = 0.84f),
-                                    maxLines = 1,
+                                    color = homePalette.onEmeraldHeader.copy(alpha = 0.88f),
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -629,11 +635,12 @@ fun HomeScreen(
         item {
             GoldOutlinedIslamicCard(
                 modifier = Modifier.padding(horizontal = 16.dp),
-                onClick = onOpenMushaf
+                onClick = { onOpenMushafPage(currentDailyAyah.mushafPage) }
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "آية وتدبر اليوم",
@@ -642,24 +649,76 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "سورة الرعد · ٢٨",
+                        text = currentDailyAyah.surahLabel,
                         style = MaterialTheme.typography.labelMedium,
                         color = homePalette.goldAccent
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "﴿أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ﴾",
+                    text = "﴿${currentDailyAyah.ayahText}﴾",
                     style = MaterialTheme.typography.titleMedium,
                     fontFamily = LocalMushafTypography.current.fontFamily,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "أعظم أسباب السكينة وانشراح الصدر دوام الذكر وتلاوة القرآن الكريم.",
+                    text = currentDailyAyah.reflection,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onOpenMushafPage(currentDailyAyah.mushafPage) }
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "اقرأها في المصحف",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronLeft,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(
+                                1.dp,
+                                homePalette.goldBorder,
+                                RoundedCornerShape(8.dp)
+                            )
+                            .clickable {
+                                ayahIndex = DailyAyahCatalog.randomIndex(ayahIndex)
+                            }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shuffle,
+                                contentDescription = "آية أخرى",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

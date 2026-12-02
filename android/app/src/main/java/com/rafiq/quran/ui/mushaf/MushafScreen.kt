@@ -1163,7 +1163,7 @@ fun MushafScreen(
 
                 if (state.repeatMode != RepeatMode.OFF) {
                     Text("عدد مرات التكرار", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                    val counts = listOf(1, 2, 3, 5, 10, -1)
+                    val counts = listOf(1, 2, 3, 4, 6, 10, -1)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

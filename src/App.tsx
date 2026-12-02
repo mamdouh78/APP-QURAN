@@ -1,89 +1,93 @@
 import { useState } from 'react';
-import { ANDROID_PROJECT_FILES } from './data/androidProjectFiles';
+import { Code2, Download, Map, Smartphone } from 'lucide-react';
+import { AppIcon } from './components/AppIcon';
 import { CodeExplorer } from './components/CodeExplorer';
 import { Phase1PhoneSimulator } from './components/Phase1PhoneSimulator';
 import { RoadmapView } from './components/RoadmapView';
-import { AppIcon } from './components/AppIcon';
-import { Download } from 'lucide-react';
-import { buildZipBlob, triggerFileDownload } from './utils/zipExport';
 
-type WorkspaceTab = 'app' | 'code' | 'roadmap';
+type StudioTab = 'simulator' | 'code' | 'roadmap';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('app');
-
-  const handleDownloadProjectZip = () => {
-    const a = document.createElement('a');
-    a.href = '/RafiqAlQuran-Complete-Project.zip';
-    a.download = 'RafiqAlQuran-Complete-Project.zip';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  };
-
-  if (activeTab === 'app') {
-    return (
-      <Phase1PhoneSimulator
-        onOpenCode={() => setActiveTab('code')}
-        onOpenRoadmap={() => setActiveTab('roadmap')}
-      />
-    );
-  }
+  const [activeTab, setActiveTab] = useState<StudioTab>('simulator');
 
   return (
-    <div className="min-h-[100dvh] bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
-      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={() => setActiveTab('app')}
-            className="inline-flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"
-          >
-            <AppIcon className="w-7 h-7 rounded-lg" />
-            <span>العودة للتطبيق</span>
-          </button>
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+      <header className="bg-slate-900/95 border-b border-slate-800 sticky top-0 z-40 backdrop-blur">
+        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-col md:flex-row items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <AppIcon className="w-10 h-10 rounded-xl shadow-md" />
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-bold text-emerald-400">
+                  رفيق القرآن الكريم الشامل
+                </h1>
+                <span className="text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-full font-semibold">
+                  v2.5.3
+                </span>
+              </div>
+              <p className="text-xs text-slate-400">
+                تطبيق أندرويد متكامل وفق منهج أهل السنة والجماعة والأزهر الشريف
+              </p>
+            </div>
+          </div>
 
-          <nav className="flex items-center gap-4 text-xs sm:text-sm font-medium">
-            <button
-              type="button"
-              onClick={() => setActiveTab('code')}
-              className={`whitespace-nowrap shrink-0 pb-0.5 transition-colors ${
-                activeTab === 'code'
-                  ? 'text-teal-700 dark:text-teal-400 border-b-2 border-teal-700 dark:border-teal-400'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              كود أندرويد
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('roadmap')}
-              className={`whitespace-nowrap shrink-0 pb-0.5 transition-colors ${
-                activeTab === 'roadmap'
-                  ? 'text-teal-700 dark:text-teal-400 border-b-2 border-teal-700 dark:border-teal-400'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              خارطة المراحل
-            </button>
-          </nav>
+          <div className="flex items-center gap-2 flex-wrap justify-center">
+            <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setActiveTab('simulator')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                  activeTab === 'simulator'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>محاكي الهاتف</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('code')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                  activeTab === 'code'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                <Code2 className="w-3.5 h-3.5" />
+                <span>ملفات Android Studio</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('roadmap')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                  activeTab === 'roadmap'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                <Map className="w-3.5 h-3.5" />
+                <span>خريطة المشروع</span>
+              </button>
+            </div>
 
-          <button
-            type="button"
-            onClick={handleDownloadProjectZip}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-teal-700 rounded-lg hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>ZIP</span>
-          </button>
+            <a
+              href="/RafiqAlQuran-Complete-Project.zip"
+              download="RafiqAlQuran-Complete-Project.zip"
+              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2 rounded-xl inline-flex items-center gap-2 shadow-lg transition"
+            >
+              <Download className="w-4 h-4" />
+              <span>تحميل مشروع Android (.zip)</span>
+            </a>
+          </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+        {activeTab === 'simulator' && <Phase1PhoneSimulator />}
         {activeTab === 'code' && <CodeExplorer />}
         {activeTab === 'roadmap' && <RoadmapView />}
       </main>
     </div>
   );
 }
-

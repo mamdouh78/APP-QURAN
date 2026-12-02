@@ -10,12 +10,18 @@ import {
   Play,
   Radio,
   Settings,
+  Shuffle,
   Sparkles,
   TrendingUp,
   X,
 } from 'lucide-react';
 import { AppIcon } from './AppIcon';
-import { getTodayHijriLabel } from './MoreUsefulPanels';
+import {
+  DAILY_AYAH_REFLECTIONS,
+  getDailyAyahIndex,
+  getRandomAyahIndex,
+} from '../utils/dailyAyahCatalog';
+import { getTodayDualDateInfo } from './MoreUsefulPanels';
 import { AppColorTheme, PHONE_THEMES, PhoneTheme } from './SettingsPhoneTab';
 
 interface HomePhoneTabProps {
@@ -51,33 +57,6 @@ interface HomePhoneTabProps {
   onOpenSettings: () => void;
   onOpenDeveloperInfo?: () => void;
 }
-
-const DAILY_AYAH_REFLECTIONS = [
-  {
-    ayah: 'أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ',
-    surah: 'سورة الرعد · آية ٢٨',
-    reflection: 'أعظم أسباب السكينة وانشراح الصدر دوام الذكر وتلاوة القرآن في الصباح والمساء.',
-    page: 252,
-  },
-  {
-    ayah: 'فَإِنَّ مَعَ الْعُسْرِ يُسْرًا ۝ إِنَّ مَعَ الْعُسْرِ يُسْرًا',
-    surah: 'سورة الشرح · آية ٥-٦',
-    reflection: 'كل شدة تحفّها ألطاف الله وتيسيره القريب، فثق بوعد الله ولا تيأس.',
-    page: 596,
-  },
-  {
-    ayah: 'وَقُل رَّبِّ زِدْنِي عِلْمًا',
-    surah: 'سورة طه · آية ١١٤',
-    reflection: 'دعاء قرآني جامع للبركة في الفهم والحفظ والعمل الصالح كل يوم.',
-    page: 320,
-  },
-  {
-    ayah: 'وَمَن يَتَوَكَّلْ عَلَى اللَّهِ فَهُوَ حَسْبُهُ',
-    surah: 'سورة الطلاق · آية ٣',
-    reflection: 'تفويض الأمر إلى الله مع بذل السبب يورث كفايةً وطمأنينة في كل شأن.',
-    page: 558,
-  },
-];
 
 const FIVE_PRAYERS = [
   { id: 'fajr', label: 'الفجر', time: '04:58', isNext: false },
@@ -144,11 +123,10 @@ export function HomePhoneTab({
   onOpenDeveloperInfo,
 }: HomePhoneTabProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const hijriToday = useMemo(() => getTodayHijriLabel(), []);
-  const dailyAyah = useMemo(() => {
-    const dayIndex = Math.floor(Date.now() / 86_400_000) % DAILY_AYAH_REFLECTIONS.length;
-    return DAILY_AYAH_REFLECTIONS[dayIndex];
-  }, []);
+  const dualToday = useMemo(() => getTodayDualDateInfo(), []);
+  const defaultDailyIndex = useMemo(() => getDailyAyahIndex(), []);
+  const [ayahIndex, setAyahIndex] = useState<number>(defaultDailyIndex);
+  const dailyAyah = DAILY_AYAH_REFLECTIONS[ayahIndex] ?? DAILY_AYAH_REFLECTIONS[0];
 
   const headerColorMap: Record<AppColorTheme, string> = {
     teal: 'bg-[#0B4F44]',
@@ -324,8 +302,13 @@ export function HomePhoneTab({
               <h2 className={`text-xl font-bold tracking-tight ${themeTokens.headerText} group-hover:underline`}>
                 رفيق القرآن
               </h2>
-              <p className={`text-[11px] mt-0.5 truncate ${themeTokens.headerSub}`}>
-                {hijriToday} · <span className="underline opacity-90">بيانات المُعِدّ والدعاء</span>
+              <p className={`text-[10.5px] mt-0.5 leading-snug ${themeTokens.headerSub}`}>
+                {dualToday.weekday} · {dualToday.hijriDate}
+                <span className="mx-1 opacity-75">|</span>
+                {dualToday.gregorianDate}
+              </p>
+              <p className={`text-[10px] mt-0.5 underline opacity-85 ${themeTokens.headerSub}`}>
+                بيانات المُعِدّ والدعاء
               </p>
             </div>
           </button>
@@ -572,7 +555,7 @@ export function HomePhoneTab({
         <div
           className={`relative overflow-hidden rounded-2xl border ${themeTokens.goldBorder} ${themeTokens.cardBg} p-3.5 space-y-2 text-right`}
         >
-          <div className="flex items-center justify-between text-[11px]">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className={`font-bold ${themeTokens.emeraldText}`}>آية وتدبر اليوم</span>
             <span className={themeTokens.goldText}>{dailyAyah.surah}</span>
           </div>
@@ -580,14 +563,25 @@ export function HomePhoneTab({
             ﴿{dailyAyah.ayah}﴾
           </p>
           <p className={`text-[11px] leading-5 ${themeTokens.textMuted}`}>{dailyAyah.reflection}</p>
-          <button
-            type="button"
-            onClick={() => onOpenAyahPage(dailyAyah.page)}
-            className={`text-[11px] font-bold inline-flex items-center gap-1 ${themeTokens.emeraldText} hover:underline`}
-          >
-            <span>اقرأها في المصحف</span>
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => onOpenAyahPage(dailyAyah.page)}
+              className={`text-[11px] font-bold inline-flex items-center gap-1 ${themeTokens.emeraldText} hover:underline`}
+            >
+              <span>اقرأها في المصحف</span>
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setAyahIndex((prev) => getRandomAyahIndex(prev))}
+              aria-label="تبديل الآية"
+              title="آية أخرى"
+              className={`w-7 h-7 rounded-lg border ${themeTokens.goldBorder} ${themeTokens.emeraldText} inline-flex items-center justify-center hover:opacity-85 transition-opacity`}
+            >
+              <Shuffle className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 

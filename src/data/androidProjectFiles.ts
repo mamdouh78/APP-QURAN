@@ -10,6 +10,7 @@ import rafiqApplication from '../../android/app/src/main/java/com/rafiq/quran/Ra
 import mainActivity from '../../android/app/src/main/java/com/rafiq/quran/MainActivity.kt?raw';
 import themeKt from '../../android/app/src/main/java/com/rafiq/quran/ui/theme/Theme.kt?raw';
 import quranModels from '../../android/app/src/main/java/com/rafiq/quran/data/model/QuranModels.kt?raw';
+import dailyAyahCatalog from '../../android/app/src/main/java/com/rafiq/quran/data/model/DailyAyahCatalog.kt?raw';
 import preferencesDataStore from '../../android/app/src/main/java/com/rafiq/quran/data/preferences/AppPreferencesDataStore.kt?raw';
 import offlineAudioManager from '../../android/app/src/main/java/com/rafiq/quran/data/offline/OfflineAudioManager.kt?raw';
 import downloadManagerService from '../../android/app/src/main/java/com/rafiq/quran/service/DownloadManagerService.kt?raw';
@@ -167,6 +168,15 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     summaryAr: 'نماذج السور، الآيات، القراء والروايات، كتب التفسير، والملفات المحفوظة',
     language: 'kotlin',
     content: quranModels,
+  },
+  {
+    id: 'daily-ayah-catalog',
+    path: 'RafiqAlQuran/app/src/main/java/com/rafiq/quran/data/model/DailyAyahCatalog.kt',
+    name: 'DailyAyahCatalog.kt',
+    group: 'طبقة البيانات والصوتيات',
+    summaryAr: 'مكتبة ٣٠ آية وتدبراً أزهرياً متجددة يومياً مع الاختيار العشوائي وأرقام صفحات مصحف المدينة',
+    language: 'kotlin',
+    content: dailyAyahCatalog,
   },
   {
     id: 'preferences-datastore',

@@ -109,6 +109,15 @@ class QuranRepository @Inject constructor() {
             approxSizeMb = "3.1 MB",
             cdnSlug = "ar-tafseer-tanwir-al-miqbas",
             alquranEdition = "ar.miqbas"
+        ),
+        TafsirBook(
+            id = "shaarawy",
+            titleAr = "خواطر الشيخ الشعراوي (التفسير)",
+            authorAr = "الإمام محمد متولي الشعراوي",
+            approxSizeMb = "11.4 MB",
+            cdnSlug = "ar-tafsir-al-wasit",
+            fallbackCdnSlug = "ar-tafsir-muyassar",
+            alquranEdition = "ar.waseet"
         )
     )
 

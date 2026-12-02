@@ -53,29 +53,129 @@ export const WIRD_WEEK_DAYS: Array<{ jsDay: number; label: string; shortLabel: s
 
 export const ALL_WIRD_DAYS = [6, 0, 1, 2, 3, 4, 5];
 
-export function getTodayHijriLabel(): string {
+const HIJRI_MONTHS_AR = [
+  'محرم',
+  'صفر',
+  'ربيع الأول',
+  'ربيع الآخر',
+  'جمادى الأولى',
+  'جمادى الآخرة',
+  'رجب',
+  'شعبان',
+  'رمضان',
+  'شوال',
+  'ذو القعدة',
+  'ذو الحجة',
+];
+
+const GREGORIAN_MONTHS_AR = [
+  'يناير',
+  'فبراير',
+  'مارس',
+  'أبريل',
+  'مايو',
+  'يونيو',
+  'يوليو',
+  'أغسطس',
+  'سبتمبر',
+  'أكتوبر',
+  'نوفمبر',
+  'ديسمبر',
+];
+
+const WEEKDAYS_AR = [
+  'الأحد',
+  'الإثنين',
+  'الثلاثاء',
+  'الأربعاء',
+  'الخميس',
+  'الجمعة',
+  'السبت',
+];
+
+function toArabicDigits(value: number | string): string {
+  return String(value).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)] ?? d);
+}
+
+function getHijriParts(date: Date): { day: number; month: number; year: number } | null {
+  try {
+    const parts = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', {
+      day: 'numeric',
+      month: 'numeric',
+      year: 'numeric',
+    }).formatToParts(date);
+    const day = Number(parts.find((p) => p.type === 'day')?.value);
+    const month = Number(parts.find((p) => p.type === 'month')?.value);
+    const year = Number(parts.find((p) => p.type === 'year')?.value);
+    if (!Number.isFinite(day) || !Number.isFinite(month) || !Number.isFinite(year)) {
+      return null;
+    }
+    return { day, month, year };
+  } catch {
+    return null;
+  }
+}
+
+export function formatWeekdayAr(date: Date = new Date()): string {
+  return WEEKDAYS_AR[date.getDay()] ?? '';
+}
+
+export function formatGregorianDateAr(
+  date: Date = new Date(),
+  includeWeekday = true
+): string {
+  const day = toArabicDigits(date.getDate());
+  const monthName = GREGORIAN_MONTHS_AR[date.getMonth()] ?? '';
+  const year = toArabicDigits(date.getFullYear());
+  const dateText = `${day} ${monthName} ${year} م`;
+  return includeWeekday ? `${formatWeekdayAr(date)} ${dateText}` : dateText;
+}
+
+export function formatHijriDateAr(
+  date: Date = new Date(),
+  includeWeekday = true
+): string {
+  const parts = getHijriParts(date);
+  if (parts) {
+    const monthName = HIJRI_MONTHS_AR[parts.month - 1] ?? String(parts.month);
+    const base = `${toArabicDigits(parts.day)} ${monthName} ${toArabicDigits(parts.year)} هـ`;
+    return includeWeekday ? `${formatWeekdayAr(date)} ${base}` : base;
+  }
   try {
     return new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura', {
-      weekday: 'long',
+      ...(includeWeekday ? { weekday: 'long' as const } : {}),
       day: 'numeric',
       month: 'long',
       year: 'numeric',
-    }).format(new Date());
+    }).format(date);
   } catch {
     return 'التقويم الهجري ١٤٤٨ هـ';
   }
 }
 
+export function getTodayDualDateInfo(): {
+  weekday: string;
+  hijriDate: string;
+  hijriWithWeekday: string;
+  gregorianDate: string;
+  gregorianWithWeekday: string;
+} {
+  const now = new Date();
+  return {
+    weekday: formatWeekdayAr(now),
+    hijriDate: formatHijriDateAr(now, false),
+    hijriWithWeekday: formatHijriDateAr(now, true),
+    gregorianDate: formatGregorianDateAr(now, false),
+    gregorianWithWeekday: formatGregorianDateAr(now, true),
+  };
+}
+
+export function getTodayHijriLabel(): string {
+  return formatHijriDateAr(new Date(), true);
+}
+
 export function getTodayGregorianLabel(): string {
-  try {
-    return new Intl.DateTimeFormat('ar-EG', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
+  return formatGregorianDateAr(new Date(), true);
 }
 
 interface MoreMenuHubProps {
@@ -101,7 +201,7 @@ export function MoreMenuHub({
   onOpenRecitationInLibrary,
   onOpenFavoritesInLibrary,
 }: MoreMenuHubProps) {
-  const hijriToday = useMemo(() => getTodayHijriLabel(), []);
+  const dualToday = useMemo(() => getTodayDualDateInfo(), []);
 
   const groups = [
     {
@@ -117,7 +217,7 @@ export function MoreMenuHub({
         {
           id: 'calendar' as const,
           title: 'التقويم الهجري والمناسبات',
-          subtitle: hijriToday,
+          subtitle: `${dualToday.weekday} · ${dualToday.hijriDate} · ${dualToday.gregorianDate}`,
           icon: CalendarDays,
           onClick: () => onSelectSection('calendar'),
         },
@@ -237,16 +337,99 @@ export function MoreMenuHub({
   );
 }
 
-const ISLAMIC_EVENTS = [
-  { id: 'muharram1', dateLabel: '١ محرم', title: 'رأس السنة الهجرية', desc: 'بداية العام الهجري المبارك' },
-  { id: 'ashura', dateLabel: '١٠ محرم', title: 'يوم عاشوراء', desc: 'صيامه يكفر السنة الماضية كما ورد في السنة' },
-  { id: 'shaban15', dateLabel: '١٥ شعبان', title: 'ليلة النصف من شعبان', desc: 'استعداد قلبي وعملي لاستقبال شهر رمضان' },
-  { id: 'ramadan1', dateLabel: '١ رمضان', title: 'غرة شهر رمضان المبارك', desc: 'شهر الصيام والقيام وتلاوة القرآن الكريم' },
-  { id: 'qadr', dateLabel: '٢١–٢٩ رمضان', title: 'العشر الأواخر وليلة القدر', desc: 'تحرّي ليلة القدر خير من ألف شهر' },
-  { id: 'fitr', dateLabel: '١ شوال', title: 'عيد الفطر المبارك', desc: 'يوم الفرحة والشكر بعد إتمام الصيام' },
-  { id: 'arafah', dateLabel: '٩ ذو الحجة', title: 'يوم عرفة', desc: 'أعظم أيام الدعاء وصيامه يكفر سنتين' },
-  { id: 'adha', dateLabel: '١٠ ذو الحجة', title: 'عيد الأضحى المبارك', desc: 'أيام التشريق والتكبير والأضحية' },
+interface IslamicEventDef {
+  id: string;
+  hijriMonth: number;
+  hijriDay: number;
+  endHijriDay?: number;
+  dateLabel: string;
+  title: string;
+  desc: string;
+}
+
+const ISLAMIC_EVENTS: IslamicEventDef[] = [
+  {
+    id: 'muharram1',
+    hijriMonth: 1,
+    hijriDay: 1,
+    dateLabel: '١ محرم',
+    title: 'رأس السنة الهجرية',
+    desc: 'بداية العام الهجري المبارك',
+  },
+  {
+    id: 'ashura',
+    hijriMonth: 1,
+    hijriDay: 10,
+    dateLabel: '١٠ محرم',
+    title: 'يوم عاشوراء',
+    desc: 'صيامه يكفر السنة الماضية كما ورد في السنة',
+  },
+  {
+    id: 'shaban15',
+    hijriMonth: 8,
+    hijriDay: 15,
+    dateLabel: '١٥ شعبان',
+    title: 'ليلة النصف من شعبان',
+    desc: 'استعداد قلبي وعملي لاستقبال شهر رمضان',
+  },
+  {
+    id: 'ramadan1',
+    hijriMonth: 9,
+    hijriDay: 1,
+    dateLabel: '١ رمضان',
+    title: 'غرة شهر رمضان المبارك',
+    desc: 'شهر الصيام والقيام وتلاوة القرآن الكريم',
+  },
+  {
+    id: 'qadr',
+    hijriMonth: 9,
+    hijriDay: 21,
+    endHijriDay: 29,
+    dateLabel: '٢١–٢٩ رمضان',
+    title: 'العشر الأواخر وليلة القدر',
+    desc: 'تحرّي ليلة القدر خير من ألف شهر',
+  },
+  {
+    id: 'fitr',
+    hijriMonth: 10,
+    hijriDay: 1,
+    dateLabel: '١ شوال',
+    title: 'عيد الفطر المبارك',
+    desc: 'يوم الفرحة والشكر بعد إتمام الصيام',
+  },
+  {
+    id: 'arafah',
+    hijriMonth: 12,
+    hijriDay: 9,
+    dateLabel: '٩ ذو الحجة',
+    title: 'يوم عرفة',
+    desc: 'أعظم أيام الدعاء وصيامه يكفر سنتين',
+  },
+  {
+    id: 'adha',
+    hijriMonth: 12,
+    hijriDay: 10,
+    dateLabel: '١٠ ذو الحجة',
+    title: 'عيد الأضحى المبارك',
+    desc: 'أيام التشريق والتكبير والأضحية',
+  },
 ];
+
+function buildUpcomingHijriDateMap(): Map<string, { date: Date; hijriYear: number }> {
+  const map = new Map<string, { date: Date; hijriYear: number }>();
+  const base = new Date();
+  base.setHours(12, 0, 0, 0);
+  for (let offset = 0; offset <= 370; offset++) {
+    const candidate = new Date(base.getTime() + offset * 86400000);
+    const parts = getHijriParts(candidate);
+    if (!parts) continue;
+    const key = `${parts.month}_${parts.day}`;
+    if (!map.has(key)) {
+      map.set(key, { date: candidate, hijriYear: parts.year });
+    }
+  }
+  return map;
+}
 
 export function HijriCalendarPhoneTab({
   palette,
@@ -255,15 +438,22 @@ export function HijriCalendarPhoneTab({
   palette: PhonePalette;
   onTriggerSampleNotice: () => void;
 }) {
-  const hijriToday = useMemo(() => getTodayHijriLabel(), []);
-  const gregToday = useMemo(() => getTodayGregorianLabel(), []);
+  const dualToday = useMemo(() => getTodayDualDateInfo(), []);
+  const upcomingLookup = useMemo(() => buildUpcomingHijriDateMap(), []);
 
   return (
     <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
-      <div className={`rounded-2xl border p-4 text-center space-y-1.5 ${palette.card}`}>
-        <CalendarDays className={`w-7 h-7 mx-auto ${palette.accent}`} />
-        <div className={`text-sm font-bold ${palette.accent}`}>{hijriToday}</div>
-        <div className={`text-[11px] ${palette.muted}`}>الموافق: {gregToday}</div>
+      <div className={`rounded-2xl border p-4 text-center space-y-2 ${palette.card}`}>
+        <div className="flex items-center justify-center gap-2">
+          <CalendarDays className={`w-6 h-6 ${palette.accent}`} />
+          <span className="inline-flex items-center rounded-lg bg-emerald-700/10 dark:bg-emerald-400/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+            اليوم: {dualToday.weekday}
+          </span>
+        </div>
+        <div className={`text-sm font-bold ${palette.accent}`}>{dualToday.hijriDate}</div>
+        <div className={`text-xs font-medium ${palette.muted}`}>
+          الموافق ميلادياً: {dualToday.gregorianDate}
+        </div>
       </div>
 
       <button
@@ -276,18 +466,47 @@ export function HijriCalendarPhoneTab({
       </button>
 
       <div className="space-y-2">
-        <div className={`text-[11px] font-bold ${palette.accent}`}>أبرز المناسبات الهجرية</div>
-        {ISLAMIC_EVENTS.map((ev) => (
-          <div key={ev.id} className={`rounded-xl border p-3 flex items-start justify-between gap-2.5 ${palette.card}`}>
-            <div className="min-w-0">
-              <div className="text-xs font-bold">{ev.title}</div>
-              <div className={`text-[10px] mt-0.5 ${palette.muted}`}>{ev.desc}</div>
+        <div className={`text-[11px] font-bold ${palette.accent}`}>
+          أبرز المناسبات الهجرية وما يوافقها ميلادياً
+        </div>
+        {ISLAMIC_EVENTS.map((ev) => {
+          const startMatch = upcomingLookup.get(`${ev.hijriMonth}_${ev.hijriDay}`);
+          const endMatch = ev.endHijriDay
+            ? upcomingLookup.get(`${ev.hijriMonth}_${ev.endHijriDay}`)
+            : undefined;
+          const hijriDisplay = startMatch
+            ? `${ev.dateLabel} ${toArabicDigits(startMatch.hijriYear)} هـ`
+            : ev.dateLabel;
+          const weekdayText = startMatch ? formatWeekdayAr(startMatch.date) : '';
+          const gregorianText = startMatch
+            ? endMatch
+              ? `من ${formatWeekdayAr(startMatch.date)} ${formatGregorianDateAr(startMatch.date, false)} إلى ${formatWeekdayAr(endMatch.date)} ${formatGregorianDateAr(endMatch.date, false)}`
+              : `${weekdayText} · ${formatGregorianDateAr(startMatch.date, false)}`
+            : '';
+
+          return (
+            <div key={ev.id} className={`rounded-xl border p-3 space-y-2 ${palette.card}`}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold">{ev.title}</div>
+                  <div className={`text-[10px] mt-0.5 ${palette.muted}`}>{ev.desc}</div>
+                </div>
+                <span className={`text-[10px] font-bold whitespace-nowrap shrink-0 rounded-lg bg-[#C9A243]/15 px-2 py-1 ${palette.accent}`}>
+                  {hijriDisplay}
+                </span>
+              </div>
+              {gregorianText && (
+                <div className="flex items-center gap-1.5 rounded-lg bg-black/[0.04] dark:bg-white/[0.06] px-2.5 py-1.5 text-[10px]">
+                  <CalendarDays className={`w-3.5 h-3.5 shrink-0 ${palette.accent}`} />
+                  <span className={`font-semibold ${palette.muted}`}>
+                    {ev.endHijriDay ? 'الموافق:' : 'اليوم الموافق:'}
+                  </span>
+                  <span className="font-bold">{gregorianText}</span>
+                </div>
+              )}
             </div>
-            <span className={`text-[10px] font-bold whitespace-nowrap shrink-0 ${palette.accent}`}>
-              {ev.dateLabel}
-            </span>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
