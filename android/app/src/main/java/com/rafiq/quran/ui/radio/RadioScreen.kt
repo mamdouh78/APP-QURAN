@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
@@ -161,30 +162,53 @@ fun RadioScreen(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            OutlinedButton(
+                                onClick = viewModel::prevStation,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text("السابقة", fontSize = 11.sp)
+                            }
+
                             Button(
                                 onClick = viewModel::togglePlayPause,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1.3f),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = if (state.isPlaying) Color(0xFF0F766E) else MaterialTheme.colorScheme.primary
+                                )
                             ) {
                                 Icon(
                                     imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (state.isPlaying) "إيقاف" else "تشغيل البث")
-                            }
-
-                            OutlinedButton(onClick = viewModel::nextStation) {
-                                Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("المحطة التالية")
+                                Text(if (state.isPlaying) "إيقاف" else "تشغيل", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
 
-                            IconButton(onClick = viewModel::refreshLiveStreamLink) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = "تحديث رابط البث")
+                            OutlinedButton(
+                                onClick = viewModel::nextStation,
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("التالية", fontSize = 11.sp)
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+
+                            IconButton(
+                                onClick = viewModel::refreshLiveStreamLink,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "تحديث رابط البث", modifier = Modifier.size(18.dp))
                             }
                         }
                     }

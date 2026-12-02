@@ -387,4 +387,20 @@ class RadioViewModel @Inject constructor(
         controllerFuture?.let { MediaController.releaseFuture(it) }
         super.onCleared()
     }
+
+    fun prevStation() {
+        if (_activeTab.value == RadioTabMode.LIVE) {
+            val list = RadioCatalog.liveStations
+            val currIdx = list.indexOfFirst { it.id == _selectedLiveStation.value.id }
+            val prevIdx = if (currIdx - 1 < 0) list.size - 1 else currIdx - 1
+            selectLiveStation(list[prevIdx])
+        } else {
+            val stations = uiState.value.offlineStations
+            if (stations.isEmpty()) return
+            val currIdx = stations.indexOfFirst { it.id == uiState.value.selectedOfflineStationId }
+            val prevIdx = if (currIdx - 1 < 0) stations.size - 1 else currIdx - 1
+            playOfflineStation(stations[prevIdx])
+        }
+    }
+
 }
