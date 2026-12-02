@@ -30,21 +30,25 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Message
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,9 +66,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.rafiq.quran.BuildConfig
 import com.rafiq.quran.R
 import com.rafiq.quran.data.model.QuranFontChoice
 import com.rafiq.quran.ui.theme.fontFamilyForChoice
+import com.rafiq.quran.update.AppUpdateChecker
+import com.rafiq.quran.update.UpdateCheckResult
+import com.rafiq.quran.update.UpdateInfo
+import com.rafiq.quran.update.UpdateInstallResult
+import kotlinx.coroutines.launch
 
 @Composable
 fun DeveloperDuaaDialog(
@@ -72,10 +82,45 @@ fun DeveloperDuaaDialog(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
     var copiedPhone by remember { mutableStateOf(false) }
     var copiedDuaa by remember { mutableStateOf(false) }
     var hasPrayed by remember { mutableStateOf(false) }
     var amenCount by remember { mutableIntStateOf(12) }
+
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableIntStateOf(0) }
+    var foundUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateStatusText by remember { mutableStateOf<String?>(null) }
+
+    suspend fun runUpdateCheck() {
+        isCheckingUpdate = true
+        updateStatusText = "جاري البحث عن التحديثات..."
+        when (val result = AppUpdateChecker.checkForUpdatesDetailed(BuildConfig.VERSION_CODE)) {
+            is UpdateCheckResult.Available -> {
+                foundUpdate = result.info
+                updateStatusText = "يتوفر تحديث جديد (${result.info.latestVersionName}): ${result.info.releaseNotes}"
+            }
+            UpdateCheckResult.UpToDate -> {
+                foundUpdate = null
+                updateStatusText = "✓ أنت تستخدم أحدث إصدار حالياً (${BuildConfig.VERSION_NAME})"
+            }
+            is UpdateCheckResult.RepoNotAccessible -> {
+                foundUpdate = null
+                updateStatusText = "تعذر الوصول للتحديثات (${result.httpCode}) — تأكد أن المستودع عام ومنشور في Releases."
+            }
+            UpdateCheckResult.NetworkError -> {
+                foundUpdate = null
+                updateStatusText = "تعذر الاتصال بخادم التحديثات، تحقق من الإنترنت."
+            }
+        }
+        isCheckingUpdate = false
+    }
+
+    LaunchedEffect(Unit) {
+        runUpdateCheck()
+    }
 
     val goldColor = Color(0xFFD4AF37)
     val emeraldDark = Color(0xFF0B3D35)
@@ -143,45 +188,185 @@ fun DeveloperDuaaDialog(
                                 .clip(RoundedCornerShape(18.dp))
                                 .border(2.dp, goldColor, RoundedCornerShape(18.dp))
                         )
+                        Text(
+                            text = "رفيق القرآن — الإصدار ${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
 
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = goldColor.copy(alpha = 0.16f),
-                            modifier = Modifier.border(1.dp, goldColor.copy(alpha = 0.4f), RoundedCornerShape(999.dp))
+                // بطاقة البحث عن تحديثات التطبيق (تحت أيقونة التطبيق وفوق اسم المُعِدّ)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+                            RoundedCornerShape(16.dp)
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    imageVector = Icons.Rounded.SystemUpdate,
                                     contentDescription = null,
-                                    tint = Color(0xFFB45309),
-                                    modifier = Modifier.size(13.dp)
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "مُعِدّ ومطور تطبيق رفيق القرآن",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF92400E)
+                                    text = "تحديثات التطبيق",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
 
-                        Text(
-                            text = "ممدوح إدريس صديق",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "الفقير إلى عفو ربه ورضوانه",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        updateStatusText?.let { status ->
+                            Text(
+                                text = status,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (foundUpdate != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (isDownloadingUpdate) {
+                            LinearProgressIndicator(
+                                progress = { (updateProgress / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = "جاري تنزيل التحديث: $updateProgress%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                enabled = !isCheckingUpdate && !isDownloadingUpdate,
+                                onClick = {
+                                    coroutineScope.launch { runUpdateCheck() }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (isCheckingUpdate) "جاري الفحص..." else "البحث عن التحديثات",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            foundUpdate?.let { update ->
+                                Button(
+                                    enabled = !isDownloadingUpdate,
+                                    onClick = {
+                                        isDownloadingUpdate = true
+                                        updateProgress = 0
+                                        coroutineScope.launch {
+                                            val res = AppUpdateChecker.downloadAndInstall(
+                                                context = context,
+                                                downloadUrl = update.downloadUrl,
+                                                onProgress = { pct -> updateProgress = pct }
+                                            )
+                                            isDownloadingUpdate = false
+                                            updateStatusText = when (res) {
+                                                UpdateInstallResult.InstallerLaunched -> "تم تنزيل التحديث وفتح شاشة التثبيت."
+                                                UpdateInstallResult.OpenedInBrowser -> "تم فتح رابط التحميل في المتصفح."
+                                                UpdateInstallResult.PermissionRequired -> "فعّل السماح بالتثبيت من هذا المصدر ثم اضغط تحديث مجدداً."
+                                                is UpdateInstallResult.Error -> res.message
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = if (isDownloadingUpdate) "جاري التنزيل..." else "تحديث الآن",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
                     }
+                }
+
+                // بيانات اسم المُعِدّ
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = goldColor.copy(alpha = 0.16f),
+                        modifier = Modifier.border(1.dp, goldColor.copy(alpha = 0.4f), RoundedCornerShape(999.dp))
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = Color(0xFFB45309),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "مُعِدّ ومطور تطبيق رفيق القرآن",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF92400E)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "ممدوح إدريس صديق",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "الفقير إلى عفو ربه ورضوانه",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 // صندوق بيانات الاتصال المباشر المنظم
