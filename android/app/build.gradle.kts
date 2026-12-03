@@ -42,6 +42,9 @@ android {
         if (resolvedStoreFile != null && resolvedStoreFile.exists()) {
             create("release") {
                 storeFile = resolvedStoreFile
+                if (resolvedStoreFile.name.endsWith(".p12", ignoreCase = true)) {
+                    storeType = "PKCS12"
+                }
                 storePassword = System.getenv("RELEASE_STORE_PASSWORD")
                     ?: props.getProperty("storePassword")
                 keyAlias = System.getenv("RELEASE_KEY_ALIAS")

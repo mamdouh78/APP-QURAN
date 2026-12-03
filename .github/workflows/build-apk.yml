@@ -31,7 +31,7 @@ jobs:
             chmod +x android/gradlew
           fi
 
-      - name: Decode Release Keystore & Configure Properties
+      - name: Configure Permanent Signing Keystore
         id: keystore
         env:
           KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -42,20 +42,22 @@ jobs:
           WORKDIR="."
           if [ -f "android/gradlew" ]; then WORKDIR="android"; fi
           echo "workdir=$WORKDIR" >> "$GITHUB_OUTPUT"
-          
+
           mkdir -p "$WORKDIR/app"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$ALIAS_NAME" ]; then
             echo "Using provided Release Keystore secrets..."
             echo "$KEYSTORE_B64" | base64 --decode > "$WORKDIR/app/upload-keystore.jks"
             printf 'storeFile=app/upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
               "$STORE_PASS" "$ALIAS_NAME" "${KEY_PASS:-$STORE_PASS}" > "$WORKDIR/keystore.properties"
+            keytool -list -keystore "$WORKDIR/app/upload-keystore.jks" -storepass "$STORE_PASS" | grep -E "Alias|SHA256" || true
+            echo "has_release_key=true" >> "$GITHUB_OUTPUT"
+          elif [ -f "$WORKDIR/app/rafiq-fixed-keystore.p12" ] && [ -f "$WORKDIR/keystore.properties" ]; then
+            echo "Using permanent repository keystore ($WORKDIR/app/rafiq-fixed-keystore.p12) for 100% signature consistency."
+            keytool -list -storetype PKCS12 -keystore "$WORKDIR/app/rafiq-fixed-keystore.p12" -storepass rafiq123456 | grep -E "Alias|SHA256" || true
             echo "has_release_key=true" >> "$GITHUB_OUTPUT"
           else
-            echo "WARNING: RELEASE_KEYSTORE_BASE64 secret not found! Falling back to permanent fixed debug keystore so signature never changes."
-            # توليد مفتاح دائم خاص بالمستودع وحفظه داخل الكاش أو استخدامه مباشرة لضمان ثبات التوقيع 100%
-            keytool -genkey -v -keystore "$WORKDIR/app/upload-keystore.jks" -alias rafiq-fixed-key -keyalg RSA -keysize 2048 -validity 10000 -storepass rafiq123456 -keypass rafiq123456 -dname "CN=RafiqAlQuran, OU=Dev, O=Quran, C=EG" || true
-            printf 'storeFile=app/upload-keystore.jks\nstorePassword=rafiq123456\nkeyAlias=rafiq-fixed-key\nkeyPassword=rafiq123456\n' > "$WORKDIR/keystore.properties"
-            echo "has_release_key=true" >> "$GITHUB_OUTPUT"
+            echo "ERROR: Permanent keystore missing and RELEASE_KEYSTORE_BASE64 secret not configured!"
+            exit 1
           fi
 
       - name: Build Signed Release APK & AAB

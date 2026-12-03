@@ -2,6 +2,8 @@ package com.rafiq.quran.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -14,6 +16,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 data class UpdateInfo(
@@ -274,6 +277,11 @@ object AppUpdateChecker {
             }
         }
 
+        val compatibilityError = checkDownloadedApkCompatibility(context, downloadedFile)
+        if (compatibilityError != null) {
+            return UpdateInstallResult.Error(compatibilityError)
+        }
+
         return runCatching {
             val contentUri = FileProvider.getUriForFile(
                 context,
@@ -290,6 +298,56 @@ object AppUpdateChecker {
         }.getOrElse {
             UpdateInstallResult.Error("تعذر تشغيل مثبت التحديثات التلقائي.")
         }
+    }
+
+    private fun checkDownloadedApkCompatibility(context: Context, apkFile: File): String? {
+        return runCatching {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+                ?: return@runCatching "ملف التحديث المحمّل غير مكتمل أو تالف، يرجى المحاولة مرة أخرى."
+
+            if (archiveInfo.packageName != context.packageName) {
+                return@runCatching "معرف الحزمة في ملف التحديث (${archiveInfo.packageName}) لا يطابق التطبيق الحالي."
+            }
+
+            val archiveVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                archiveInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                archiveInfo.versionCode.toLong()
+            }
+            if (archiveVersionCode < BuildConfig.VERSION_CODE.toLong()) {
+                return@runCatching "ملف التحديث المنشور على GitHub Releases ما زال لإصدار أقدم ($archiveVersionCode). انتظر انتهاء بناء الإصدار الجديد ثم حاول مجدداً."
+            }
+
+            val installedInfo = pm.getPackageInfo(context.packageName, flags)
+            val installedCerts = extractCertSha256Set(installedInfo)
+            val archiveCerts = extractCertSha256Set(archiveInfo)
+            if (installedCerts.isNotEmpty() && archiveCerts.isNotEmpty() && installedCerts.intersect(archiveCerts).isEmpty()) {
+                return@runCatching "توقيع ملف التحديث يختلف عن توقيع النسخة المثبتة حالياً على هاتفك (بسبب بناء سابق بمفتاح مختلف أو وضع Debug). للتحديث هذه المرة: احذف التطبيق المثبت لمرة واحدة ثم ثبّت الـ APK الجديد، وبعدها ستتثبت كل التحديثات القادمة فوقه تلقائياً بدون حذف."
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun extractCertSha256Set(info: PackageInfo): Set<String> {
+        val rawSignatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners?.toList().orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures?.toList().orEmpty()
+        }
+        if (rawSignatures.isEmpty()) return emptySet()
+        val digest = MessageDigest.getInstance("SHA-256")
+        return rawSignatures.map { sig ->
+            digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     fun openDownloadLink(context: Context, url: String) {
