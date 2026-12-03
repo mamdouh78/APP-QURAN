@@ -1,6 +1,6 @@
 {
-  "versionCode": 254,
-  "versionName": "2.5.4",
-  "releaseNotes": "الإصدار التجريبي 2.5.4 لاختبار التحديث التلقائي فوق النسخة السابقة دون حذف.",
+  "versionCode": 255,
+  "versionName": "2.5.5",
+  "releaseNotes": "الإصدار 2.5.5 من تطبيق رفيق القرآن الكريم: تحسين دقة ضبط منبهات الأذان عبر AlarmManager في الخلفية.",
   "downloadUrl": ""
 }

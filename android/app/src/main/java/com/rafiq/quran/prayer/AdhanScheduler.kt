@@ -121,20 +121,37 @@ class AdhanScheduler @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val scheduledExact = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) {
-                false
-            } else {
-                // استخدام setAlarmClock يضمن إيقاظ الجهاز وإطلاق PrayerAlarmReceiver بدقة حتى في وضع Doze
+        var scheduled = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (manager.canScheduleExactAlarms()) {
+                runCatching {
+                    val clockInfo = AlarmManager.AlarmClockInfo(triggerMillis, showPendingIntent)
+                    manager.setAlarmClock(clockInfo, pendingIntent)
+                    scheduled = true
+                }
+            }
+        } else {
+            runCatching {
                 val clockInfo = AlarmManager.AlarmClockInfo(triggerMillis, showPendingIntent)
                 manager.setAlarmClock(clockInfo, pendingIntent)
-                true
+                scheduled = true
             }
-        }.getOrDefault(false)
+        }
 
-        if (!scheduledExact) {
+        if (!scheduled) {
             runCatching {
-                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+                } else {
+                    manager.setExact(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
+                }
+                scheduled = true
+            }
+        }
+
+        if (!scheduled) {
+            runCatching {
+                manager.set(AlarmManager.RTC_WAKEUP, triggerMillis, pendingIntent)
             }
         }
     }
