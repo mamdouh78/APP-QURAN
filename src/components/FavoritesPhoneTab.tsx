@@ -625,7 +625,7 @@ export function FavoritesPhoneTab({
                 type="text"
                 value={bookSearchQuery}
                 onChange={(e) => setBookSearchQuery(e.target.value)}
-                placeholder="ابحث في الكتب أو أبواب رياض الصالحين..."
+                placeholder="ابحث في صحيح البخاري ومسلم وبقية الكتب..."
                 className={`w-full pr-8 pl-3 py-2 rounded-xl border border-black/10 text-xs ${palette.card} ${palette.text}`}
               />
             </div>
