@@ -9,7 +9,6 @@ import {
   LayoutGrid,
   Library,
   Loader2,
-  Maximize2,
   Mic,
   Minimize2,
   Minus,
@@ -19,6 +18,7 @@ import {
   Radio,
   Repeat,
   Repeat1,
+  Search,
   Settings,
   Volume2,
   X,
@@ -27,11 +27,14 @@ import {
 } from 'lucide-react';
 import {
   fetchPageAyahs,
+  fetchPageByEdition,
   fetchSurahAyahs,
   FULL_SURAH_DIRECTORY,
   loadCachedMushafPages,
   fetchAndStoreFullMushaf,
   clearCachedMushafPages,
+  parseTajweedSegments,
+  type MadinahPageLine,
   type MushafPageAyahItem,
   type MushafPageItem,
 } from '../utils/mushafStore';
@@ -62,10 +65,12 @@ import { AdhkarPhoneTab } from './AdhkarPhoneTab';
 import {
   getFontClassName,
   SettingsPhoneTab,
+  APPROVED_MUSHAF_EDITIONS,
   type AppColorTheme,
   type FontStyle,
   type IslamicPatternStyle,
   type PhoneTheme,
+  type MushafEditionId,
 } from './SettingsPhoneTab';
 import { StorageManagementPhoneTab } from './StorageManagementPhoneTab';
 import {
@@ -141,6 +146,92 @@ function renderAyahWithLafzAlJalalah(text: string) {
   });
 }
 
+function renderMushafTextByEdition(
+  ayah: MushafPageAyahItem,
+  edition: MushafEditionId,
+  highlightQuery?: string
+) {
+  if (edition === 'tajweed-colored') {
+    const source = ayah.textTajweed || ayah.textUthmani;
+    const segments = parseTajweedSegments(source);
+    return segments.map((seg, idx) => {
+      if (seg.rule === 'madd') {
+        return (
+          <span
+            key={idx}
+            className="text-rose-600 dark:text-rose-400 font-semibold"
+            title={seg.label}
+          >
+            {seg.text}
+          </span>
+        );
+      }
+      if (seg.rule === 'ghunnah') {
+        return (
+          <span
+            key={idx}
+            className="text-emerald-600 dark:text-emerald-400 font-semibold"
+            title={seg.label}
+          >
+            {seg.text}
+          </span>
+        );
+      }
+      if (seg.rule === 'qalqalah') {
+        return (
+          <span
+            key={idx}
+            className="text-blue-600 dark:text-blue-400 font-semibold"
+            title={seg.label}
+          >
+            {seg.text}
+          </span>
+        );
+      }
+      if (seg.rule === 'silent') {
+        return (
+          <span
+            key={idx}
+            className="text-slate-400 dark:text-slate-500"
+            title={seg.label}
+          >
+            {seg.text}
+          </span>
+        );
+      }
+      return <span key={idx}>{renderAyahWithLafzAlJalalah(seg.text)}</span>;
+    });
+  }
+
+  const text = ayah.textUthmani;
+  if (!text) return null;
+
+  if (edition === 'madinah-digital' && highlightQuery && highlightQuery.trim().length > 0) {
+    const normalizeAr = (s: string) =>
+      s
+        .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
+        .replace(/[\u0671\u0622\u0623\u0625]/g, 'ا');
+    const qNorm = normalizeAr(highlightQuery.trim());
+    if (qNorm.length > 0) {
+      return text.split(/(\s+)/).map((part, idx) => {
+        if (part.trim().length > 0 && normalizeAr(part).includes(qNorm)) {
+          return (
+            <mark
+              key={idx}
+              className="bg-amber-300/80 dark:bg-amber-500/45 text-inherit rounded px-0.5"
+            >
+              {part}
+            </mark>
+          );
+        }
+        return <span key={idx}>{renderAyahWithLafzAlJalalah(part)}</span>;
+      });
+    }
+  }
+
+  return renderAyahWithLafzAlJalalah(text);
+}
+
 function toArabicIndic(value: number | string): string {
   const digits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
   return String(value).replace(/\d/g, (d) => digits[Number(d)] ?? d);
@@ -186,7 +277,26 @@ export function Phase1PhoneSimulator() {
 
   // Mushaf state
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [mushafEdition, setMushafEdition] = useState<MushafEditionId>(() => {
+    try {
+      const saved = localStorage.getItem('rafiq_mushaf_edition');
+      if (
+        saved === 'madinah-scanned' ||
+        saved === 'madinah-digital' ||
+        saved === 'tajweed-colored' ||
+        saved === 'warsh' ||
+        saved === 'qalun'
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore storage failure
+    }
+    return 'madinah-scanned';
+  });
   const [pageAyahs, setPageAyahs] = useState<MushafPageAyahItem[]>([]);
+  const [madinahLines, setMadinahLines] = useState<MadinahPageLine[] | null>(null);
+  const [digitalSearchQuery, setDigitalSearchQuery] = useState('');
   const [loadingPage, setLoadingPage] = useState<boolean>(false);
   const [downloadedMushafPages, setDownloadedMushafPages] = useState<
     Record<number, MushafPageItem>
@@ -194,8 +304,9 @@ export function Phase1PhoneSimulator() {
   const [mushafDownloading, setMushafDownloading] = useState(false);
   const [mushafDownloadProgress, setMushafDownloadProgress] = useState(0);
 
-  // Mushaf View, Full-Screen, Swipe & Zoom
-  const [isFullScreen, setIsFullScreen] = useState(false);
+  // Mushaf View: page-only reading mode, tap to reveal controls, auto-hide after 4s
+  const [mushafControlsVisible, setMushafControlsVisible] = useState(false);
+  const [mushafControlsTick, setMushafControlsTick] = useState(0);
   const swipeStartRef = useRef<{ x: number; y: number; pointerId?: number } | null>(null);
   const pinchStartRef = useRef<{ dist: number; scale: number } | null>(null);
   const suppressAyahClickRef = useRef(false);
@@ -386,19 +497,37 @@ export function Phase1PhoneSimulator() {
       .catch(() => {});
   }, []);
 
-  // Fetch current page ayahs
+  const handleChangeMushafEdition = useCallback(
+    (edition: MushafEditionId) => {
+      setMushafEdition(edition);
+      try {
+        localStorage.setItem('rafiq_mushaf_edition', edition);
+      } catch {
+        // ignore storage error
+      }
+      const meta = APPROVED_MUSHAF_EDITIONS.find((e) => e.id === edition);
+      if (meta) {
+        showNotice(`تم تفعيل: ${meta.shortLabel}`);
+      }
+    },
+    [showNotice]
+  );
+
+  // Fetch current page ayahs & layout for the active Mushaf edition
   useEffect(() => {
     let cancelled = false;
     setLoadingPage(true);
-    fetchPageAyahs(currentPage, downloadedMushafPages)
-      .then((ayahs) => {
+    fetchPageByEdition(currentPage, mushafEdition, downloadedMushafPages)
+      .then((res) => {
         if (!cancelled) {
-          setPageAyahs(ayahs);
+          setPageAyahs(res.ayahs);
+          setMadinahLines(res.madinahLines);
         }
       })
       .catch(() => {
         if (!cancelled) {
           setPageAyahs([]);
+          setMadinahLines(null);
         }
       })
       .finally(() => {
@@ -407,7 +536,7 @@ export function Phase1PhoneSimulator() {
     return () => {
       cancelled = true;
     };
-  }, [currentPage, downloadedMushafPages]);
+  }, [currentPage, mushafEdition, downloadedMushafPages]);
 
   // Fetch tafsir text when Tafsir bottom sheet opens or book changes
   useEffect(() => {
@@ -823,12 +952,43 @@ export function Phase1PhoneSimulator() {
     setRepeatEndAyah((e) => Math.max(1, Math.min(currentSurahAyahCount, e)));
   }, [currentSurahAyahCount]);
 
-  // Exit full screen automatically when leaving Mushaf
+  // Start Mushaf in clean page-only mode when entering Mushaf tab
   useEffect(() => {
-    if (activeScreen !== 'mushaf' && isFullScreen) {
-      setIsFullScreen(false);
+    setMushafControlsVisible(false);
+  }, [activeScreen]);
+
+  const revealMushafControls = useCallback(() => {
+    setMushafControlsVisible(true);
+    setMushafControlsTick((t) => t + 1);
+  }, []);
+
+  const bumpMushafControlsTimer = useCallback(() => {
+    setMushafControlsTick((t) => t + 1);
+  }, []);
+
+  // Auto-hide Mushaf controls after 4 seconds of inactivity (paused when modals or search input are active)
+  useEffect(() => {
+    if (
+      activeScreen !== 'mushaf' ||
+      !mushafControlsVisible ||
+      showRepeatSheet ||
+      Boolean(tafsirAyah) ||
+      digitalSearchQuery.trim().length > 0
+    ) {
+      return;
     }
-  }, [activeScreen, isFullScreen]);
+    const timer = window.setTimeout(() => {
+      setMushafControlsVisible(false);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeScreen,
+    mushafControlsVisible,
+    mushafControlsTick,
+    showRepeatSheet,
+    tafsirAyah,
+    digitalSearchQuery,
+  ]);
 
   const setSafeRepeatRange = useCallback(
     (start: number, end: number) => {
@@ -852,7 +1012,7 @@ export function Phase1PhoneSimulator() {
     [currentSurahAyahCount, repeatStartAyah]
   );
 
-  const isMushafFullScreen = activeScreen === 'mushaf' && isFullScreen;
+  const isMushafPageOnly = activeScreen === 'mushaf' && !mushafControlsVisible;
 
   const adjustZoom = useCallback((delta: number) => {
     setZoomScale((prev) =>
@@ -885,8 +1045,8 @@ export function Phase1PhoneSimulator() {
       {/* Phone Device Frame */}
       <div className="lg:col-span-5 flex justify-center">
         <div className="relative w-full max-w-[395px] h-[790px] rounded-[42px] border-[7px] border-slate-800 bg-slate-900 shadow-[0_24px_70px_rgba(0,0,0,0.6)] overflow-hidden flex flex-col">
-          {/* Top Phone Status Bar & Speaker Notch */}
-          {!isMushafFullScreen && (
+          {/* Top Phone Status Bar & Speaker Notch (hidden when reading Mushaf page-only) */}
+          {activeScreen !== 'mushaf' && (
             <div className={`${palette.primaryBg} text-white px-5 pt-2.5 pb-2 flex items-center justify-between text-[11px] shrink-0`}>
               <span className="font-semibold tabular-nums">٩:٤١</span>
               <div className="w-20 h-3.5 rounded-full bg-black/50" />
@@ -961,179 +1121,27 @@ export function Phase1PhoneSimulator() {
 
             {activeScreen === 'mushaf' && (
               <div className="flex-1 flex flex-col overflow-hidden relative">
-                {/* Mushaf Top Toolbar (hidden in full-screen) */}
-                {!isMushafFullScreen && (
-                  <div className={`p-2.5 border-b border-black/10 space-y-2 ${palette.surface}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <select
-                        value={currentPrimarySurahNum}
-                        onChange={(e) => {
-                          const sNum = Number(e.target.value);
-                          const entry = FULL_SURAH_DIRECTORY.find((d) => d.number === sNum);
-                          if (entry) setCurrentPage(entry.startPage);
-                        }}
-                        className={`text-xs font-bold rounded-lg px-2.5 py-1.5 border border-black/10 ${palette.card} ${palette.text}`}
-                      >
-                        {FULL_SURAH_DIRECTORY.map((s) => (
-                          <option key={s.number} value={s.number}>
-                            {s.number}. سورة {s.nameAr}
-                          </option>
-                        ))}
-                      </select>
-
-                      <div className="flex items-center gap-1.5">
-                        <div className="flex items-center gap-1 text-[11px] font-bold">
-                          <span className={palette.accent}>ج{currentJuz}</span>
-                          <span>·</span>
-                          <span>ص {currentPage}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setIsFullScreen(true)}
-                          title="وضع كامل الشاشة"
-                          className={`p-1.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 ${palette.chipIdle}`}
-                        >
-                          <Maximize2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Reciter + Play + Advanced Repeat + Text Zoom Row */}
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <select
-                        value={selectedReciterId}
-                        onChange={(e) => handleChangeReciter(e.target.value)}
-                        className={`flex-1 min-w-[110px] text-[11px] rounded-lg px-2 py-1 border border-black/10 ${palette.card} ${palette.text}`}
-                      >
-                        {MUSHAF_RECITERS.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.name}
-                          </option>
-                        ))}
-                      </select>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (isAyahAudioPlaying) {
-                            stopAyahAudio();
-                          } else if (repeatMode === 'ayah') {
-                            isPlayingContinuationTailRef.current = false;
-                            setCurrentRepeatCount(0);
-                            void playSurahAyah(currentPrimarySurahNum, repeatStartAyah);
-                          } else if (repeatMode === 'surah') {
-                            isPlayingContinuationTailRef.current = false;
-                            setCurrentRepeatCount(0);
-                            void playSurahAyah(currentPrimarySurahNum, 1);
-                          } else if (pageAyahs.length > 0) {
-                            playAyahAudio(pageAyahs[0]);
-                          }
-                        }}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold text-white inline-flex items-center gap-1 ${palette.primaryBg}`}
-                      >
-                        {isAyahAudioPlaying ? (
-                          <>
-                            <Pause className="w-3 h-3" />
-                            <span>إيقاف</span>
-                          </>
-                        ) : (
-                          <>
-                            <Play className="w-3 h-3" />
-                            <span>تلاوة</span>
-                          </>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowRepeatSheet(true)}
-                        title="إعدادات التكرار المتقدم"
-                        className={`px-2 py-1 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 ${
-                          repeatMode !== 'off' ? palette.chipActive : palette.chipIdle
-                        }`}
-                      >
-                        {repeatMode === 'ayah' ? (
-                          <Repeat1 className="w-3.5 h-3.5" />
-                        ) : (
-                          <Repeat className="w-3.5 h-3.5" />
-                        )}
-                        <span>
-                          {repeatMode === 'off'
-                            ? 'تكرار'
-                            : repeatCountTarget === -1
-                            ? '∞'
-                            : `${repeatCountTarget}×`}
-                        </span>
-                      </button>
-
-                      {/* Inline Text Zoom Controls */}
-                      <div className="flex items-center rounded-lg border border-black/10 overflow-hidden shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => adjustZoom(-0.1)}
-                          title="تصغير الخط"
-                          className={`px-1.5 py-1 text-[10px] ${palette.chipIdle}`}
-                        >
-                          <ZoomOut className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setZoomScale(1)}
-                          title="إعادة الحجم الافتراضي"
-                          className="px-1.5 py-1 text-[10px] font-bold tabular-nums"
-                        >
-                          {Math.round(zoomScale * 100)}%
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => adjustZoom(0.1)}
-                          title="تكبير الخط"
-                          className={`px-1.5 py-1 text-[10px] ${palette.chipIdle}`}
-                        >
-                          <ZoomIn className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Active Repeat Summary Pill */}
-                    {repeatMode !== 'off' && (
-                      <div className="flex items-center justify-between text-[10px] px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30">
-                        <span className="font-bold">
-                          {repeatMode === 'ayah'
-                            ? `تكرار: سورة ${currentPrimarySurah} (${repeatStartAyah}–${repeatEndAyah})`
-                            : `تكرار سورة ${currentPrimarySurah} كاملة`}
-                          {' · '}
-                          {repeatCountTarget === -1 ? 'مستمر (∞)' : `${repeatCountTarget} مرات`}
-                          {continueAfterRepeat ? ' · مع التكملة' : ''}
-                        </span>
-                        <span className={`font-bold tabular-nums ${palette.accent}`}>
-                          {currentRepeatCount}/
-                          {repeatCountTarget === -1 ? '∞' : repeatCountTarget}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Full-Screen Floating Control Bar */}
-                {isMushafFullScreen && (
+                {/* Floating Top Controls Overlay (appears on tap, auto-hides after 4s) */}
+                {mushafControlsVisible && (
                   <div
-                    className={`mx-2 mt-2 px-2.5 py-2 rounded-2xl border border-amber-500/35 shadow-lg space-y-1.5 shrink-0 z-20 ${palette.surface}`}
+                    onPointerDown={bumpMushafControlsTimer}
+                    className={`absolute top-2 inset-x-2 z-20 px-2.5 py-2 rounded-2xl border border-amber-500/35 shadow-xl space-y-1.5 ${palette.surface}`}
                   >
-                    {/* Row 1: Exit Full-Screen + Surah Picker + Page Badge */}
                     <div className="flex items-center justify-between gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setIsFullScreen(false)}
+                        onClick={() => setMushafControlsVisible(false)}
                         className={`px-2 py-1 rounded-xl text-[10px] font-bold inline-flex items-center gap-1 shrink-0 ${palette.chipActive}`}
+                        title="إخفاء الأشرطة"
                       >
                         <Minimize2 className="w-3.5 h-3.5" />
-                        <span>تصغير</span>
+                        <span>إخفاء</span>
                       </button>
 
                       <select
                         value={currentPrimarySurahNum}
                         onChange={(e) => {
+                          bumpMushafControlsTimer();
                           const sNum = Number(e.target.value);
                           const entry = FULL_SURAH_DIRECTORY.find((d) => d.number === sNum);
                           if (entry) {
@@ -1154,15 +1162,17 @@ export function Phase1PhoneSimulator() {
                       </select>
 
                       <span className="text-[10px] font-bold tabular-nums shrink-0 px-1">
-                        ص {toArabicIndic(currentPage)}
+                        ج{toArabicIndic(currentJuz)} · ص {toArabicIndic(currentPage)}
                       </span>
                     </div>
 
-                    {/* Row 2: Reciter Picker + Zoom + Repeat + Play/Pause */}
                     <div className="flex items-center justify-between gap-1.5">
                       <select
                         value={selectedReciterId}
-                        onChange={(e) => handleChangeReciter(e.target.value)}
+                        onChange={(e) => {
+                          bumpMushafControlsTimer();
+                          handleChangeReciter(e.target.value);
+                        }}
                         aria-label="اختيار المقرئ"
                         className={`flex-1 min-w-0 text-[10px] font-semibold rounded-lg px-2 py-1 border border-black/10 ${palette.card} ${palette.text}`}
                       >
@@ -1176,7 +1186,10 @@ export function Phase1PhoneSimulator() {
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={() => adjustZoom(-0.1)}
+                          onClick={() => {
+                            bumpMushafControlsTimer();
+                            adjustZoom(-0.1);
+                          }}
                           className={`p-1 rounded-lg ${palette.chipIdle}`}
                           title="تصغير الخط"
                         >
@@ -1184,7 +1197,10 @@ export function Phase1PhoneSimulator() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setZoomScale(1)}
+                          onClick={() => {
+                            bumpMushafControlsTimer();
+                            setZoomScale(1);
+                          }}
                           className="text-[10px] font-bold tabular-nums px-0.5"
                           title="الحجم الافتراضي"
                         >
@@ -1192,7 +1208,10 @@ export function Phase1PhoneSimulator() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => adjustZoom(0.1)}
+                          onClick={() => {
+                            bumpMushafControlsTimer();
+                            adjustZoom(0.1);
+                          }}
                           className={`p-1 rounded-lg ${palette.chipIdle}`}
                           title="تكبير الخط"
                         >
@@ -1200,21 +1219,35 @@ export function Phase1PhoneSimulator() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setShowRepeatSheet(true)}
+                          onClick={() => {
+                            bumpMushafControlsTimer();
+                            setShowRepeatSheet(true);
+                          }}
                           className={`p-1 rounded-lg ${
                             repeatMode !== 'off' ? palette.chipActive : palette.chipIdle
                           }`}
                           title="التكرار"
                         >
-                          <Repeat className="w-3.5 h-3.5" />
+                          {repeatMode === 'ayah' ? (
+                            <Repeat1 className="w-3.5 h-3.5" />
+                          ) : (
+                            <Repeat className="w-3.5 h-3.5" />
+                          )}
                         </button>
                         <button
                           type="button"
                           onClick={() => {
+                            bumpMushafControlsTimer();
                             if (isAyahAudioPlaying) {
                               stopAyahAudio();
                             } else if (repeatMode === 'ayah') {
+                              isPlayingContinuationTailRef.current = false;
+                              setCurrentRepeatCount(0);
                               void playSurahAyah(currentPrimarySurahNum, repeatStartAyah);
+                            } else if (repeatMode === 'surah') {
+                              isPlayingContinuationTailRef.current = false;
+                              setCurrentRepeatCount(0);
+                              void playSurahAyah(currentPrimarySurahNum, 1);
                             } else if (pageAyahs.length > 0) {
                               playAyahAudio(pageAyahs[0]);
                             }
@@ -1230,11 +1263,33 @@ export function Phase1PhoneSimulator() {
                         </button>
                       </div>
                     </div>
+
+                    {repeatMode !== 'off' && (
+                      <div className="flex items-center justify-between text-[10px] px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30">
+                        <span className="font-bold">
+                          {repeatMode === 'ayah'
+                            ? `تكرار: ${currentPrimarySurah} (${repeatStartAyah}–${repeatEndAyah})`
+                            : `تكرار سورة ${currentPrimarySurah}`}
+                        </span>
+                        <span className={`font-bold tabular-nums ${palette.accent}`}>
+                          {currentRepeatCount}/
+                          {repeatCountTarget === -1 ? '∞' : repeatCountTarget}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {/* Mushaf Page Content with Finger Swipe + Two-Finger Pinch Zoom + Pointer Swipe */}
                 <div
+                  onClick={() => {
+                    if (suppressAyahClickRef.current) return;
+                    if (!mushafControlsVisible) {
+                      revealMushafControls();
+                    } else {
+                      setMushafControlsVisible(false);
+                    }
+                  }}
                   onTouchStart={(e) => {
                     if (e.touches.length === 2) {
                       const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -1308,24 +1363,54 @@ export function Phase1PhoneSimulator() {
                       turnPageBySwipe(dx);
                     }
                   }}
-                  className={`flex-1 overflow-y-auto select-none touch-pan-y relative flex flex-col ${
-                    isMushafFullScreen ? 'm-1.5' : 'm-1.5'
-                  } rounded-2xl ${
-                    isDark ? 'bg-[#0F161E]' : 'bg-[#FCF7E8]'
+                  className={`flex-1 overflow-y-auto select-none touch-pan-y relative flex flex-col m-1.5 rounded-2xl ${
+                    isDark
+                      ? mushafEdition === 'warsh'
+                        ? 'bg-[#121916]'
+                        : mushafEdition === 'qalun'
+                        ? 'bg-[#101822]'
+                        : 'bg-[#0F161E]'
+                      : mushafEdition === 'warsh'
+                      ? 'bg-[#FAF2DB]'
+                      : mushafEdition === 'qalun'
+                      ? 'bg-[#F3F8FA]'
+                      : mushafEdition === 'tajweed-colored'
+                      ? 'bg-[#FFFDF7]'
+                      : mushafEdition === 'madinah-digital'
+                      ? 'bg-white'
+                      : 'bg-[#FCF7E8]'
                   } ${
                     islamicPatternEnabled
-                      ? 'border-[2px] border-[#9E7B3A]/75 shadow-inner p-[3px]'
+                      ? `border-[2px] ${
+                          mushafEdition === 'warsh'
+                            ? 'border-[#1B6B52]/75'
+                            : mushafEdition === 'qalun'
+                            ? 'border-[#1D4E78]/75'
+                            : mushafEdition === 'tajweed-colored'
+                            ? 'border-[#B43448]/65'
+                            : mushafEdition === 'madinah-digital'
+                            ? 'border-emerald-700/40'
+                            : 'border-[#9E7B3A]/85'
+                        } shadow-inner p-[3px]`
                       : 'border border-black/10 p-2.5'
                   }`}
                 >
                   <div
                     className={`flex-1 flex flex-col justify-between relative rounded-xl ${
                       islamicPatternEnabled
-                        ? 'border border-[#9E7B3A]/45 px-3 py-2'
+                        ? `border ${
+                            mushafEdition === 'warsh'
+                              ? 'border-[#1B6B52]/40'
+                              : mushafEdition === 'qalun'
+                              ? 'border-[#1D4E78]/40'
+                              : mushafEdition === 'tajweed-colored'
+                              ? 'border-[#B43448]/35'
+                              : 'border-[#9E7B3A]/45'
+                          } px-2.5 py-2`
                         : ''
                     }`}
                   >
-                    {/* Madinah Mushaf Corner Ornaments */}
+                    {/* Corner Ornaments */}
                     {islamicPatternEnabled && (
                       <>
                         <span className="pointer-events-none absolute top-1 right-1.5 text-[10px] text-[#9E7B3A]/60">
@@ -1343,8 +1428,58 @@ export function Phase1PhoneSimulator() {
                       </>
                     )}
 
+                    {/* Edition-specific Helper Bar: Tajweed Color Legend OR Digital Inline Search */}
+                    {mushafEdition === 'tajweed-colored' && mushafControlsVisible && (
+                      <div className="flex items-center justify-center gap-2 flex-wrap px-2 py-1 mb-1.5 rounded-lg bg-black/5 dark:bg-white/5 text-[9px] font-bold">
+                        <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
+                          <span className="w-2 h-2 rounded-full bg-rose-600" />
+                          مدود
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                          <span className="w-2 h-2 rounded-full bg-emerald-600" />
+                          غنة / إخفاء / إدغام
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400">
+                          <span className="w-2 h-2 rounded-full bg-blue-600" />
+                          قلقلة
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-slate-400">
+                          <span className="w-2 h-2 rounded-full bg-slate-400" />
+                          وصل / لا يُنطق
+                        </span>
+                      </div>
+                    )}
+
+                    {mushafEdition === 'madinah-digital' && mushafControlsVisible && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex items-center gap-1.5 px-2 py-1 mb-1.5 rounded-lg border border-black/10 bg-black/[0.03] dark:bg-white/[0.05]"
+                      >
+                        <Search className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                        <input
+                          type="text"
+                          value={digitalSearchQuery}
+                          onChange={(e) => {
+                            bumpMushafControlsTimer();
+                            setDigitalSearchQuery(e.target.value);
+                          }}
+                          placeholder="ابحث داخل الصفحة (مثال: الكهف، عددًا)..."
+                          className="w-full bg-transparent text-[11px] focus:outline-none"
+                        />
+                        {digitalSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setDigitalSearchQuery('')}
+                            className="text-[10px] opacity-60 hover:opacity-100"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     {/* Top Madinah Page Header inside Ornate Frame */}
-                    <div className="flex items-center justify-between px-3 pb-1.5 mb-2 border-b border-[#9E7B3A]/35 text-[11px] font-amiri shrink-0">
+                    <div className="flex items-center justify-between px-2 pb-1 mb-1.5 border-b border-[#9E7B3A]/35 text-[11px] font-amiri shrink-0">
                       <span className={`font-bold ${palette.accent}`}>
                         سُورَةُ {currentPrimarySurah}
                       </span>
@@ -1354,7 +1489,7 @@ export function Phase1PhoneSimulator() {
                       </span>
                     </div>
 
-                    {/* Connected Quran Text Body */}
+                    {/* Mushaf Text Body */}
                     <div className="flex-1 flex flex-col justify-center">
                       {loadingPage ? (
                         <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs">
@@ -1365,9 +1500,129 @@ export function Phase1PhoneSimulator() {
                         <div className="py-16 text-center text-xs">
                           تعذر تحميل الصفحة حالياً.
                         </div>
+                      ) : mushafEdition === 'madinah-scanned' &&
+                        madinahLines &&
+                        madinahLines.length > 0 ? (
+                        /* FIXED 15-LINE KING FAHD MADINAH MUSHAF LAYOUT */
+                        <div className="w-full overflow-x-auto py-1">
+                          <div
+                            dir="rtl"
+                            className="font-quran space-y-[3px] mx-auto origin-top-right transition-transform"
+                            style={{
+                              width:
+                                zoomScale > 1
+                                  ? `${Math.round(100 * zoomScale)}%`
+                                  : '100%',
+                              fontSize: `${Math.max(
+                                11,
+                                Number((13.6 * zoomScale).toFixed(1))
+                              )}px`,
+                            }}
+                          >
+                            {madinahLines.map((line) => {
+                              if (line.kind === 'surah-header') {
+                                return (
+                                  <div
+                                    key={line.lineNumber}
+                                    className="rounded-lg border border-[#9E7B3A]/75 bg-gradient-to-l from-[#9E7B3A]/18 via-[#0B4F44]/10 to-[#9E7B3A]/18 px-2 py-0.5 text-center"
+                                  >
+                                    <div className="flex items-center justify-between text-[11px] font-amiri font-bold">
+                                      <span className="text-[#9E7B3A]">❁</span>
+                                      <span className={palette.accent}>
+                                        سُورَةُ {line.surahNameAr}
+                                      </span>
+                                      <span className="text-[#9E7B3A]">❁</span>
+                                    </div>
+                                  </div>
+                                );
+                              }
+
+                              if (line.kind === 'bismillah') {
+                                return (
+                                  <div
+                                    key={line.lineNumber}
+                                    className="text-center font-uthmani font-bold leading-snug py-0.5"
+                                  >
+                                    {renderAyahWithLafzAlJalalah(
+                                      'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ'
+                                    )}
+                                  </div>
+                                );
+                              }
+
+                              if (line.kind === 'empty' || !line.words) {
+                                return <div key={line.lineNumber} className="h-3" />;
+                              }
+
+                              const isShortCenteredPage = currentPage <= 2;
+                              return (
+                                <div
+                                  key={line.lineNumber}
+                                  className={`flex items-center w-full whitespace-nowrap leading-[1.85] ${
+                                    isShortCenteredPage
+                                      ? 'justify-center gap-1.5'
+                                      : 'justify-between gap-[2px]'
+                                  }`}
+                                >
+                                  {line.words.map((w, wIdx) => {
+                                    const ayahKey = `${w.surahNumber}_${w.numberInSurah}`;
+                                    const isPlayingWord = playingAyahKey === ayahKey;
+                                    const isInRepeatRange =
+                                      repeatMode === 'ayah' &&
+                                      w.surahNumber === currentPrimarySurahNum &&
+                                      w.numberInSurah >= repeatStartAyah &&
+                                      w.numberInSurah <= repeatEndAyah;
+
+                                    return (
+                                      <span
+                                        key={`${line.lineNumber}_${wIdx}`}
+                                        onClick={(e) => {
+                                          if (suppressAyahClickRef.current) return;
+                                          if (!mushafControlsVisible) {
+                                            e.stopPropagation();
+                                            revealMushafControls();
+                                            return;
+                                          }
+                                          e.stopPropagation();
+                                          const targetAyah = pageAyahs.find(
+                                            (a) =>
+                                              a.surahNumber === w.surahNumber &&
+                                              a.numberInSurah === w.numberInSurah
+                                          );
+                                          if (targetAyah) setTafsirAyah(targetAyah);
+                                        }}
+                                        className={`cursor-pointer rounded px-[1px] ${
+                                          isPlayingWord
+                                            ? 'bg-emerald-500/25'
+                                            : isInRepeatRange
+                                            ? 'bg-amber-500/20'
+                                            : 'hover:bg-[#9E7B3A]/12'
+                                        }`}
+                                      >
+                                        {w.isEndMarker ? (
+                                          <span className="text-[#8F6B29] dark:text-amber-400 font-uthmani font-bold select-none">
+                                            {'\uFD3F'}
+                                            {toArabicIndic(w.numberInSurah)}
+                                            {'\uFD3E'}
+                                          </span>
+                                        ) : (
+                                          renderAyahWithLafzAlJalalah(w.text)
+                                        )}
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
                       ) : (
                         <div
-                          className={`space-y-3 ${getFontClassName(fontStyle)}`}
+                          className={`space-y-3 ${
+                            mushafEdition === 'warsh' || mushafEdition === 'qalun'
+                              ? 'font-amiri'
+                              : getFontClassName(fontStyle)
+                          }`}
                           style={{ fontSize: `${Math.round(19.5 * zoomScale)}px` }}
                         >
                           {pageSurahGroups.map((group) => {
@@ -1381,8 +1636,16 @@ export function Phase1PhoneSimulator() {
                               <div key={group.surahNumber} className="space-y-2">
                                 {startsAtAyahOne && (
                                   <div className="space-y-1.5 my-1">
-                                    {/* Ornate Madinah Surah Cartouche */}
-                                    <div className="relative rounded-xl border-[1.5px] border-[#9E7B3A]/75 bg-gradient-to-l from-[#9E7B3A]/15 via-[#0B4F44]/10 to-[#9E7B3A]/15 px-3 py-1.5 text-center shadow-sm">
+                                    {/* Ornate Surah Cartouche */}
+                                    <div
+                                      className={`relative rounded-xl border-[1.5px] px-3 py-1.5 text-center shadow-sm ${
+                                        mushafEdition === 'warsh'
+                                          ? 'border-[#1B6B52]/70 bg-gradient-to-l from-[#1B6B52]/15 via-amber-500/10 to-[#1B6B52]/15'
+                                          : mushafEdition === 'qalun'
+                                          ? 'border-[#1D4E78]/70 bg-gradient-to-l from-[#1D4E78]/15 via-amber-500/10 to-[#1D4E78]/15'
+                                          : 'border-[#9E7B3A]/75 bg-gradient-to-l from-[#9E7B3A]/15 via-[#0B4F44]/10 to-[#9E7B3A]/15'
+                                      }`}
+                                    >
                                       <div className="flex items-center justify-between gap-2 text-xs font-amiri font-bold">
                                         <span className="text-[#9E7B3A]">❁</span>
                                         <span className={`text-sm ${palette.accent}`}>
@@ -1415,7 +1678,7 @@ export function Phase1PhoneSimulator() {
                                   className={`${
                                     currentPage <= 2
                                       ? 'text-center leading-[2.3]'
-                                      : 'text-justify leading-[2.12]'
+                                      : 'text-justify leading-[2.15]'
                                   } break-words`}
                                 >
                                   {group.ayahs.map((ayah) => {
@@ -1430,8 +1693,14 @@ export function Phase1PhoneSimulator() {
                                     return (
                                       <span
                                         key={ayahKey}
-                                        onClick={() => {
+                                        onClick={(e) => {
                                           if (suppressAyahClickRef.current) return;
+                                          if (!mushafControlsVisible) {
+                                            e.stopPropagation();
+                                            revealMushafControls();
+                                            return;
+                                          }
+                                          e.stopPropagation();
                                           setTafsirAyah(ayah);
                                         }}
                                         className={`cursor-pointer transition rounded-md px-0.5 ${
@@ -1442,8 +1711,20 @@ export function Phase1PhoneSimulator() {
                                             : 'hover:bg-[#9E7B3A]/10'
                                         }`}
                                       >
-                                        {renderAyahWithLafzAlJalalah(ayah.textUthmani)}
-                                        <span className="inline-block mx-1 text-[#8F6B29] dark:text-amber-400 font-uthmani font-bold select-none">
+                                        {renderMushafTextByEdition(
+                                          ayah,
+                                          mushafEdition,
+                                          digitalSearchQuery
+                                        )}
+                                        <span
+                                          className={`inline-block mx-1 font-uthmani font-bold select-none ${
+                                            mushafEdition === 'warsh'
+                                              ? 'text-emerald-700 dark:text-emerald-400'
+                                              : mushafEdition === 'qalun'
+                                              ? 'text-sky-700 dark:text-sky-400'
+                                              : 'text-[#8F6B29] dark:text-amber-400'
+                                          }`}
+                                        >
                                           {'\uFD3F'}
                                           {toArabicIndic(ayah.numberInSurah)}
                                           {'\uFD3E'}
@@ -1459,7 +1740,7 @@ export function Phase1PhoneSimulator() {
                       )}
                     </div>
 
-                    {/* Bottom Madinah Page Medallion inside Ornate Frame */}
+                    {/* Bottom Page Medallion inside Ornate Frame */}
                     <div className="flex items-center justify-center gap-3 pt-2 mt-2 border-t border-[#9E7B3A]/35 shrink-0">
                       <span className="h-px w-8 bg-[#9E7B3A]/40" />
                       <span className="px-2.5 py-0.5 rounded-full border border-[#9E7B3A]/55 bg-[#9E7B3A]/10 text-[11px] font-amiri font-bold text-[#8B6A2B] dark:text-amber-300 tabular-nums">
@@ -1470,50 +1751,35 @@ export function Phase1PhoneSimulator() {
                   </div>
                 </div>
 
-                {/* Page Navigation Footer (hidden in full-screen; full-screen uses swipe + floating arrows) */}
-                {!isMushafFullScreen ? (
+                {/* Floating Page Navigation Footer (appears only when controls are revealed, auto-hides after 4s) */}
+                {mushafControlsVisible && (
                   <div
-                    className={`px-3 py-2 border-t border-black/10 flex items-center justify-between text-xs ${palette.surface}`}
+                    onPointerDown={bumpMushafControlsTimer}
+                    className={`absolute bottom-14 inset-x-2 z-20 px-3 py-1.5 rounded-xl border border-amber-500/30 shadow-lg flex items-center justify-between text-xs ${palette.surface}`}
                   >
                     <button
                       type="button"
                       disabled={currentPage <= 1}
-                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      onClick={() => {
+                        bumpMushafControlsTimer();
+                        setCurrentPage((p) => Math.max(1, p - 1));
+                      }}
                       className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 disabled:opacity-40 ${palette.chipIdle}`}
                     >
                       <ChevronRight className="w-3.5 h-3.5" />
                       <span>السابقة</span>
                     </button>
                     <span className="text-[10px] font-medium opacity-80 text-center">
-                      اسحب لتقليب الصفحات · اضغط على الآية للتفسير
+                      اضغط على الآية للتفسير
                     </span>
                     <button
                       type="button"
                       disabled={currentPage >= 604}
-                      onClick={() => setCurrentPage((p) => Math.min(604, p + 1))}
+                      onClick={() => {
+                        bumpMushafControlsTimer();
+                        setCurrentPage((p) => Math.min(604, p + 1));
+                      }}
                       className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 disabled:opacity-40 ${palette.chipIdle}`}
-                    >
-                      <span>التالية</span>
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="px-3 pb-2 flex items-center justify-between text-[10px] opacity-80">
-                    <button
-                      type="button"
-                      disabled={currentPage <= 1}
-                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                      className={`px-2.5 py-1 rounded-xl inline-flex items-center gap-1 disabled:opacity-35 ${palette.chipIdle}`}
-                    >
-                      <ChevronRight className="w-3.5 h-3.5" />
-                      <span>السابقة</span>
-                    </button>
-                    <span>اسحب يميناً/يساراً لتقليب الصفحة</span>
-                    <button
-                      type="button"
-                      disabled={currentPage >= 604}
-                      onClick={() => setCurrentPage((p) => Math.min(604, p + 1))}
-                      className={`px-2.5 py-1 rounded-xl inline-flex items-center gap-1 disabled:opacity-35 ${palette.chipIdle}`}
                     >
                       <span>التالية</span>
                       <ChevronLeft className="w-3.5 h-3.5" />
@@ -2153,6 +2419,8 @@ export function Phase1PhoneSimulator() {
                 onChangeColorTheme={setColorTheme}
                 fontStyle={fontStyle}
                 onChangeFontStyle={setFontStyle}
+                mushafEdition={mushafEdition}
+                onChangeMushafEdition={handleChangeMushafEdition}
                 islamicPatternEnabled={islamicPatternEnabled}
                 onToggleIslamicPattern={setIslamicPatternEnabled}
                 islamicPatternStyle={islamicPatternStyle}
@@ -2216,10 +2484,15 @@ export function Phase1PhoneSimulator() {
             )}
           </div>
 
-          {/* Bottom Phone Navigation Bar (hidden in full-screen Mushaf mode) */}
-          {!isMushafFullScreen && (
+          {/* Bottom Phone Navigation Bar (hidden in page-only Mushaf mode; overlaid on tap) */}
+          {!isMushafPageOnly && (
             <div
-              className={`px-2 py-2 border-t border-black/10 grid grid-cols-5 gap-1 shrink-0 ${palette.surface}`}
+              onPointerDown={activeScreen === 'mushaf' ? bumpMushafControlsTimer : undefined}
+              className={`${
+                activeScreen === 'mushaf'
+                  ? 'absolute bottom-0 inset-x-0 z-20 shadow-xl'
+                  : 'shrink-0'
+              } px-2 py-2 border-t border-black/10 grid grid-cols-5 gap-1 ${palette.surface}`}
             >
               {(
                 [

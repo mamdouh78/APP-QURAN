@@ -55,6 +55,84 @@ enum class Riwayah(val titleAr: String, val code: String) {
     DURI("الدوري عن أبي عمرو", "duri")
 }
 
+enum class MushafEdition(
+    val id: String,
+    val titleAr: String,
+    val shortLabelAr: String,
+    val badgeAr: String,
+    val publisherAr: String,
+    val descriptionAr: String
+) {
+    MADINAH_SCANNED(
+        id = "madinah-scanned",
+        titleAr = "مصحف المدينة المنورة (طبعة مجمع الملك فهد)",
+        shortLabelAr = "مصحف المدينة (١٥ سطراً)",
+        badgeAr = "١٥ سطراً مطابقة",
+        publisherAr = "مجمع الملك فهد لطباعة المصحف الشريف",
+        descriptionAr = "الرسم العثماني القياسي بترتيب ١٥ سطراً ثابتاً في كل صفحة كما في المصحف الورقي تماماً."
+    ),
+    MADINAH_DIGITAL(
+        id = "madinah-digital",
+        titleAr = "المصحف المبرمج / العادي (النص الرقمي المتدفق)",
+        shortLabelAr = "المصحف المبرمج",
+        badgeAr = "بحث + خط مرن",
+        publisherAr = "النص الرقمي المتدفق",
+        descriptionAr = "نص رقمي مرن يدعم البحث السريع داخل الصفحة وتغيير حجم الخط ونوعه بحرية تامة."
+    ),
+    TAJWEED_COLORED(
+        id = "tajweed-colored",
+        titleAr = "مصحف التجويد الملون",
+        shortLabelAr = "التجويد الملون",
+        badgeAr = "أحكام التجويد بالألوان",
+        publisherAr = "مصحف التجويد المعتمد",
+        descriptionAr = "تمييز أحكام التجويد (المدود، الغنة، الإدغام، القلقلة، والوصل) بألوان واضحة أثناء القراءة."
+    ),
+    WARSH(
+        id = "warsh",
+        titleAr = "مصحف رواية ورش عن نافع",
+        shortLabelAr = "رواية ورش",
+        badgeAr = "طريق الأزرق",
+        publisherAr = "المصحف المغاربي — رواية ورش عن نافع",
+        descriptionAr = "النص المعتمد برواية الإمام ورش عن نافع المدني من طريق الأزرق بطابع مغاربي أصيل."
+    ),
+    QALUN(
+        id = "qalun",
+        titleAr = "مصحف رواية قالون عن نافع",
+        shortLabelAr = "رواية قالون",
+        badgeAr = "الدار الجماهيرية",
+        publisherAr = "طبعة الدار الجماهيرية — رواية قالون",
+        descriptionAr = "النص المعتمد برواية الإمام قالون عن نافع المدني على وفق طبعة الدار الجماهيرية."
+    );
+
+    companion object {
+        fun fromId(id: String?): MushafEdition =
+            entries.firstOrNull { it.id == id || it.name == id } ?: MADINAH_SCANNED
+    }
+}
+
+enum class MadinahLineKind {
+    WORDS,
+    SURAH_HEADER,
+    BISMILLAH,
+    EMPTY
+}
+
+data class MadinahLineWord(
+    val text: String,
+    val surahNumber: Int,
+    val ayahNumber: Int,
+    val isAyahEnd: Boolean = false
+)
+
+data class MadinahPageLine(
+    val lineNumber: Int,
+    val kind: MadinahLineKind,
+    val words: List<MadinahLineWord> = emptyList(),
+    val surahNameAr: String? = null,
+    val revelationTypeAr: String? = null,
+    val surahNumber: Int? = null
+)
+
 data class Qari(
     val id: String,
     val nameAr: String,
@@ -126,7 +204,8 @@ data class MushafPageAyah(
     val textUthmani: String,
     val page: Int,
     val juz: Int,
-    val hizbQuarter: Int = 1
+    val hizbQuarter: Int = 1,
+    val textTajweed: String? = null
 )
 
 @Serializable
@@ -210,6 +289,7 @@ data class UserPreferences(
     val fontChoice: QuranFontChoice = QuranFontChoice.UTHMANI_SERIF,
     val islamicPatternEnabled: Boolean = true,
     val islamicPatternStyle: IslamicPatternStyle = IslamicPatternStyle.CLASSIC_GOLD,
+    val mushafEdition: MushafEdition = MushafEdition.MADINAH_SCANNED,
     val autoNightModeEnabled: Boolean = false,
     val autoNightLuxThreshold: Float = 25f,
     val favoriteAyahs: List<FavoriteAyah> = emptyList()

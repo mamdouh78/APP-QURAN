@@ -1,5 +1,6 @@
 package com.rafiq.quran.ui.home
 
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,7 +28,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MenuBook
@@ -53,6 +56,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,7 +72,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,6 +94,7 @@ import com.rafiq.quran.ui.prayer.PrayerViewModel
 import com.rafiq.quran.ui.radio.RadioViewModel
 import com.rafiq.quran.ui.theme.LocalHomePalette
 import com.rafiq.quran.ui.theme.LocalMushafTypography
+import kotlinx.coroutines.delay
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,11 +120,21 @@ fun HomeScreen(
     val radioState by radioViewModel.uiState.collectAsStateWithLifecycle()
 
     val homePalette = LocalHomePalette.current
+    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
     var showMenuSheet by remember { mutableStateOf(false) }
     var showDeveloperDialog by remember { mutableStateOf(false) }
     val defaultDailyAyahIndex = remember { runCatching { DailyAyahCatalog.dailyIndex() }.getOrDefault(0) }
     var ayahIndex by remember { mutableIntStateOf(defaultDailyAyahIndex) }
+    var copiedDailyAyah by remember { mutableStateOf(false) }
     val currentDailyAyah = DailyAyahCatalog.entries[ayahIndex]
+
+    LaunchedEffect(copiedDailyAyah) {
+        if (copiedDailyAyah) {
+            delay(2000L)
+            copiedDailyAyah = false
+        }
+    }
 
     val hijriTodayText = remember {
         runCatching {
@@ -694,28 +712,72 @@ fun HomeScreen(
                             modifier = Modifier.size(16.dp)
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(
-                                1.dp,
-                                homePalette.goldBorder,
-                                RoundedCornerShape(8.dp)
-                            )
-                            .clickable {
-                                ayahIndex = DailyAyahCatalog.randomIndex(ayahIndex)
-                            }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shuffle,
-                                contentDescription = "آية أخرى",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            modifier = Modifier
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(
+                                    1.dp,
+                                    homePalette.goldBorder,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable {
+                                    clipboardManager.setText(
+                                        AnnotatedString("﴿${currentDailyAyah.ayahText}﴾ — ${currentDailyAyah.surahLabel}")
+                                    )
+                                    copiedDailyAyah = true
+                                    Toast.makeText(context, "تم نسخ الآية الكريمة", Toast.LENGTH_SHORT).show()
+                                }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (copiedDailyAyah) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                    contentDescription = "نسخ الآية",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = if (copiedDailyAyah) "تم النسخ" else "نسخ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(
+                                    1.dp,
+                                    homePalette.goldBorder,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable {
+                                    copiedDailyAyah = false
+                                    ayahIndex = DailyAyahCatalog.randomIndex(ayahIndex)
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shuffle,
+                                    contentDescription = "آية أخرى",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                 }

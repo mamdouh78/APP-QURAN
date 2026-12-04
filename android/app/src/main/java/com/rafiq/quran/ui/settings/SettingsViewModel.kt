@@ -9,6 +9,7 @@ import com.rafiq.quran.data.model.CalculationMethod
 import com.rafiq.quran.data.model.DownloadedSurahFile
 import com.rafiq.quran.data.model.IslamicPatternStyle
 import com.rafiq.quran.data.model.MushafDownloadState
+import com.rafiq.quran.data.model.MushafEdition
 import com.rafiq.quran.data.model.PrayerSettings
 import com.rafiq.quran.data.model.QuranFontChoice
 import com.rafiq.quran.data.model.TafsirBook
@@ -138,6 +139,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setIslamicPatternStyle(style: IslamicPatternStyle) {
         viewModelScope.launch { appPreferences.setIslamicPatternStyle(style) }
+    }
+
+    fun setMushafEdition(edition: MushafEdition) {
+        viewModelScope.launch { appPreferences.setMushafEdition(edition) }
     }
 
     fun setAutoNightModeEnabled(enabled: Boolean) {

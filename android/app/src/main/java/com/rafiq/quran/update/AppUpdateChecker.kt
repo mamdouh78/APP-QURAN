@@ -61,6 +61,9 @@ object AppUpdateChecker {
 
     suspend fun checkForUpdatesDetailed(currentVersionCode: Int = BuildConfig.VERSION_CODE): UpdateCheckResult {
         return withContext(Dispatchers.IO) {
+            if (BuildConfig.IS_BETA) {
+                return@withContext UpdateCheckResult.UpToDate
+            }
             val slug = repoSlug()
             var lastHttpError: Int? = null
             var sawSuccessResponse = false

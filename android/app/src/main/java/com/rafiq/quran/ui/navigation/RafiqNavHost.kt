@@ -1,6 +1,13 @@
 package com.rafiq.quran.ui.navigation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GridView
@@ -16,11 +23,16 @@ import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.compose.NavHost
@@ -59,7 +71,10 @@ fun RafiqNavHost() {
     var librarySubTab by rememberSaveable { mutableStateOf(LibrarySubTab.RADIO) }
     var moreSubTab by rememberSaveable { mutableStateOf(MoreSubTab.MENU) }
     var pendingMushafPage by rememberSaveable { mutableStateOf<Int?>(null) }
-    var isMushafFullScreen by rememberSaveable { mutableStateOf(false) }
+    var isMushafFullScreen by rememberSaveable { mutableStateOf(true) }
+    var mushafOverlayNavHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val overlayBottomNavPadding = with(density) { mushafOverlayNavHeightPx.toDp() }
 
     fun navigateToTab(route: RafiqRoute) {
         if (route != RafiqRoute.MUSHAF) {
@@ -75,13 +90,13 @@ fun RafiqNavHost() {
         }
     }
 
-    val hideBottomNav = currentRoute == SPLASH_ROUTE ||
-        (currentRoute == RafiqRoute.MUSHAF.route && isMushafFullScreen)
+    val isOnMushaf = currentRoute == RafiqRoute.MUSHAF.route
+    val hideScaffoldBottomBar = currentRoute == SPLASH_ROUTE || isOnMushaf
 
     Scaffold(
-        contentWindowInsets = if (hideBottomNav) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+        contentWindowInsets = if (hideScaffoldBottomBar) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
-            if (!hideBottomNav) {
+            if (!hideScaffoldBottomBar) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     RafiqRoute.entries.forEach { destination ->
                         NavigationBarItem(
@@ -95,87 +110,117 @@ fun RafiqNavHost() {
             }
         }
     ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = SPLASH_ROUTE,
-            modifier = Modifier.padding(padding)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
         ) {
-            composable(SPLASH_ROUTE) {
-                SplashScreen(
-                    onSplashFinished = {
-                        navController.navigate(RafiqRoute.MUSHAF.route) {
-                            popUpTo(SPLASH_ROUTE) { inclusive = true }
-                            launchSingleTop = true
+            NavHost(
+                navController = navController,
+                startDestination = SPLASH_ROUTE,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                composable(SPLASH_ROUTE) {
+                    SplashScreen(
+                        onSplashFinished = {
+                            navController.navigate(RafiqRoute.MUSHAF.route) {
+                                popUpTo(SPLASH_ROUTE) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+                composable(RafiqRoute.HOME.route) {
+                    HomeScreen(
+                        onOpenMushaf = { navigateToTab(RafiqRoute.MUSHAF) },
+                        onOpenMushafPage = { page ->
+                            pendingMushafPage = page
+                            navigateToTab(RafiqRoute.MUSHAF)
+                        },
+                        onOpenPrayer = {
+                            moreSubTab = MoreSubTab.PRAYER
+                            navigateToTab(RafiqRoute.MORE)
+                        },
+                        onOpenAdhkar = {
+                            librarySubTab = LibrarySubTab.ADHKAR
+                            navigateToTab(RafiqRoute.LIBRARY)
+                        },
+                        onOpenRadio = {
+                            librarySubTab = LibrarySubTab.RADIO
+                            navigateToTab(RafiqRoute.LIBRARY)
+                        },
+                        onOpenRecitation = {
+                            librarySubTab = LibrarySubTab.RECITATION
+                            navigateToTab(RafiqRoute.LIBRARY)
+                        },
+                        onOpenCalendar = {
+                            moreSubTab = MoreSubTab.CALENDAR
+                            navigateToTab(RafiqRoute.MORE)
+                        },
+                        onOpenStats = {
+                            moreSubTab = MoreSubTab.STATS
+                            navigateToTab(RafiqRoute.MORE)
+                        },
+                        onOpenSettings = {
+                            moreSubTab = MoreSubTab.SETTINGS
+                            navigateToTab(RafiqRoute.MORE)
+                        },
+                        radioViewModel = sharedRadioViewModel
+                    )
+                }
+                composable(RafiqRoute.MUSHAF.route) {
+                    MushafScreen(
+                        targetPageToOpen = pendingMushafPage,
+                        onTargetPageConsumed = { pendingMushafPage = null },
+                        onFullScreenChanged = { isMushafFullScreen = it },
+                        overlayBottomNavPadding = overlayBottomNavPadding
+                    )
+                }
+                composable(RafiqRoute.LIBRARY.route) {
+                    LibraryHubScreen(
+                        activeTab = librarySubTab,
+                        onSelectTab = { librarySubTab = it },
+                        onOpenMushafPage = { page ->
+                            pendingMushafPage = page
+                            navigateToTab(RafiqRoute.MUSHAF)
+                        },
+                        radioViewModel = sharedRadioViewModel
+                    )
+                }
+                composable(RafiqRoute.MORE.route) {
+                    MoreHubScreen(
+                        activeTab = moreSubTab,
+                        onSelectTab = { moreSubTab = it },
+                        onOpenLibraryTab = { tab ->
+                            librarySubTab = tab
+                            navigateToTab(RafiqRoute.LIBRARY)
+                        }
+                    )
+                }
+            }
+
+            if (isOnMushaf) {
+                AnimatedVisibility(
+                    visible = !isMushafFullScreen,
+                    enter = fadeIn() + slideInVertically { it },
+                    exit = fadeOut() + slideOutVertically { it },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .onSizeChanged { mushafOverlayNavHeightPx = it.height }
+                ) {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        RafiqRoute.entries.forEach { destination ->
+                            NavigationBarItem(
+                                selected = currentRoute == destination.route,
+                                onClick = { navigateToTab(destination) },
+                                icon = { Icon(destination.icon, contentDescription = destination.titleAr) },
+                                label = { Text(destination.titleAr, fontSize = 11.sp, maxLines = 1) }
+                            )
                         }
                     }
-                )
-            }
-            composable(RafiqRoute.HOME.route) {
-                HomeScreen(
-                    onOpenMushaf = { navigateToTab(RafiqRoute.MUSHAF) },
-                    onOpenMushafPage = { page ->
-                        pendingMushafPage = page
-                        navigateToTab(RafiqRoute.MUSHAF)
-                    },
-                    onOpenPrayer = {
-                        moreSubTab = MoreSubTab.PRAYER
-                        navigateToTab(RafiqRoute.MORE)
-                    },
-                    onOpenAdhkar = {
-                        librarySubTab = LibrarySubTab.ADHKAR
-                        navigateToTab(RafiqRoute.LIBRARY)
-                    },
-                    onOpenRadio = {
-                        librarySubTab = LibrarySubTab.RADIO
-                        navigateToTab(RafiqRoute.LIBRARY)
-                    },
-                    onOpenRecitation = {
-                        librarySubTab = LibrarySubTab.RECITATION
-                        navigateToTab(RafiqRoute.LIBRARY)
-                    },
-                    onOpenCalendar = {
-                        moreSubTab = MoreSubTab.CALENDAR
-                        navigateToTab(RafiqRoute.MORE)
-                    },
-                    onOpenStats = {
-                        moreSubTab = MoreSubTab.STATS
-                        navigateToTab(RafiqRoute.MORE)
-                    },
-                    onOpenSettings = {
-                        moreSubTab = MoreSubTab.SETTINGS
-                        navigateToTab(RafiqRoute.MORE)
-                    },
-                    radioViewModel = sharedRadioViewModel
-                )
-            }
-            composable(RafiqRoute.MUSHAF.route) {
-                MushafScreen(
-                    targetPageToOpen = pendingMushafPage,
-                    onTargetPageConsumed = { pendingMushafPage = null },
-                    onFullScreenChanged = { isMushafFullScreen = it }
-                )
-            }
-            composable(RafiqRoute.LIBRARY.route) {
-                LibraryHubScreen(
-                    activeTab = librarySubTab,
-                    onSelectTab = { librarySubTab = it },
-                    onOpenMushafPage = { page ->
-                        pendingMushafPage = page
-                        navigateToTab(RafiqRoute.MUSHAF)
-                    },
-                    radioViewModel = sharedRadioViewModel
-                )
-            }
-            composable(RafiqRoute.MORE.route) {
-                MoreHubScreen(
-                    activeTab = moreSubTab,
-                    onSelectTab = { moreSubTab = it },
-                    onOpenLibraryTab = { tab ->
-                        librarySubTab = tab
-                        navigateToTab(RafiqRoute.LIBRARY)
-                    }
-                )
+                }
             }
         }
     }
 }
+

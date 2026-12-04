@@ -64,6 +64,7 @@ import settingsScreen from '../../android/app/src/main/java/com/rafiq/quran/ui/s
 
 import gradleWrapperProperties from '../../android/gradle/wrapper/gradle-wrapper.properties?raw';
 import buildApkWorkflow from '../../android/.github/workflows/build-apk.yml?raw';
+import buildBetaApkWorkflow from '../../android/.github/workflows/build-beta-apk.yml?raw';
 import readingDatabase from '../../android/app/src/main/java/com/rafiq/quran/data/db/ReadingDatabase.kt?raw';
 import geoLocationDirectory from '../../android/app/src/main/java/com/rafiq/quran/data/model/GeoLocationDirectory.kt?raw';
 import hijriCalendarManager from '../../android/app/src/main/java/com/rafiq/quran/calendar/HijriCalendarManager.kt?raw';
@@ -633,9 +634,18 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     path: 'RafiqAlQuran/.github/workflows/build-apk.yml',
     name: 'build-apk.yml',
     group: 'إعداد Gradle والمانيفست',
-    summaryAr: 'ملف GitHub Actions لبناء ملف APK تلقائياً عبر Gradle',
+    summaryAr: 'ملف GitHub Actions لنشر النسخة العامة فقط يدوياً أو عند وضع Tag إصدار',
     language: 'toml',
     content: buildApkWorkflow,
+  },
+  {
+    id: 'github-build-beta-apk',
+    path: 'RafiqAlQuran/.github/workflows/build-beta-apk.yml',
+    name: 'build-beta-apk.yml',
+    group: 'إعداد Gradle والمانيفست',
+    summaryAr: 'ملف GitHub Actions لبناء النسخة التجريبية الخاصة (com.rafiq.quran.beta) كـ Artifact لك وحدك',
+    language: 'toml',
+    content: buildBetaApkWorkflow,
   },
   {
     id: 'reading-database',

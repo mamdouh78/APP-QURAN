@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import {
   BookOpen,
   CalendarDays,
+  Check,
   ChevronLeft,
   Compass,
+  Copy,
   Menu,
   Mic,
   Pause,
@@ -126,7 +128,39 @@ export function HomePhoneTab({
   const dualToday = useMemo(() => getTodayDualDateInfo(), []);
   const defaultDailyIndex = useMemo(() => getDailyAyahIndex(), []);
   const [ayahIndex, setAyahIndex] = useState<number>(defaultDailyIndex);
+  const [copiedAyah, setCopiedAyah] = useState(false);
   const dailyAyah = DAILY_AYAH_REFLECTIONS[ayahIndex] ?? DAILY_AYAH_REFLECTIONS[0];
+
+  const handleCopyDailyAyah = async () => {
+    const textToCopy = `﴿${dailyAyah.ayah}﴾ — ${dailyAyah.surah}`;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(textToCopy);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = textToCopy;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCopiedAyah(true);
+      window.setTimeout(() => setCopiedAyah(false), 2000);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = textToCopy;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      setCopiedAyah(true);
+      window.setTimeout(() => setCopiedAyah(false), 2000);
+    }
+  };
 
   const headerColorMap: Record<AppColorTheme, string> = {
     teal: 'bg-[#0B4F44]',
@@ -559,7 +593,7 @@ export function HomePhoneTab({
             <span className={`font-bold ${themeTokens.emeraldText}`}>آية وتدبر اليوم</span>
             <span className={themeTokens.goldText}>{dailyAyah.surah}</span>
           </div>
-          <p className={`font-quran text-base leading-8 ${themeTokens.textPrimary}`}>
+          <p className={`font-quran text-base leading-8 select-text ${themeTokens.textPrimary}`}>
             ﴿{dailyAyah.ayah}﴾
           </p>
           <p className={`text-[11px] leading-5 ${themeTokens.textMuted}`}>{dailyAyah.reflection}</p>
@@ -572,15 +606,39 @@ export function HomePhoneTab({
               <span>اقرأها في المصحف</span>
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => setAyahIndex((prev) => getRandomAyahIndex(prev))}
-              aria-label="تبديل الآية"
-              title="آية أخرى"
-              className={`w-7 h-7 rounded-lg border ${themeTokens.goldBorder} ${themeTokens.emeraldText} inline-flex items-center justify-center hover:opacity-85 transition-opacity`}
-            >
-              <Shuffle className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleCopyDailyAyah}
+                aria-label="نسخ الآية"
+                title="نسخ الآية"
+                className={`h-7 px-2.5 rounded-lg border ${themeTokens.goldBorder} ${themeTokens.emeraldText} text-[11px] font-bold inline-flex items-center gap-1 hover:opacity-85 transition-opacity`}
+              >
+                {copiedAyah ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>تم النسخ</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>نسخ</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCopiedAyah(false);
+                  setAyahIndex((prev) => getRandomAyahIndex(prev));
+                }}
+                aria-label="تبديل الآية"
+                title="آية أخرى"
+                className={`w-7 h-7 rounded-lg border ${themeTokens.goldBorder} ${themeTokens.emeraldText} inline-flex items-center justify-center hover:opacity-85 transition-opacity`}
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

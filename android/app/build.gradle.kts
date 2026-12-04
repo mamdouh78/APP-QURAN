@@ -29,6 +29,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    flavorDimensions += "channel"
+    productFlavors {
+        create("prod") {
+            dimension = "channel"
+            buildConfigField("boolean", "IS_BETA", "false")
+        }
+        create("beta") {
+            dimension = "channel"
+            applicationIdSuffix = ".beta"
+            versionNameSuffix = "-beta"
+            buildConfigField("boolean", "IS_BETA", "true")
+        }
+    }
+
     signingConfigs {
         val keystorePropsFile = rootProject.file("keystore.properties")
         val props = Properties()

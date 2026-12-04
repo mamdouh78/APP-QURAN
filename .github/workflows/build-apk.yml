@@ -1,9 +1,10 @@
-name: Build & Publish Rafiq Al-Quran APK
+name: Build & Publish Public Release APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main, master ]
+    tags:
+      - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -60,17 +61,17 @@ jobs:
             exit 1
           fi
 
-      - name: Build Signed Release APK & AAB
+      - name: Build Signed Public Release APK & AAB
         run: |
           cd "${{ steps.keystore.outputs.workdir }}"
-          ./gradlew assembleRelease bundleRelease --no-daemon
+          ./gradlew assembleProdRelease bundleProdRelease --no-daemon
 
       - name: Prepare APK for Release
         run: |
           WORKDIR="${{ steps.keystore.outputs.workdir }}"
           mkdir -p release-out
-          cp "$WORKDIR/app/build/outputs/apk/release/app-release.apk" release-out/RafiqAlQuran-latest.apk
-          cp "$WORKDIR/app/build/outputs/bundle/release/app-release.aab" release-out/RafiqAlQuran-release.aab
+          cp "$WORKDIR/app/build/outputs/apk/prod/release/app-prod-release.apk" release-out/RafiqAlQuran-latest.apk
+          cp "$WORKDIR/app/build/outputs/bundle/prodRelease/app-prod-release.aab" release-out/RafiqAlQuran-release.aab
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -88,3 +89,4 @@ jobs:
           files: release-out/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+

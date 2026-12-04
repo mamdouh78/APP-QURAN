@@ -1,11 +1,42 @@
+export type MushafEditionId =
+  | 'madinah-scanned'
+  | 'madinah-digital'
+  | 'tajweed-colored'
+  | 'warsh'
+  | 'qalun';
+
 export interface MushafPageAyahItem {
   surahNumber: number;
   surahNameAr: string;
   revelationTypeAr: string;
   numberInSurah: number;
   textUthmani: string;
+  textTajweed?: string;
   page: number;
   juz: number;
+}
+
+export interface MadinahLineWord {
+  text: string;
+  surahNumber: number;
+  numberInSurah: number;
+  isEndMarker: boolean;
+}
+
+export interface MadinahPageLine {
+  lineNumber: number;
+  kind: 'words' | 'surah-header' | 'bismillah' | 'empty';
+  surahNumber?: number;
+  surahNameAr?: string;
+  revelationTypeAr?: string;
+  ayahCount?: number;
+  words?: MadinahLineWord[];
+}
+
+export interface MushafPageLoadResult {
+  edition: MushafEditionId;
+  ayahs: MushafPageAyahItem[];
+  madinahLines: MadinahPageLine[] | null;
 }
 
 export interface MushafPageItem {
@@ -431,5 +462,387 @@ export async function fetchPageAyahs(
   }
   return mapped;
 }
+
+export interface TajweedTextSegment {
+  text: string;
+  rule: 'normal' | 'madd' | 'ghunnah' | 'qalqalah' | 'silent';
+  label?: string;
+}
+
+const TAJWEED_RULE_REGEX = /\[([a-zA-Z]+)(?::\d+)?\[([^\[\]]*)\]/g;
+
+export function stripTajweedTags(input: string): string {
+  if (!input) return '';
+  let out = input;
+  let guard = 0;
+  while (out.includes('[') && guard < 4) {
+    out = out.replace(TAJWEED_RULE_REGEX, '$2');
+    guard++;
+  }
+  return out;
+}
+
+function mapTajweedCode(code: string): {
+  rule: TajweedTextSegment['rule'];
+  label: string;
+} {
+  switch (code) {
+    case 'm':
+    case 'o':
+    case 'p':
+    case 'n':
+      return { rule: 'madd', label: 'مد' };
+    case 'g':
+    case 'a':
+    case 'f':
+    case 'c':
+    case 'w':
+    case 'i':
+      return { rule: 'ghunnah', label: 'غنة / إخفاء / إدغام' };
+    case 'q':
+      return { rule: 'qalqalah', label: 'قلقلة' };
+    case 'h':
+    case 's':
+    case 'l':
+    case 'u':
+      return { rule: 'silent', label: 'وصل / لا يُنطق' };
+    default:
+      return { rule: 'normal', label: '' };
+  }
+}
+
+export function parseTajweedSegments(input: string): TajweedTextSegment[] {
+  if (!input) return [];
+  const segments: TajweedTextSegment[] = [];
+  let lastIndex = 0;
+  const regex = new RegExp(TAJWEED_RULE_REGEX.source, 'g');
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(input)) !== null) {
+    if (match.index > lastIndex) {
+      segments.push({
+        text: input.slice(lastIndex, match.index),
+        rule: 'normal',
+      });
+    }
+    const mapped = mapTajweedCode(match[1]);
+    segments.push({
+      text: match[2],
+      rule: mapped.rule,
+      label: mapped.label,
+    });
+    lastIndex = regex.lastIndex;
+  }
+
+  if (lastIndex < input.length) {
+    segments.push({
+      text: input.slice(lastIndex),
+      rule: 'normal',
+    });
+  }
+  return segments;
+}
+
+const madinahPageMemoryCache = new Map<number, { ayahs: MushafPageAyahItem[]; lines: MadinahPageLine[] }>();
+const tajweedPageMemoryCache = new Map<number, MushafPageAyahItem[]>();
+const riwayahSurahMemoryCache = new Map<string, Map<number, string>>();
+
+async function fetchMadinah15LinePage(
+  safePage: number,
+  downloadedMushafPages: Record<number, MushafPageItem>
+): Promise<{ ayahs: MushafPageAyahItem[]; lines: MadinahPageLine[] | null }> {
+  const memHit = madinahPageMemoryCache.get(safePage);
+  if (memHit) {
+    return { ayahs: memHit.ayahs, lines: memHit.lines };
+  }
+
+  try {
+    const res = await fetch(
+      `https://api.quran.com/api/v4/verses/by_page/${safePage}?words=true&word_fields=text_uthmani,line_number`
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    const verses: Array<{
+      verse_key: string;
+      verse_number: number;
+      juz_number: number;
+      page_number: number;
+      words: Array<{
+        text_uthmani?: string;
+        line_number?: number;
+        char_type_name?: string;
+      }>;
+    }> = json?.verses ?? [];
+
+    if (verses.length === 0) throw new Error('Empty Madinah verses');
+
+    const wordsByLine = new Map<number, MadinahLineWord[]>();
+    const surahHeaderLines = new Map<number, { surahNumber: number; surahNameAr: string; revelationTypeAr: string; ayahCount: number }>();
+    const bismillahLines = new Set<number>();
+    const ayahs: MushafPageAyahItem[] = [];
+
+    for (const v of verses) {
+      const [sStr] = (v.verse_key ?? '1:1').split(':');
+      const surahNumber = Number(sStr) || 1;
+      const dirEntry = FULL_SURAH_DIRECTORY.find((d) => d.number === surahNumber);
+      const surahNameAr = dirEntry?.nameAr ?? `سورة ${surahNumber}`;
+      const revelationTypeAr = dirEntry?.typeAr ?? 'مكية';
+
+      const ayahWords: string[] = [];
+      let firstLineForVerse: number | null = null;
+
+      for (const w of v.words ?? []) {
+        const lineNum = Number(w.line_number) || 1;
+        if (firstLineForVerse === null) firstLineForVerse = lineNum;
+        const rawText = (w.text_uthmani ?? '').trim();
+        const isEndMarker = w.char_type_name === 'end';
+        if (!isEndMarker && rawText) {
+          ayahWords.push(rawText);
+        }
+        const lineArr = wordsByLine.get(lineNum) ?? [];
+        lineArr.push({
+          text: rawText,
+          surahNumber,
+          numberInSurah: v.verse_number,
+          isEndMarker,
+        });
+        wordsByLine.set(lineNum, lineArr);
+      }
+
+      if (v.verse_number === 1 && firstLineForVerse !== null) {
+        if (surahNumber === 1 || surahNumber === 9) {
+          const headerLine = Math.max(1, firstLineForVerse - 1);
+          if (!wordsByLine.has(headerLine)) {
+            surahHeaderLines.set(headerLine, {
+              surahNumber,
+              surahNameAr,
+              revelationTypeAr,
+              ayahCount: dirEntry?.ayahCount ?? 0,
+            });
+          }
+        } else {
+          const bismLine = firstLineForVerse - 1;
+          const headerLine = firstLineForVerse - 2;
+          if (headerLine >= 1 && !wordsByLine.has(headerLine)) {
+            surahHeaderLines.set(headerLine, {
+              surahNumber,
+              surahNameAr,
+              revelationTypeAr,
+              ayahCount: dirEntry?.ayahCount ?? 0,
+            });
+          }
+          if (bismLine >= 1 && !wordsByLine.has(bismLine)) {
+            bismillahLines.add(bismLine);
+          }
+        }
+      }
+
+      ayahs.push({
+        surahNumber,
+        surahNameAr,
+        revelationTypeAr,
+        numberInSurah: v.verse_number,
+        textUthmani: ayahWords.join(' '),
+        page: v.page_number ?? safePage,
+        juz: v.juz_number ?? 1,
+      });
+    }
+
+    const totalLines = safePage <= 2 ? 8 : 15;
+    const lines: MadinahPageLine[] = [];
+    for (let ln = 1; ln <= totalLines; ln++) {
+      const header = surahHeaderLines.get(ln);
+      if (header) {
+        lines.push({
+          lineNumber: ln,
+          kind: 'surah-header',
+          ...header,
+        });
+      } else if (bismillahLines.has(ln)) {
+        lines.push({
+          lineNumber: ln,
+          kind: 'bismillah',
+        });
+      } else {
+        const wList = wordsByLine.get(ln);
+        if (wList && wList.length > 0) {
+          lines.push({
+            lineNumber: ln,
+            kind: 'words',
+            words: wList,
+          });
+        } else {
+          lines.push({
+            lineNumber: ln,
+            kind: 'empty',
+          });
+        }
+      }
+    }
+
+    // Trim trailing empty lines on short pages like Al-Fatiha (page 1)
+    while (lines.length > 0 && lines[lines.length - 1].kind === 'empty') {
+      lines.pop();
+    }
+
+    madinahPageMemoryCache.set(safePage, { ayahs, lines });
+    return { ayahs, lines };
+  } catch {
+    const fallbackAyahs = await fetchPageAyahs(safePage, downloadedMushafPages);
+    return { ayahs: fallbackAyahs, lines: null };
+  }
+}
+
+async function fetchTajweedPage(
+  safePage: number,
+  downloadedMushafPages: Record<number, MushafPageItem>
+): Promise<MushafPageAyahItem[]> {
+  const memHit = tajweedPageMemoryCache.get(safePage);
+  if (memHit && memHit.length > 0) return memHit;
+
+  try {
+    const res = await fetch(`https://api.alquran.cloud/v1/page/${safePage}/quran-tajweed`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    const rawAyahs: Array<{
+      numberInSurah: number;
+      text: string;
+      page: number;
+      juz: number;
+      surah?: { number?: number; name?: string; revelationType?: string };
+    }> = json?.data?.ayahs ?? [];
+
+    const mapped: MushafPageAyahItem[] = rawAyahs.map((a) => {
+      const surahNumber = a.surah?.number ?? 1;
+      const dirEntry = FULL_SURAH_DIRECTORY.find((d) => d.number === surahNumber);
+      const cleanName =
+        (typeof a.surah?.name === 'string'
+          ? a.surah.name.replace(/^سُورَةُ\s+/, '').replace(/^سورة\s+/, '').trim()
+          : undefined) ||
+        dirEntry?.nameAr ||
+        `سورة ${surahNumber}`;
+      const revType =
+        a.surah?.revelationType?.toLowerCase() === 'medinan' ? 'مدنية' : dirEntry?.typeAr ?? 'مكية';
+      const plain = stripLeadingBismillahIfNeeded(
+        surahNumber,
+        a.numberInSurah,
+        stripTajweedTags(a.text)
+      );
+      return {
+        surahNumber,
+        surahNameAr: cleanName,
+        revelationTypeAr: revType,
+        numberInSurah: a.numberInSurah,
+        textUthmani: plain,
+        textTajweed: a.text,
+        page: a.page ?? safePage,
+        juz: a.juz ?? 1,
+      };
+    });
+
+    if (mapped.length > 0) {
+      tajweedPageMemoryCache.set(safePage, mapped);
+    }
+    return mapped;
+  } catch {
+    return fetchPageAyahs(safePage, downloadedMushafPages);
+  }
+}
+
+async function fetchRiwayahSurahMap(
+  editionSlug: 'ara-quranwarsh' | 'ara-quranqaloon',
+  surahNumber: number
+): Promise<Map<number, string>> {
+  const cacheKey = `${editionSlug}_${surahNumber}`;
+  const cached = riwayahSurahMemoryCache.get(cacheKey);
+  if (cached) return cached;
+
+  const res = await fetch(
+    `https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/${editionSlug}/${surahNumber}.json`
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  const chapter: Array<{ verse: number; text: string }> = json?.chapter ?? [];
+  const map = new Map<number, string>();
+  for (const item of chapter) {
+    map.set(item.verse, (item.text ?? '').replace(/\u200f/g, '').trim());
+  }
+  riwayahSurahMemoryCache.set(cacheKey, map);
+  return map;
+}
+
+export async function fetchPageByEdition(
+  pageNumber: number,
+  edition: MushafEditionId,
+  downloadedMushafPages: Record<number, MushafPageItem>
+): Promise<MushafPageLoadResult> {
+  const safePage = Math.min(604, Math.max(1, pageNumber));
+
+  if (edition === 'madinah-scanned') {
+    const res = await fetchMadinah15LinePage(safePage, downloadedMushafPages);
+    return {
+      edition,
+      ayahs: res.ayahs,
+      madinahLines: res.lines,
+    };
+  }
+
+  if (edition === 'tajweed-colored') {
+    const ayahs = await fetchTajweedPage(safePage, downloadedMushafPages);
+    return {
+      edition,
+      ayahs,
+      madinahLines: null,
+    };
+  }
+
+  const baseAyahs = await fetchPageAyahs(safePage, downloadedMushafPages);
+
+  if (edition === 'warsh' || edition === 'qalun') {
+    const slug = edition === 'warsh' ? 'ara-quranwarsh' : 'ara-quranqaloon';
+    const distinctSurahs = Array.from(new Set(baseAyahs.map((a) => a.surahNumber)));
+    try {
+      const surahMaps = new Map<number, Map<number, string>>();
+      await Promise.all(
+        distinctSurahs.map(async (sNum) => {
+          const map = await fetchRiwayahSurahMap(slug, sNum);
+          surahMaps.set(sNum, map);
+        })
+      );
+      const replaced = baseAyahs.map((a) => {
+        const sMap = surahMaps.get(a.surahNumber);
+        const riwayahText = sMap?.get(a.numberInSurah);
+        return riwayahText
+          ? {
+              ...a,
+              textUthmani: stripLeadingBismillahIfNeeded(
+                a.surahNumber,
+                a.numberInSurah,
+                riwayahText
+              ),
+            }
+          : a;
+      });
+      return {
+        edition,
+        ayahs: replaced,
+        madinahLines: null,
+      };
+    } catch {
+      return {
+        edition,
+        ayahs: baseAyahs,
+        madinahLines: null,
+      };
+    }
+  }
+
+  return {
+    edition,
+    ayahs: baseAyahs,
+    madinahLines: null,
+  };
+}
+
 
 

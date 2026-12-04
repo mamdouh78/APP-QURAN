@@ -81,6 +81,7 @@ import com.rafiq.quran.data.model.AppColorTheme
 import com.rafiq.quran.data.model.AppThemeMode
 import com.rafiq.quran.data.model.CalculationMethod
 import com.rafiq.quran.data.model.IslamicPatternStyle
+import com.rafiq.quran.data.model.MushafEdition
 import com.rafiq.quran.data.model.QuranFontChoice
 import com.rafiq.quran.ui.home.DeveloperDuaaDialog
 import com.rafiq.quran.ui.theme.LocalHomePalette
@@ -487,9 +488,81 @@ fun SettingsScreen(
             }
         }
 
-        // ٢. إعدادات المصحف والقراءة
+        // ٢. مكتبة المصاحف المعتمدة وإعدادات القراءة
         item {
-            SettingsCard(title = "المصحف الكامل والقراءة") {
+            SettingsCard(title = "مكتبة المصاحف المعتمدة (${MushafEdition.entries.size} طبعات) والقراءة") {
+                Text(
+                    text = "اختر طبعة المصحف المناسبة (كل طبعة تتغير بوضوح في الرسم أو الأحكام أو الرواية)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MushafEdition.entries.forEach { edition ->
+                        val isSelected = state.userPrefs.mushafEdition == edition
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { viewModel.setMushafEdition(edition) }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${if (isSelected) "✓ " else ""}${edition.titleAr}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                                    ) {
+                                        Text(
+                                            text = edition.badgeAr,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = edition.publisherAr,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = edition.descriptionAr,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
                 SettingSwitchRow(
                     title = "إبقاء الشاشة مضاءة أثناء القراءة",
                     subtitle = "منع انطفاء شاشة الهاتف أثناء التلاوة",
@@ -853,7 +926,11 @@ fun SettingsScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "رفيق القرآن — الإصدار ${BuildConfig.VERSION_NAME}",
+                                    text = if (BuildConfig.IS_BETA) {
+                                        "رفيق القرآن — نسخة تجريبية خاصة (${BuildConfig.VERSION_NAME})"
+                                    } else {
+                                        "رفيق القرآن — الإصدار ${BuildConfig.VERSION_NAME}"
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -882,7 +959,11 @@ fun SettingsScreen(
                                             }
                                             UpdateCheckResult.UpToDate -> {
                                                 foundUpdate = null
-                                                updateCheckStatus = "✓ أنت تستخدم أحدث إصدار حالياً (${BuildConfig.VERSION_NAME})"
+                                                updateCheckStatus = if (BuildConfig.IS_BETA) {
+                                                    "✓ هذه نسخة تجريبية خاصة للمطور فقط (${BuildConfig.VERSION_NAME}) ومعزولة عن التحديث العام"
+                                                } else {
+                                                    "✓ أنت تستخدم أحدث إصدار حالياً (${BuildConfig.VERSION_NAME})"
+                                                }
                                             }
                                             is UpdateCheckResult.RepoNotAccessible -> {
                                                 foundUpdate = null

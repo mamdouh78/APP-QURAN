@@ -1,6 +1,9 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronUp, CloudDownload, HardDrive, MoonStar, Sparkles, Trash2 } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronLeft, ChevronUp, CloudDownload, HardDrive, MoonStar, Sparkles, Trash2 } from 'lucide-react';
 import { AppIcon } from './AppIcon';
+import type { MushafEditionId } from '../utils/mushafStore';
+
+export type { MushafEditionId };
 
 export type PhoneTheme = 'light' | 'eye-comfort' | 'parchment' | 'mint' | 'dark' | 'amoled';
 export type AppColorTheme =
@@ -28,6 +31,56 @@ export type FontStyle =
   | 'tajawal'
   | 'almarai'
   | 'sans';
+
+export const APPROVED_MUSHAF_EDITIONS: Array<{
+  id: MushafEditionId;
+  name: string;
+  shortLabel: string;
+  badge: string;
+  publisher: string;
+  description: string;
+}> = [
+  {
+    id: 'madinah-scanned',
+    name: 'مصحف المدينة المنورة (طبعة مجمع الملك فهد)',
+    shortLabel: 'مصحف المدينة (١٥ سطر)',
+    badge: '١٥ سطراً ثابتاً',
+    publisher: 'مجمع الملك فهد لطباعة المصحف الشريف',
+    description: 'النسخة المطابقة للمصحف الورقي (١٥ سطراً لكل صفحة) لضمان ثبات مواضع الكلمات وأرقام الآيات تماماً مثل المصحف المطبوع.'
+  },
+  {
+    id: 'madinah-digital',
+    name: 'المصحف المبرمج / العادي (النص الرقمي المتدفق)',
+    shortLabel: 'الرقمي المتدفق',
+    badge: 'بحث + تكبير حر',
+    publisher: 'الرسم العثماني القياسي المتدفق',
+    description: 'نص رقمي متدفق يتجاوب مع حجم الخط والبحث السريع داخل الصفحة والسورة بكل حرية.'
+  },
+  {
+    id: 'tajweed-colored',
+    name: 'مصحف التجويد الملون',
+    shortLabel: 'التجويد الملون',
+    badge: 'ملون بالأحكام',
+    publisher: 'دار المعرفة — ألوان أحكام التجويد المعتمدة',
+    description: 'يميز أحكام التجويد بألوان واضحة: الأحمر للمدود، الأخضر للغنة والإخفاء، والأزرق للقلقلة.'
+  },
+  {
+    id: 'warsh',
+    name: 'مصحف رواية ورش عن نافع',
+    shortLabel: 'رواية ورش',
+    badge: 'المغاربي / ورش',
+    publisher: 'برواية الإمام ورش عن نافع من طريق الأزرق',
+    description: 'النص الكامل والضبط الخاص برواية الإمام ورش عن نافع المعتمدة في المغرب العربي.'
+  },
+  {
+    id: 'qalun',
+    name: 'مصحف رواية قالون عن نافع',
+    shortLabel: 'رواية قالون',
+    badge: 'الدار الجماهيرية',
+    publisher: 'طبعة الدار الجماهيرية — برواية قالون عن نافع',
+    description: 'النص الكامل برواية الإمام قالون عن نافع المدني المعتمدة في ليبيا وتونس.'
+  },
+];
 
 export function getFontClassName(font: FontStyle): string {
   switch (font) {
@@ -76,6 +129,8 @@ interface Props {
   onChangeColorTheme: (color: AppColorTheme) => void;
   fontStyle: FontStyle;
   onChangeFontStyle: (font: FontStyle) => void;
+  mushafEdition: MushafEditionId;
+  onChangeMushafEdition: (edition: MushafEditionId) => void;
   islamicPatternEnabled: boolean;
   onToggleIslamicPattern: (v: boolean) => void;
   islamicPatternStyle: IslamicPatternStyle;
@@ -176,6 +231,8 @@ export function SettingsPhoneTab({
   onChangeColorTheme,
   fontStyle,
   onChangeFontStyle,
+  mushafEdition,
+  onChangeMushafEdition,
   islamicPatternEnabled,
   onToggleIslamicPattern,
   islamicPatternStyle,
@@ -343,6 +400,46 @@ export function SettingsPhoneTab({
             </div>
           </div>
         )}
+      </div>
+
+      {/* مكتبة المصاحف المعتمدة والمتعددة */}
+      <div className={`rounded-xl p-3 border ${palette.card} space-y-2.5`}>
+        <div className="flex items-center justify-between gap-1.5 text-xs font-bold">
+          <span className="inline-flex items-center gap-1.5">
+            <BookOpen className={`w-3.5 h-3.5 ${palette.accent}`} />
+            <span>مكتبة المصاحف المعتمدة ({APPROVED_MUSHAF_EDITIONS.length} طبعات)</span>
+          </span>
+          <span className={`text-[10px] font-normal ${palette.muted}`}>
+            اختر طبعة المصحف
+          </span>
+        </div>
+        <div className={`text-[11px] ${palette.muted}`}>
+          يتيح مصحف المدينة المنورة المصور (15 سطر) ثبات مكان الكلمات والآيات تماماً مثل المصحف الورقي دون أي اختلاف مهما كبرت أو صغرت الشاشة.
+        </div>
+        <div className="space-y-1.5">
+          {APPROVED_MUSHAF_EDITIONS.map((ed) => {
+            const active = mushafEdition === ed.id;
+            return (
+              <button
+                key={ed.id}
+                type="button"
+                onClick={() => onChangeMushafEdition(ed.id)}
+                className={`w-full p-2.5 rounded-xl text-right transition-all border flex flex-col gap-1 ${
+                  active
+                    ? `${palette.chipActive} border-transparent ring-2 ring-amber-400/60 font-bold`
+                    : `${palette.chipIdle} border-black/10 hover:opacity-95`
+                }`}
+              >
+                <div className="flex items-center justify-between w-full">
+                  <span className="text-xs font-bold">{ed.name}</span>
+                  {active && <span className="text-[11px] text-amber-500 font-bold">✓ مفعل</span>}
+                </div>
+                <div className="text-[10px] opacity-80">{ed.publisher}</div>
+                <div className="text-[10px] opacity-70 leading-relaxed">{ed.description}</div>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* ٣. الخطوط والزخرفة والنقش الإسلامي */}

@@ -21,7 +21,9 @@ import com.rafiq.quran.data.model.DownloadedSurahFile
 import com.rafiq.quran.data.model.FavoriteAyah
 import com.rafiq.quran.data.model.KhatmahDailySummary
 import com.rafiq.quran.data.model.KhatmahPlan
+import com.rafiq.quran.data.model.MadinahPageLine
 import com.rafiq.quran.data.model.MushafDownloadState
+import com.rafiq.quran.data.model.MushafEdition
 import com.rafiq.quran.data.model.MushafPageAyah
 import com.rafiq.quran.data.model.MushafPageData
 import com.rafiq.quran.data.model.Qari
@@ -140,7 +142,7 @@ class MushafViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _currentPage = MutableStateFlow(1)
-    private val _isFullScreen = MutableStateFlow(false)
+    private val _isFullScreen = MutableStateFlow(true)
     private val _zoomScale = MutableStateFlow(1.0f)
     private val _isPlaying = MutableStateFlow(false)
     private val _playingAyahTarget = MutableStateFlow<Pair<Int, Int>?>(null)
@@ -336,14 +338,22 @@ class MushafViewModel @Inject constructor(
         return mushafDownloadManager.getPage(pageNumber)
     }
 
+    suspend fun loadPageDataForEdition(
+        pageNumber: Int,
+        edition: MushafEdition
+    ): MushafPageData {
+        return mushafDownloadManager.getPageForEdition(pageNumber, edition)
+    }
+
+    suspend fun loadMadinah15Lines(pageNumber: Int): List<MadinahPageLine>? {
+        return mushafDownloadManager.getMadinah15LinePage(pageNumber)
+    }
+
     private fun restoreLastSession() {
         viewModelScope.launch {
             val saved = preferencesDataStore.lastReadPositionFlow.first()
-            val prefs = preferencesDataStore.userPreferencesFlow.first()
             _currentPage.value = saved.pageNumber
-            if (prefs.autoFullScreenOnRead) {
-                _isFullScreen.value = true
-            }
+            _isFullScreen.value = true
             if (saved.pageNumber > 1) {
                 _scrollRequest.value = ScrollToPageRequest(pageNumber = saved.pageNumber)
             }
@@ -1003,6 +1013,14 @@ class MushafViewModel @Inject constructor(
         }
     }
 
+    fun showControls() {
+        _isFullScreen.value = false
+    }
+
+    fun hideControls() {
+        _isFullScreen.value = true
+    }
+
     fun toggleFullScreen() {
         _isFullScreen.value = !_isFullScreen.value
     }
@@ -1121,6 +1139,13 @@ class MushafViewModel @Inject constructor(
 
     fun setFontChoice(choice: QuranFontChoice) {
         viewModelScope.launch { preferencesDataStore.setFontChoice(choice) }
+    }
+
+    fun setMushafEdition(edition: MushafEdition) {
+        viewModelScope.launch {
+            preferencesDataStore.setMushafEdition(edition)
+            _statusMessage.value = "تم التبديل إلى: ${edition.titleAr}"
+        }
     }
 
     fun clearStatusMessage() {

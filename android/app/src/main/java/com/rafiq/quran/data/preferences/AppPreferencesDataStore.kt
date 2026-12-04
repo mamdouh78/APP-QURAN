@@ -17,6 +17,7 @@ import com.rafiq.quran.data.model.FavoriteAyah
 import com.rafiq.quran.data.model.IslamicPatternStyle
 import com.rafiq.quran.data.model.KhatmahPlan
 import com.rafiq.quran.data.model.LastReadPosition
+import com.rafiq.quran.data.model.MushafEdition
 import com.rafiq.quran.data.model.QuranFontChoice
 import com.rafiq.quran.data.model.UserPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -53,6 +54,7 @@ class AppPreferencesDataStore @Inject constructor(
         val FONT_CHOICE = stringPreferencesKey("font_choice")
         val ISLAMIC_PATTERN = booleanPreferencesKey("islamic_pattern")
         val ISLAMIC_PATTERN_STYLE = stringPreferencesKey("islamic_pattern_style")
+        val MUSHAF_EDITION = stringPreferencesKey("mushaf_edition")
         val AUTO_NIGHT_MODE = booleanPreferencesKey("auto_night_mode")
         val AUTO_NIGHT_LUX_THRESHOLD = floatPreferencesKey("auto_night_lux_threshold")
         val KHATMAH_ENABLED = booleanPreferencesKey("khatmah_enabled")
@@ -132,6 +134,7 @@ class AppPreferencesDataStore @Inject constructor(
             islamicPatternStyle = prefs[Keys.ISLAMIC_PATTERN_STYLE]?.let { name ->
                 IslamicPatternStyle.entries.firstOrNull { it.name == name }
             } ?: IslamicPatternStyle.CLASSIC_GOLD,
+            mushafEdition = MushafEdition.fromId(prefs[Keys.MUSHAF_EDITION]),
             autoNightModeEnabled = prefs[Keys.AUTO_NIGHT_MODE] ?: false,
             autoNightLuxThreshold = prefs[Keys.AUTO_NIGHT_LUX_THRESHOLD] ?: 25f,
             favoriteAyahs = decodeFavorites(prefs[Keys.FAVORITE_AYAHS_JSON])
@@ -212,6 +215,10 @@ class AppPreferencesDataStore @Inject constructor(
 
     suspend fun setIslamicPatternStyle(style: IslamicPatternStyle) {
         context.dataStore.edit { prefs -> prefs[Keys.ISLAMIC_PATTERN_STYLE] = style.name }
+    }
+
+    suspend fun setMushafEdition(edition: MushafEdition) {
+        context.dataStore.edit { prefs -> prefs[Keys.MUSHAF_EDITION] = edition.id }
     }
 
     suspend fun setAutoNightModeEnabled(enabled: Boolean) {
