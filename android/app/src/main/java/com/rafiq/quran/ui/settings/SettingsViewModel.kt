@@ -49,7 +49,9 @@ data class SettingsUiState(
     val tafsirSizeMb: Double = 0.0,
     val cacheSizeMb: Double = 0.0,
     val totalUsedStorageMb: Double = 0.0,
-    val ambientLight: AmbientLightReading = AmbientLightReading()
+    val ambientLight: AmbientLightReading = AmbientLightReading(),
+    val isCompressingAudio: Boolean = false,
+    val compressionStatusText: String? = null
 )
 
 @HiltViewModel
@@ -66,6 +68,14 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val storageRefreshTick = MutableStateFlow(0L)
+    private val compressionResultMessage = MutableStateFlow<String?>(null)
+
+    private data class ExtraSettingsState(
+        val isCompressing: Boolean,
+        val progressText: String?,
+        val resultText: String?,
+        val tafsirDl: TafsirDownloadState
+    )
 
     val uiState: StateFlow<SettingsUiState> = combine(
         combine(
@@ -84,9 +94,21 @@ class SettingsViewModel @Inject constructor(
                 ambientLight = lightReading
             )
         },
-        tafsirDownloadManager.state,
-        storageRefreshTick
-    ) { base, tafsirDl, _ ->
+        combine(
+            offlineAudioManager.isCompressing,
+            offlineAudioManager.compressionProgressText,
+            compressionResultMessage,
+            tafsirDownloadManager.state,
+            storageRefreshTick
+        ) { isCompressing, progressText, resultText, tafsirDl, _ ->
+            ExtraSettingsState(
+                isCompressing = isCompressing,
+                progressText = progressText,
+                resultText = resultText,
+                tafsirDl = tafsirDl
+            )
+        }
+    ) { base, extra ->
         val mushafDir = File(context.filesDir, "mushaf_pages")
         val mushafMb = directorySizeBytes(mushafDir) / (1024.0 * 1024.0)
         val tafsirMb = tafsirDownloadManager.totalDownloadedSizeBytes() / (1024.0 * 1024.0)
@@ -96,11 +118,13 @@ class SettingsViewModel @Inject constructor(
         val totalMb = base.totalAudioSizeMb + mushafMb + tafsirMb + cacheMb
         base.copy(
             tafsirBooks = repository.getTafsirBooks(),
-            tafsirDownloadState = tafsirDl,
+            tafsirDownloadState = extra.tafsirDl,
             mushafSizeMb = mushafMb,
             tafsirSizeMb = tafsirMb,
             cacheSizeMb = cacheMb,
-            totalUsedStorageMb = totalMb
+            totalUsedStorageMb = totalMb,
+            isCompressingAudio = extra.isCompressing,
+            compressionStatusText = extra.progressText ?: extra.resultText
         )
     }.stateIn(
         scope = viewModelScope,
@@ -172,6 +196,24 @@ class SettingsViewModel @Inject constructor(
 
     fun setAutoCacheAfterListen(enabled: Boolean) {
         viewModelScope.launch { appPreferences.setAutoCacheAfterListen(enabled) }
+    }
+
+    fun setAudioDataSaverEnabled(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setAudioDataSaverEnabled(enabled) }
+    }
+
+    fun compressSavedSurahsNow() {
+        if (offlineAudioManager.isCompressing.value) return
+        viewModelScope.launch {
+            compressionResultMessage.value = null
+            val (count, savedMb) = offlineAudioManager.compressExistingCachedSurahs()
+            compressionResultMessage.value = if (count > 0) {
+                "✓ تم ضغط $count سورة وتوفير ${"%.1f".format(savedMb)} ميجابايت بنجاح"
+            } else {
+                "✓ جميع التلاوات المحفوظة مضغوطة أو بالحجم الأمثل بالفعل"
+            }
+            storageRefreshTick.value += 1
+        }
     }
 
     fun downloadFullMushaf() {

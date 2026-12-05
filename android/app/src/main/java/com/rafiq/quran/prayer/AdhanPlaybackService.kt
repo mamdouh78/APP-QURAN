@@ -14,6 +14,8 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -169,13 +171,22 @@ class AdhanPlaybackService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val subtitle = if (shortTakbirs) {
+            "تكبيرتين فقط · $prayerTimeText"
+        } else {
+            "$muezzinName · $prayerTimeText"
+        }
+
         val builder = NotificationCompat.Builder(this, ADHAN_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_rafiq)
             .setContentTitle("حان الآن موعد أذان $prayerName")
-            .setContentText(
-                if (shortTakbirs) "تكبيرتين فقط · $prayerTimeText" else "$muezzinName · $prayerTimeText"
-            )
+            .setContentText(subtitle)
             .setSubText("إشعار الأذان المنفرد · اضغط «إغلاق الأذان» للإنهاء")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "$subtitle\nاللهم رب هذه الدعوة التامة والصلاة القائمة آت محمداً الوسيلة والفضيلة."
+                )
+            )
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -487,12 +498,27 @@ class AdhanPlaybackService : Service() {
             return
         }
 
-        // إذا كان هناك رابط بث عبر الإنترنت، نشغّله مع مهلة 3.5 ثوانٍ للتحول الفوري لملف الأذان المدمج عند ضعف/انقطاع النت
-        if (!audioUrl.isNullOrBlank()) {
+        // إذا كان الجهاز غير متصل بالإنترنت، نشغّل أذان مكة المدمج في 0 مللي ثانية بلا أي انتظار صامت
+        if (!audioUrl.isNullOrBlank() && isInternetConnected()) {
             playWithExoPlayer(Uri.parse(audioUrl), isRemoteStream = true, shortTakbirs = false)
         } else {
             playBundledOfflineAdhan(shortTakbirs = false)
         }
+    }
+
+    private fun isInternetConnected(): Boolean {
+        return runCatching {
+            val cm = getSystemService(ConnectivityManager::class.java) ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val validated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            } else {
+                true
+            }
+            hasInternet && validated
+        }.getOrDefault(false)
     }
 
     @OptIn(UnstableApi::class)
@@ -689,7 +715,13 @@ class AdhanPlaybackService : Service() {
         sendBroadcast(
             Intent(AdhanAlertActivity.ACTION_CLOSE_ADHAN_SCREEN).setPackage(packageName)
         )
-        NextPrayerNotificationService.refresh(this, true)
+        val saved = NextPrayerNotificationService.cachedSettings
+        NextPrayerNotificationService.refresh(
+            context = this,
+            enabled = saved?.showNextPrayerNotification ?: true,
+            settings = saved,
+            fromBackground = true
+        )
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
     }

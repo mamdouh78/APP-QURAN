@@ -12,12 +12,18 @@ import com.rafiq.quran.domain.recitation.LiveRecitationProgress
 import com.rafiq.quran.domain.recitation.QuranTextComparator
 import com.rafiq.quran.domain.recitation.RecitationSessionSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 enum class RecitationTargetMode(val titleAr: String) {
@@ -84,8 +90,52 @@ class RecitationViewModel @Inject constructor(
         loadTargetAyahs()
     }
 
+    // عزل حساب المقارنة عن اهتزازات مستوى الصوت rmsDb وتشغيله على Dispatchers.Default
+    private val partialTranscriptFlow: Flow<String> = speechManager.state
+        .map { it.partialTranscript }
+        .distinctUntilChanged()
+
+    private val liveComparisonFlow: Flow<Pair<String, LiveRecitationProgress?>> = combine(
+        _targetAyahs,
+        _transcriptInput,
+        partialTranscriptFlow
+    ) { targets, transcript, partial ->
+        val combined = buildString {
+            if (transcript.isNotBlank()) append(transcript.trim())
+            if (partial.isNotBlank()) {
+                if (isNotEmpty()) append(" ")
+                append(partial.trim())
+            }
+        }
+        Triple(targets, combined, targets.isNotEmpty())
+    }
+        .distinctUntilChanged()
+        .map { (targets, combined, hasTargets) ->
+            val progress = if (hasTargets) {
+                QuranTextComparator.compareLiveWordByWord(targets, combined)
+            } else {
+                null
+            }
+            combined to progress
+        }
+        .flowOn(Dispatchers.Default)
+
+    private val filteredDirectoryFlow: Flow<List<SurahDirectoryItem>> = _surahSearchQuery
+        .map { query ->
+            val clean = query.trim()
+            if (clean.isBlank()) {
+                allSurahDirectory
+            } else {
+                allSurahDirectory.filter {
+                    it.nameAr.contains(clean) || it.number.toString() == clean
+                }
+            }
+        }
+        .distinctUntilChanged()
+
     val uiState: StateFlow<RecitationUiState> = combine(
         _surahSearchQuery,
+        filteredDirectoryFlow,
         _targetMode,
         _inputMode,
         _selectedSurahNumber,
@@ -97,48 +147,31 @@ class RecitationViewModel @Inject constructor(
         _targetErrorMessage,
         _hideOriginalText,
         _transcriptInput,
+        liveComparisonFlow,
         speechManager.state,
         _summary,
         _hasMicPermission
     ) { values ->
         val searchQuery = values[0] as String
-        val targetMode = values[1] as RecitationTargetMode
-        val inputMode = values[2] as RecitationInputMode
-        val surahNum = values[3] as Int
-        val startAyah = values[4] as Int
-        val endAyah = values[5] as Int
-        val page = values[6] as Int
         @Suppress("UNCHECKED_CAST")
-        val targets = values[7] as List<Pair<String, Ayah>>
-        val isLoading = values[8] as Boolean
-        val targetError = values[9] as String?
-        val hideOriginal = values[10] as Boolean
-        val transcript = values[11] as String
-        val speechState = values[12] as SpeechRecognitionState
-        val summary = values[13] as RecitationSessionSummary?
-        val hasPerm = values[14] as Boolean
-
-        val combined = buildString {
-            if (transcript.isNotBlank()) append(transcript.trim())
-            if (speechState.partialTranscript.isNotBlank()) {
-                if (isNotEmpty()) append(" ")
-                append(speechState.partialTranscript.trim())
-            }
-        }
-
-        val liveProgress = if (targets.isNotEmpty()) {
-            QuranTextComparator.compareLiveWordByWord(targets, combined)
-        } else {
-            null
-        }
-
-        val filteredDirectory = if (searchQuery.isBlank()) {
-            allSurahDirectory
-        } else {
-            allSurahDirectory.filter {
-                it.nameAr.contains(searchQuery.trim()) || it.number.toString() == searchQuery.trim()
-            }
-        }
+        val filteredDirectory = values[1] as List<SurahDirectoryItem>
+        val targetMode = values[2] as RecitationTargetMode
+        val inputMode = values[3] as RecitationInputMode
+        val surahNum = values[4] as Int
+        val startAyah = values[5] as Int
+        val endAyah = values[6] as Int
+        val page = values[7] as Int
+        @Suppress("UNCHECKED_CAST")
+        val targets = values[8] as List<Pair<String, Ayah>>
+        val isLoading = values[9] as Boolean
+        val targetError = values[10] as String?
+        val hideOriginal = values[11] as Boolean
+        val transcript = values[12] as String
+        @Suppress("UNCHECKED_CAST")
+        val comparison = values[13] as Pair<String, LiveRecitationProgress?>
+        val speechState = values[14] as SpeechRecognitionState
+        val summary = values[15] as RecitationSessionSummary?
+        val hasPerm = values[16] as Boolean
 
         val surahEntry = allSurahDirectory.firstOrNull { it.number == surahNum } ?: allSurahDirectory.first()
 
@@ -159,8 +192,8 @@ class RecitationViewModel @Inject constructor(
             targetErrorMessage = targetError,
             hideOriginalText = hideOriginal,
             transcriptInput = transcript,
-            liveCombinedTranscript = combined,
-            liveProgress = liveProgress,
+            liveCombinedTranscript = comparison.first,
+            liveProgress = comparison.second,
             speechState = speechState,
             summary = summary,
             hasMicPermission = hasPerm
@@ -287,17 +320,26 @@ class RecitationViewModel @Inject constructor(
         speechManager.clearError()
         speechManager.startListening(
             onPartialResult = {
-                // التحديث اللحظي يمر عبر speechManager.state مباشرة إلى liveProgress
+                // التحديث اللحظي يمر عبر partialTranscriptFlow المحسّن مباشرة
             },
-            onFinalResult = { finalChunk ->
-                val combined = buildString {
-                    if (_transcriptInput.value.isNotBlank()) {
-                        append(_transcriptInput.value.trim())
-                        append(" ")
+            onFinalResult = { candidates ->
+                val targets = _targetAyahs.value
+                val revealed = uiState.value.liveProgress?.revealedCount ?: 0
+                val chosen = QuranTextComparator.pickBestHypothesis(
+                    targets = targets,
+                    candidates = candidates,
+                    alreadyRevealedCount = revealed
+                )
+                if (chosen.isNotBlank()) {
+                    val combined = buildString {
+                        if (_transcriptInput.value.isNotBlank()) {
+                            append(_transcriptInput.value.trim())
+                            append(" ")
+                        }
+                        append(chosen.trim())
                     }
-                    append(finalChunk.trim())
+                    _transcriptInput.value = combined
                 }
-                _transcriptInput.value = combined
             }
         )
     }
@@ -322,10 +364,16 @@ class RecitationViewModel @Inject constructor(
         val candidateText = state.liveCombinedTranscript
         if (candidateText.isBlank() || state.targetAyahs.isEmpty()) return
 
-        _summary.value = QuranTextComparator.compareSession(
-            targets = state.targetAyahs,
-            userTranscript = candidateText
-        )
+        val targets = state.targetAyahs
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                QuranTextComparator.compareSession(
+                    targets = targets,
+                    userTranscript = candidateText
+                )
+            }
+            _summary.value = result
+        }
     }
 
     fun resetSession() {

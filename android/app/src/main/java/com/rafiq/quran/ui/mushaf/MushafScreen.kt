@@ -2044,8 +2044,10 @@ fun MushafScreen(
             downloadedFiles = state.downloadedFiles,
             wifiOnly = state.preferences.wifiOnlyDownload,
             autoCache = state.preferences.autoCacheAfterListen,
+            dataSaverAudio = state.preferences.audioDataSaverEnabled,
             onToggleWifiOnly = viewModel::setWifiOnlyDownload,
             onToggleAutoCache = viewModel::setAutoCacheAfterListen,
+            onToggleDataSaverAudio = viewModel::setAudioDataSaverEnabled,
             onDeleteFile = { file ->
                 viewModel.deleteCachedSurah(file.qariId, file.surahNumber)
             },

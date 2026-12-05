@@ -51,14 +51,34 @@ class OfflineAudioManager @Inject constructor(
     private val _batchProgress = MutableStateFlow<BatchDownloadProgress?>(null)
     val batchProgress: StateFlow<BatchDownloadProgress?> = _batchProgress.asStateFlow()
 
+    private val _isCompressing = MutableStateFlow(false)
+    val isCompressing: StateFlow<Boolean> = _isCompressing.asStateFlow()
+
+    private val _compressionProgressText = MutableStateFlow<String?>(null)
+    val compressionProgressText: StateFlow<String?> = _compressionProgressText.asStateFlow()
+
     init {
         refreshDownloadedFiles()
     }
 
-    fun getLocalFile(qariId: String, surahNumber: Int): File {
+    private fun getMp3File(qariId: String, surahNumber: Int): File {
         val qariDir = File(audioRootDir, qariId).apply { if (!exists()) mkdirs() }
         val fileName = "${surahNumber.toString().padStart(3, '0')}.mp3"
         return File(qariDir, fileName)
+    }
+
+    private fun getM4aFile(qariId: String, surahNumber: Int): File {
+        val qariDir = File(audioRootDir, qariId).apply { if (!exists()) mkdirs() }
+        val fileName = "${surahNumber.toString().padStart(3, '0')}.m4a"
+        return File(qariDir, fileName)
+    }
+
+    fun getLocalFile(qariId: String, surahNumber: Int): File {
+        val m4a = getM4aFile(qariId, surahNumber)
+        if (m4a.exists() && m4a.length() > 1024L) {
+            return m4a
+        }
+        return getMp3File(qariId, surahNumber)
     }
 
     fun isSurahCached(qariId: String, surahNumber: Int): Boolean {
@@ -69,7 +89,10 @@ class OfflineAudioManager @Inject constructor(
     fun getCachedCountForQari(qariId: String): Int {
         val qariDir = File(audioRootDir, qariId)
         if (!qariDir.exists()) return 0
-        return qariDir.listFiles()?.count { it.isFile && it.extension == "mp3" && it.length() > 1024L } ?: 0
+        return qariDir.listFiles()
+            ?.filter { it.isFile && (it.extension == "mp3" || it.extension == "m4a") && it.length() > 1024L }
+            ?.distinctBy { it.nameWithoutExtension }
+            ?.size ?: 0
     }
 
     fun resolvePlayableUri(qari: Qari, surahNumber: Int): Uri {
@@ -92,11 +115,25 @@ class OfflineAudioManager @Inject constructor(
     suspend fun cacheSurahAudio(
         qari: Qari,
         surahNumber: Int,
-        wifiOnly: Boolean
+        wifiOnly: Boolean,
+        compressAudio: Boolean = false
     ): DownloadOutcome = withContext(Dispatchers.IO) {
-        val targetFile = getLocalFile(qari.id, surahNumber)
-        if (targetFile.exists() && targetFile.length() > 1024L) {
-            return@withContext DownloadOutcome.Cached(targetFile)
+        val mp3File = getMp3File(qari.id, surahNumber)
+        val m4aFile = getM4aFile(qari.id, surahNumber)
+
+        if (m4aFile.exists() && m4aFile.length() > 1024L) {
+            return@withContext DownloadOutcome.Cached(m4aFile)
+        }
+        if (mp3File.exists() && mp3File.length() > 1024L) {
+            if (compressAudio) {
+                val res = SurahAudioCompressor.compressMp3ToMonoAac(mp3File, m4aFile)
+                if (res is CompressionResult.Compressed) {
+                    mp3File.delete()
+                    refreshDownloadedFiles()
+                    return@withContext DownloadOutcome.Cached(m4aFile)
+                }
+            }
+            return@withContext DownloadOutcome.Cached(mp3File)
         }
         if (wifiOnly && !isOnWifi()) {
             return@withContext DownloadOutcome.SkippedWifiOnly
@@ -106,7 +143,7 @@ class OfflineAudioManager @Inject constructor(
         _activeDownloads.value = _activeDownloads.value + downloadKey
 
         try {
-            val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
+            val tempFile = File(mp3File.parentFile, "${mp3File.name}.part")
             val request = Request.Builder()
                 .url(qari.buildSurahAudioUrl(surahNumber))
                 .build()
@@ -123,9 +160,19 @@ class OfflineAudioManager @Inject constructor(
                 }
             }
 
-            if (tempFile.renameTo(targetFile)) {
+            if (compressAudio) {
+                val res = SurahAudioCompressor.compressMp3ToMonoAac(tempFile, m4aFile)
+                if (res is CompressionResult.Compressed && m4aFile.exists() && m4aFile.length() > 1024L) {
+                    tempFile.delete()
+                    if (mp3File.exists()) mp3File.delete()
+                    refreshDownloadedFiles()
+                    return@withContext DownloadOutcome.Cached(m4aFile)
+                }
+            }
+
+            if (tempFile.renameTo(mp3File)) {
                 refreshDownloadedFiles()
-                DownloadOutcome.Cached(targetFile)
+                DownloadOutcome.Cached(mp3File)
             } else {
                 tempFile.delete()
                 DownloadOutcome.Failed("تعذر حفظ الملف الصوتي")
@@ -139,7 +186,8 @@ class OfflineAudioManager @Inject constructor(
 
     suspend fun downloadAllSurahsForQari(
         qari: Qari,
-        wifiOnly: Boolean
+        wifiOnly: Boolean,
+        compressAudio: Boolean = false
     ): Int = withContext(Dispatchers.IO) {
         if (wifiOnly && !isOnWifi()) return@withContext 0
         var downloaded = 0
@@ -150,7 +198,7 @@ class OfflineAudioManager @Inject constructor(
                 completedSurahs = surahNum - 1,
                 totalSurahs = 114
             )
-            when (cacheSurahAudio(qari, surahNum, wifiOnly)) {
+            when (cacheSurahAudio(qari, surahNum, wifiOnly, compressAudio)) {
                 is DownloadOutcome.Cached -> downloaded++
                 DownloadOutcome.SkippedWifiOnly -> break
                 is DownloadOutcome.Failed -> Unit
@@ -160,10 +208,55 @@ class OfflineAudioManager @Inject constructor(
         downloaded
     }
 
+    suspend fun compressExistingCachedSurahs(): Pair<Int, Double> = withContext(Dispatchers.IO) {
+        if (_isCompressing.value) return@withContext (0 to 0.0)
+        _isCompressing.value = true
+        var compressedCount = 0
+        var savedBytesTotal = 0L
+
+        try {
+            val mp3Targets = audioRootDir.listFiles()?.flatMap { qariFolder ->
+                if (!qariFolder.isDirectory) return@flatMap emptyList()
+                qariFolder.listFiles()
+                    ?.filter { it.isFile && it.extension == "mp3" && it.length() > 4_096L }
+                    ?: emptyList()
+            }?.filter { mp3File ->
+                val m4aCompanion = File(mp3File.parentFile, "${mp3File.nameWithoutExtension}.m4a")
+                !(m4aCompanion.exists() && m4aCompanion.length() > 1024L)
+            } ?: emptyList()
+
+            if (mp3Targets.isEmpty()) {
+                return@withContext (0 to 0.0)
+            }
+
+            mp3Targets.forEachIndexed { index, mp3File ->
+                _compressionProgressText.value = "جاري ضغط ${index + 1} من ${mp3Targets.size} سورة..."
+                val targetM4a = File(mp3File.parentFile, "${mp3File.nameWithoutExtension}.m4a")
+                when (val result = SurahAudioCompressor.compressMp3ToMonoAac(mp3File, targetM4a)) {
+                    is CompressionResult.Compressed -> {
+                        mp3File.delete()
+                        compressedCount++
+                        savedBytesTotal += result.savedBytes
+                    }
+                    CompressionResult.AlreadyCompact,
+                    is CompressionResult.Failed -> Unit
+                }
+            }
+            compressedCount to (savedBytesTotal / (1024.0 * 1024.0))
+        } finally {
+            refreshDownloadedFiles()
+            _compressionProgressText.value = null
+            _isCompressing.value = false
+        }
+    }
+
     fun deleteCachedSurah(qariId: String, surahNumber: Int) {
-        val file = getLocalFile(qariId, surahNumber)
-        if (file.exists()) {
-            file.delete()
+        val mp3 = getMp3File(qariId, surahNumber)
+        val m4a = getM4aFile(qariId, surahNumber)
+        var changed = false
+        if (mp3.exists() && mp3.delete()) changed = true
+        if (m4a.exists() && m4a.delete()) changed = true
+        if (changed) {
             refreshDownloadedFiles()
         }
     }
@@ -192,17 +285,19 @@ class OfflineAudioManager @Inject constructor(
             val qariName = qarisById[qariId]?.nameAr ?: qariId
 
             qariFolder.listFiles()
-                ?.filter { it.isFile && it.extension == "mp3" && it.length() > 1024L }
-                ?.mapNotNull { mp3File ->
-                    val surahNum = mp3File.nameWithoutExtension.toIntOrNull() ?: return@mapNotNull null
+                ?.filter { it.isFile && (it.extension == "mp3" || it.extension == "m4a") && it.length() > 1024L }
+                ?.sortedByDescending { it.extension == "m4a" }
+                ?.distinctBy { it.nameWithoutExtension }
+                ?.mapNotNull { audioFile ->
+                    val surahNum = audioFile.nameWithoutExtension.toIntOrNull() ?: return@mapNotNull null
                     val surahName = surahDirectoryByNum[surahNum]?.nameAr ?: "سورة $surahNum"
                     DownloadedSurahFile(
                         qariId = qariId,
                         qariNameAr = qariName,
                         surahNumber = surahNum,
                         surahNameAr = surahName,
-                        sizeBytes = mp3File.length(),
-                        filePath = mp3File.absolutePath
+                        sizeBytes = audioFile.length(),
+                        filePath = audioFile.absolutePath
                     )
                 } ?: emptyList()
         }?.sortedWith(compareBy({ it.qariNameAr }, { it.surahNumber })) ?: emptyList()

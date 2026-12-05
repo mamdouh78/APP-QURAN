@@ -285,7 +285,9 @@ function sunPosition(jd: number): { decl: number; eqTimeMin: number } {
   const e = 23.439 - 0.00000036 * d;
   const ra = toDeg(Math.atan2(Math.cos(toRad(e)) * Math.sin(toRad(l)), Math.cos(toRad(l)))) / 15.0;
   const decl = toDeg(Math.asin(Math.sin(toRad(e)) * Math.sin(toRad(l))));
-  const eqTime = q / 15.0 - fixHour(ra);
+  let eqTime = q / 15.0 - fixHour(ra);
+  while (eqTime > 12) eqTime -= 24;
+  while (eqTime < -12) eqTime += 24;
   return { decl, eqTimeMin: eqTime * 60.0 };
 }
 
@@ -305,10 +307,7 @@ function asrHourAngle(shadowFactor: number, lat: number, decl: number): number {
 
 function hoursToHm(hoursValue: number, offsetMin = 0): string {
   const normalized = fixHour(hoursValue);
-  const totalMinutes = Math.max(
-    0,
-    Math.min(23 * 60 + 59, Math.round(normalized * 60) + offsetMin)
-  );
+  const totalMinutes = ((Math.round(normalized * 60) + offsetMin) % 1440 + 1440) % 1440;
   const hh = Math.floor(totalMinutes / 60);
   const mm = totalMinutes % 60;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
@@ -323,18 +322,48 @@ export function computeSolarPrayerTimes(
   manualOffsets: Partial<PrayerOffsetsMap> = {}
 ): Record<PrayerId, string> {
   const method = CALCULATION_METHODS.find((m) => m.id === methodId) ?? CALCULATION_METHODS[2];
-  const jd = julianDate(date.getFullYear(), date.getMonth() + 1, date.getDate()) - lng / (15.0 * 24.0);
-  const { decl, eqTimeMin } = sunPosition(jd);
+  const jdBase = julianDate(date.getFullYear(), date.getMonth() + 1, date.getDate()) - lng / 360.0;
 
-  const dhuhrH = 12.0 + tzOffsetHours - lng / 15.0 - eqTimeMin / 60.0;
-  const sunriseH = dhuhrH - sunHourAngle(0.833, lat, decl);
-  const sunsetH = dhuhrH + sunHourAngle(0.833, lat, decl);
-  const fajrH = dhuhrH - sunHourAngle(method.fajrAngle, lat, decl);
-  const asrH = dhuhrH + asrHourAngle(1.0, lat, decl);
+  const computeDhuhr = (jd: number) => {
+    const { decl, eqTimeMin } = sunPosition(jd);
+    return { decl, dhuhr: 12.0 + tzOffsetHours - lng / 15.0 - eqTimeMin / 60.0 };
+  };
+
+  // المرحلة الأولى: التقدير الأولي عند الساعة الشمسية التقريبية لكل صلاة
+  const sDhuhr = computeDhuhr(jdBase + 12.0 / 24.0);
+  const sFajr = computeDhuhr(jdBase + 5.0 / 24.0);
+  const fajr1 = sFajr.dhuhr - sunHourAngle(method.fajrAngle, lat, sFajr.decl);
+  const sSunrise = computeDhuhr(jdBase + 6.0 / 24.0);
+  const sunrise1 = sSunrise.dhuhr - sunHourAngle(0.833, lat, sSunrise.decl);
+  const sAsr = computeDhuhr(jdBase + 15.0 / 24.0);
+  const asr1 = sAsr.dhuhr + asrHourAngle(1.0, lat, sAsr.decl);
+  const sSunset = computeDhuhr(jdBase + 18.0 / 24.0);
+  const sunset1 = sSunset.dhuhr + sunHourAngle(0.833, lat, sSunset.decl);
+  const sIsha = computeDhuhr(jdBase + 19.5 / 24.0);
+  const isha1 =
+    method.ishaFixedMinAfterMaghrib !== null
+      ? sunset1 + method.ishaFixedMinAfterMaghrib / 60.0
+      : sIsha.dhuhr + sunHourAngle(method.ishaAngle ?? 17.0, lat, sIsha.decl);
+
+  // المرحلة الثانية: التنقيح الدقيق لزاوية الشمس عند توقيت كل صلاة
+  const dayFrac = (localH: number) => (localH - tzOffsetHours + lng / 15.0) / 24.0;
+
+  const dhuhrH = computeDhuhr(jdBase + dayFrac(sDhuhr.dhuhr)).dhuhr;
+  const rFajr = computeDhuhr(jdBase + dayFrac(fajr1));
+  const fajrH = rFajr.dhuhr - sunHourAngle(method.fajrAngle, lat, rFajr.decl);
+  const rSunrise = computeDhuhr(jdBase + dayFrac(sunrise1));
+  const sunriseH = rSunrise.dhuhr - sunHourAngle(0.833, lat, rSunrise.decl);
+  const rAsr = computeDhuhr(jdBase + dayFrac(asr1));
+  const asrH = rAsr.dhuhr + asrHourAngle(1.0, lat, rAsr.decl);
+  const rSunset = computeDhuhr(jdBase + dayFrac(sunset1));
+  const sunsetH = rSunset.dhuhr + sunHourAngle(0.833, lat, rSunset.decl);
   const ishaH =
     method.ishaFixedMinAfterMaghrib !== null
       ? sunsetH + method.ishaFixedMinAfterMaghrib / 60.0
-      : dhuhrH + sunHourAngle(method.ishaAngle ?? 17.0, lat, decl);
+      : (() => {
+          const rIsha = computeDhuhr(jdBase + dayFrac(isha1));
+          return rIsha.dhuhr + sunHourAngle(method.ishaAngle ?? 17.0, lat, rIsha.decl);
+        })();
 
   return {
     fajr: hoursToHm(fajrH, manualOffsets.fajr ?? 0),
@@ -552,6 +581,13 @@ export function formatCountdownSeconds(totalSeconds: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+export function getEffectiveTzOffsetHours(prefs: SavedPrayerPrefs, date: Date): number {
+  if (prefs.locationMode === 'gps') {
+    return -date.getTimezoneOffset() / 60;
+  }
+  return prefs.tzOffsetHours;
+}
+
 export function calculatePrayerStatus(
   prefsOrCityId: SavedPrayerPrefs | string = 'cairo',
   dhuhrOffsetMinutes = 0,
@@ -566,12 +602,13 @@ export function calculatePrayerStatus(
         }
       : prefsOrCityId;
 
+  const todayTzHours = getEffectiveTzOffsetHours(prefs, now);
   const times = computeSolarPrayerTimes(
     prefs.lat,
     prefs.lng,
     prefs.calcMethod,
     now,
-    prefs.tzOffsetHours,
+    todayTzHours,
     prefs.manualOffsets
   );
 
@@ -585,13 +622,20 @@ export function calculatePrayerStatus(
     { id: 'isha', hm: times.isha },
   ];
 
-  const todayTimes: PrayerInfo[] = schedule.map((item) => ({
-    id: item.id,
-    nameAr: PRAYER_NAMES[item.id],
-    timeHm: item.hm,
-    isNext: false,
-    timeEpochMs: parseTimeToTodayEpoch(item.hm, now, 0),
-  }));
+  const maghribMs = parseTimeToTodayEpoch(times.maghrib, now, 0);
+  const todayTimes: PrayerInfo[] = schedule.map((item) => {
+    let epoch = parseTimeToTodayEpoch(item.hm, now, 0);
+    if (item.id === 'isha' && epoch <= maghribMs) {
+      epoch = parseTimeToTodayEpoch(item.hm, now, 1);
+    }
+    return {
+      id: item.id,
+      nameAr: PRAYER_NAMES[item.id],
+      timeHm: item.hm,
+      isNext: false,
+      timeEpochMs: epoch,
+    };
+  });
 
   const nextIdx = todayTimes.findIndex((p) => p.timeEpochMs > nowMs);
   let nextPrayer: PrayerInfo;
@@ -615,12 +659,13 @@ export function calculatePrayerStatus(
   } else {
     const tomorrowDate = new Date(now);
     tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+    const tomorrowTzHours = getEffectiveTzOffsetHours(prefs, tomorrowDate);
     const tomorrowTimes = computeSolarPrayerTimes(
       prefs.lat,
       prefs.lng,
       prefs.calcMethod,
       tomorrowDate,
-      prefs.tzOffsetHours,
+      tomorrowTzHours,
       prefs.manualOffsets
     );
     const tomorrowFajrMs = parseTimeToTodayEpoch(tomorrowTimes.fajr, now, 1);

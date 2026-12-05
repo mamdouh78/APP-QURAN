@@ -145,25 +145,51 @@ data class Qari(
         return "$baseAudioUrl/$padded.mp3"
     }
 
-    fun buildAyahAudioUrl(surahNumber: Int, ayahNumber: Int): String {
-        val folder = when {
-            id.contains("husary_muallim") -> "Husary_Muallim_128kbps"
-            id.contains("husary") -> "Husary_128kbps"
-            id.contains("minshawi_mojawwad") -> "Minshawy_Mujawwad_192kbps"
-            id.contains("minshawi") -> "Minshawy_Murattal_128kbps"
-            id.contains("abdulbasit_mojawwad") -> "Abdul_Basit_Mujawwad_128kbps"
-            id.contains("abdulbasit") -> "Abdul_Basit_Murattal_192kbps"
-            id.contains("sudais") -> "Abdurrahmaan_As-Sudais_192kbps"
-            id.contains("shuraim") -> "Saood_ash-Shuraym_128kbps"
-            id.contains("maher") -> "MaherAlMuaiqly128kbps"
-            id.contains("ghamdi") -> "Ghamadi_40kbps"
-            id.contains("dosari") -> "Yasser_Ad-Dussary_128kbps"
-            id.contains("qatami") -> "Nasser_Alqatami_128kbps"
-            id.contains("ajmi") -> "Ahmed_ibn_Ali_al-Ajamy_128kbps"
-            id.contains("shatri") -> "Abu_Bakr_Ash-Shaatree_128kbps"
-            id.contains("ayyub") -> "Muhammad_Ayyoub_128kbps"
-            id.contains("banna") -> "mahmoud_ali_al_banna_32kbps"
-            else -> "Alafasy_128kbps"
+    fun buildAyahAudioUrl(
+        surahNumber: Int,
+        ayahNumber: Int,
+        lowDataSaver: Boolean = false
+    ): String {
+        val folder = if (lowDataSaver) {
+            when {
+                id.contains("husary_muallim") -> "Husary_Muallim_128kbps"
+                id.contains("husary") -> "Husary_64kbps"
+                id.contains("minshawi_mojawwad") -> "Minshawy_Mujawwad_64kbps"
+                id.contains("minshawi") -> "Menshawi_32kbps"
+                id.contains("abdulbasit_mojawwad") -> "Abdul_Basit_Mujawwad_128kbps"
+                id.contains("abdulbasit") -> "Abdul_Basit_Murattal_64kbps"
+                id.contains("sudais") -> "Abdurrahmaan_As-Sudais_64kbps"
+                id.contains("shuraim") -> "Saood_ash-Shuraym_64kbps"
+                id.contains("maher") -> "Maher_AlMuaiqly_64kbps"
+                id.contains("ghamdi") -> "Ghamadi_40kbps"
+                id.contains("dosari") -> "Yasser_Ad-Dussary_128kbps"
+                id.contains("qatami") -> "Nasser_Alqatami_128kbps"
+                id.contains("ajmi") -> "Ahmed_ibn_Ali_al-Ajamy_64kbps"
+                id.contains("shatri") -> "Abu_Bakr_Ash-Shaatree_64kbps"
+                id.contains("ayyub") -> "Muhammad_Ayyoub_64kbps"
+                id.contains("banna") -> "mahmoud_ali_al_banna_32kbps"
+                else -> "Alafasy_64kbps"
+            }
+        } else {
+            when {
+                id.contains("husary_muallim") -> "Husary_Muallim_128kbps"
+                id.contains("husary") -> "Husary_128kbps"
+                id.contains("minshawi_mojawwad") -> "Minshawy_Mujawwad_192kbps"
+                id.contains("minshawi") -> "Minshawy_Murattal_128kbps"
+                id.contains("abdulbasit_mojawwad") -> "Abdul_Basit_Mujawwad_128kbps"
+                id.contains("abdulbasit") -> "Abdul_Basit_Murattal_192kbps"
+                id.contains("sudais") -> "Abdurrahmaan_As-Sudais_192kbps"
+                id.contains("shuraim") -> "Saood_ash-Shuraym_128kbps"
+                id.contains("maher") -> "MaherAlMuaiqly128kbps"
+                id.contains("ghamdi") -> "Ghamadi_40kbps"
+                id.contains("dosari") -> "Yasser_Ad-Dussary_128kbps"
+                id.contains("qatami") -> "Nasser_Alqatami_128kbps"
+                id.contains("ajmi") -> "Ahmed_ibn_Ali_al-Ajamy_128kbps"
+                id.contains("shatri") -> "Abu_Bakr_Ash-Shaatree_128kbps"
+                id.contains("ayyub") -> "Muhammad_Ayyoub_128kbps"
+                id.contains("banna") -> "mahmoud_ali_al_banna_32kbps"
+                else -> "Alafasy_128kbps"
+            }
         }
         val s = surahNumber.toString().padStart(3, '0')
         val a = ayahNumber.toString().padStart(3, '0')
@@ -280,6 +306,7 @@ data class UserPreferences(
     val selectedTafsirBookId: String = "muyassar",
     val wifiOnlyDownload: Boolean = true,
     val autoCacheAfterListen: Boolean = true,
+    val audioDataSaverEnabled: Boolean = false,
     val keepScreenOn: Boolean = true,
     val hapticPageTurn: Boolean = true,
     val autoFullScreenOnRead: Boolean = false,

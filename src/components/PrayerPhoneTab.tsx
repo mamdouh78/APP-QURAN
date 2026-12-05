@@ -35,6 +35,7 @@ import {
   CALCULATION_METHODS,
   CalcMethodId,
   calculatePrayerStatus,
+  formatCountdownSeconds,
   formatTime12h,
   GEO_DIRECTORY,
   GeoLocationEntry,
@@ -167,7 +168,7 @@ export function PrayerPhoneTab({
   const [qiblaAlgorithm, setQiblaAlgorithm] = useState<QiblaAlgorithm>('standard');
   const [calibrationTaps, setCalibrationTaps] = useState(0);
   const [showCalibrationModal, setShowCalibrationModal] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(9897);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [alarmCountdown, setAlarmCountdown] = useState<number | null>(null);
   const [compassSimAuto, setCompassSimAuto] = useState(false);
   const [magneticMicroTesla, setMagneticMicroTesla] = useState(45.4);
@@ -259,10 +260,10 @@ export function PrayerPhoneTab({
   }, [deviceHeading]);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setSecondsLeft((s) => (s > 0 ? s - 1 : 3600));
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
     }, 1000);
-    return () => clearInterval(timer);
+    return () => window.clearInterval(timer);
   }, []);
 
   const stopPreviewAudio = () => {
@@ -484,15 +485,24 @@ export function PrayerPhoneTab({
     return () => window.clearTimeout(handle);
   }, [locationSearch]);
 
+  const alarmTriggerRef = useRef({
+    prefs,
+    shortTakbirs,
+    onTriggerAdhanHeadsUp,
+    nextPrayer: null as ReturnType<typeof calculatePrayerStatus>['nextPrayer'] | null,
+    nextPrayerTimeText: '',
+  });
+
   // محاكاة جدولة AlarmManager إطلاق PrayerAlarmReceiver بعد 3 ثوانٍ لإصدار إشعار الأذان المنفرد وتشغيل الصوت
   useEffect(() => {
     if (alarmCountdown === null) return;
     if (alarmCountdown <= 0) {
-      const target = liveStatus.nextPrayer;
-      const m = resolveMuezzinForPrayer(target.id, prefs, shortTakbirs);
-      onTriggerAdhanHeadsUp(
+      const latest = alarmTriggerRef.current;
+      const target = latest.nextPrayer ?? calculatePrayerStatus(latest.prefs).nextPrayer;
+      const m = resolveMuezzinForPrayer(target.id, latest.prefs, latest.shortTakbirs);
+      latest.onTriggerAdhanHeadsUp(
         target.nameAr,
-        formatTime12h(target.timeHm),
+        latest.nextPrayerTimeText || formatTime12h(target.timeHm),
         m.name,
         m.audioUrl,
         'in-app'
@@ -764,10 +774,48 @@ export function PrayerPhoneTab({
   const bubbleOffsetX = Math.max(-18, Math.min(18, (rollDeg / 25) * 18));
   const bubbleOffsetY = Math.max(-18, Math.min(18, (pitchDeg / 25) * 18));
 
-  const liveStatus = useMemo(
-    () => calculatePrayerStatus(prefs, prefs.manualOffsets.dhuhr, new Date()),
-    [prefs, secondsLeft]
-  );
+  const dayEpochKey = useMemo(() => {
+    const d = new Date(nowMs);
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  }, [nowMs]);
+
+  const scheduleCacheRef = useRef<{
+    prefs: SavedPrayerPrefs | null;
+    dayKey: string;
+    status: ReturnType<typeof calculatePrayerStatus> | null;
+  }>({ prefs: null, dayKey: '', status: null });
+
+  const baseStatus = useMemo(() => {
+    const cached = scheduleCacheRef.current;
+    if (
+      cached.status &&
+      cached.prefs === prefs &&
+      cached.dayKey === dayEpochKey &&
+      nowMs < cached.status.nextPrayer.timeEpochMs
+    ) {
+      return cached.status;
+    }
+    const fresh = calculatePrayerStatus(prefs, prefs.manualOffsets.dhuhr, new Date(nowMs));
+    scheduleCacheRef.current = { prefs, dayKey: dayEpochKey, status: fresh };
+    return fresh;
+  }, [prefs, dayEpochKey, nowMs]);
+
+  const liveStatus = useMemo(() => {
+    const secondsLeft = Math.max(0, Math.floor((baseStatus.nextPrayer.timeEpochMs - nowMs) / 1000));
+    return {
+      ...baseStatus,
+      secondsLeft,
+      formattedCountdown: formatCountdownSeconds(secondsLeft),
+    };
+  }, [baseStatus, nowMs]);
+
+  alarmTriggerRef.current = {
+    prefs,
+    shortTakbirs,
+    onTriggerAdhanHeadsUp,
+    nextPrayer: liveStatus.nextPrayer,
+    nextPrayerTimeText: liveStatus.nextPrayerTimeText,
+  };
 
   const methodTitle =
     CALCULATION_METHODS.find((m) => m.id === prefs.calcMethod)?.titleAr ?? CALCULATION_METHODS[2].titleAr;

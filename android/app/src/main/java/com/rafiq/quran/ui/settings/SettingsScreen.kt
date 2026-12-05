@@ -768,6 +768,12 @@ fun SettingsScreen(
                     checked = state.userPrefs.autoCacheAfterListen,
                     onCheckedChange = viewModel::setAutoCacheAfterListen
                 )
+                SettingSwitchRow(
+                    title = "جودة موفّرة للمساحة والإنترنت (ضغط ذكي)",
+                    subtitle = "تقليل حجم تلاوات الشيوخ والسور المحفوظة ~60% بصوت صافٍ",
+                    checked = state.userPrefs.audioDataSaverEnabled,
+                    onCheckedChange = viewModel::setAudioDataSaverEnabled
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
@@ -788,6 +794,36 @@ fun SettingsScreen(
                         OutlinedButton(onClick = viewModel::deleteAllAudio) {
                             Text("حذف الكل")
                         }
+                    }
+                }
+
+                if (state.downloadedAudioFiles.isNotEmpty() || state.isCompressingAudio || state.compressionStatusText != null) {
+                    OutlinedButton(
+                        enabled = !state.isCompressingAudio && state.downloadedAudioFiles.isNotEmpty(),
+                        onClick = viewModel::compressSavedSurahsNow,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            if (state.isCompressingAudio) "جاري ضغط التلاوات المحفوظة..."
+                            else "ضغط السور المحفوظة الآن لتوفير المساحة"
+                        )
+                    }
+                    if (state.isCompressingAudio) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    state.compressionStatusText?.let { statusText ->
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
 

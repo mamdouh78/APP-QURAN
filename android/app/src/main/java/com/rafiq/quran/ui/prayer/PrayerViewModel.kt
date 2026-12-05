@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -67,6 +68,22 @@ private data class PrayerAuxiliaryMeta(
     val isLocatingGps: Boolean = false,
     val locationStatusMessage: String? = null,
     val locationSearchResults: List<GeoAreaOption> = emptyList()
+)
+
+private data class DailyPrayerScheduleKey(
+    val latitude: Double,
+    val longitude: Double,
+    val method: CalculationMethod,
+    val offsetsMinutes: Map<PrayerType, Int>,
+    val date: LocalDate
+)
+
+private data class CachedScheduleSnapshot(
+    val key: DailyPrayerScheduleKey,
+    val dailyTimes: List<PrayerTimeItem>,
+    val nextPrayer: PrayerTimeItem,
+    val qiblaBearing: Float,
+    val distanceKm: Double
 )
 
 data class PrayerUiState(
@@ -138,52 +155,79 @@ class PrayerViewModel @Inject constructor(
         _isCompassAutoSweep
     ) { compass, autoSweep -> compass to autoSweep }
 
+    private var cachedScheduleSnapshot: CachedScheduleSnapshot? = null
+
     val uiState: StateFlow<PrayerUiState> = combine(
         prayerPreferences.prayerSettingsFlow,
         tickerFlow,
         compassStateFlow,
         _auxMeta
     ) { settings, now, (compass, autoSweep), aux ->
-        val daily = PrayerTimeCalculator.calculateDailyTimes(
-            date = LocalDate.now(),
+        val today = now.toLocalDate()
+        val key = DailyPrayerScheduleKey(
             latitude = settings.latitude,
             longitude = settings.longitude,
             method = settings.calculationMethod,
             offsetsMinutes = settings.manualOffsetsMinutes,
-            now = now
+            date = today
         )
-        val next = PrayerTimeCalculator.findNextPrayer(
-            latitude = settings.latitude,
-            longitude = settings.longitude,
-            method = settings.calculationMethod,
-            offsetsMinutes = settings.manualOffsetsMinutes,
-            now = now
-        )
-        val diff = Duration.between(now, next.dateTime).coerceAtLeast(Duration.ZERO)
+        val existing = cachedScheduleSnapshot
+        val snapshot = if (
+            existing != null &&
+            existing.key == key &&
+            now.isBefore(existing.nextPrayer.dateTime)
+        ) {
+            existing
+        } else {
+            val daily = PrayerTimeCalculator.calculateDailyTimes(
+                date = today,
+                latitude = settings.latitude,
+                longitude = settings.longitude,
+                method = settings.calculationMethod,
+                offsetsMinutes = settings.manualOffsetsMinutes,
+                now = now
+            )
+            val next = PrayerTimeCalculator.findNextPrayer(
+                latitude = settings.latitude,
+                longitude = settings.longitude,
+                method = settings.calculationMethod,
+                offsetsMinutes = settings.manualOffsetsMinutes,
+                now = now
+            )
+            val qiblaBearing = PrayerTimeCalculator.calculateQiblaBearingDegrees(
+                latitude = settings.latitude,
+                longitude = settings.longitude
+            )
+            val distanceKm = PrayerTimeCalculator.calculateDistanceToKaabaKm(
+                latitude = settings.latitude,
+                longitude = settings.longitude
+            )
+            CachedScheduleSnapshot(
+                key = key,
+                dailyTimes = daily,
+                nextPrayer = next,
+                qiblaBearing = qiblaBearing,
+                distanceKm = distanceKm
+            ).also { cachedScheduleSnapshot = it }
+        }
+
+        val diff = Duration.between(now, snapshot.nextPrayer.dateTime).coerceAtLeast(Duration.ZERO)
         val hours = diff.toHours()
         val minutes = (diff.toMinutes() % 60)
         val seconds = (diff.seconds % 60)
         val countdown = "%02d:%02d:%02d".format(hours, minutes, seconds)
 
-        val qiblaBearing = PrayerTimeCalculator.calculateQiblaBearingDegrees(
-            latitude = settings.latitude,
-            longitude = settings.longitude
-        )
-        val distanceKm = PrayerTimeCalculator.calculateDistanceToKaabaKm(
-            latitude = settings.latitude,
-            longitude = settings.longitude
-        )
         val effectiveAzimuth = ((compass.azimuthDegrees + settings.qiblaManualOffsetDegrees) + 360f) % 360f
-        val needleAngle = ((qiblaBearing - effectiveAzimuth) + 360f) % 360f
+        val needleAngle = ((snapshot.qiblaBearing - effectiveAzimuth) + 360f) % 360f
         val deltaFromNorth = kotlin.math.min(needleAngle, 360f - needleAngle)
 
         PrayerUiState(
             settings = settings,
-            dailyTimes = daily,
-            nextPrayer = next,
+            dailyTimes = snapshot.dailyTimes,
+            nextPrayer = snapshot.nextPrayer,
             countdownText = countdown,
-            qiblaBearingDegrees = qiblaBearing,
-            distanceToKaabaKm = distanceKm,
+            qiblaBearingDegrees = snapshot.qiblaBearing,
+            distanceToKaabaKm = snapshot.distanceKm,
             deviceAzimuthDegrees = effectiveAzimuth,
             declinationDegrees = compass.declinationDegrees,
             pitchDegrees = compass.pitchDegrees,
@@ -213,17 +257,43 @@ class PrayerViewModel @Inject constructor(
     private val adhanCacheHttpClient = OkHttpClient()
 
     init {
-        refreshGpsLocation()
         viewModelScope.launch {
-            prayerPreferences.prayerSettingsFlow.collect { settings ->
-                adhanScheduler.scheduleNextPrayer(settings)
-                NextPrayerNotificationService.refresh(
-                    context = context,
-                    enabled = settings.showNextPrayerNotification,
-                    settings = settings
-                )
-                preCacheConfiguredMuezzins(settings)
+            if (prayerPreferences.prayerSettingsFlow.first().useGpsLocation) {
+                refreshGpsLocation()
             }
+        }
+        viewModelScope.launch {
+            prayerPreferences.prayerSettingsFlow
+                .distinctUntilChanged { old, new ->
+                    old.latitude == new.latitude &&
+                        old.longitude == new.longitude &&
+                        old.cityNameAr == new.cityNameAr &&
+                        old.calculationMethod == new.calculationMethod &&
+                        old.manualOffsetsMinutes == new.manualOffsetsMinutes &&
+                        old.enabledPrayers == new.enabledPrayers &&
+                        old.prayerMuezzinIds == new.prayerMuezzinIds &&
+                        old.shortTwoTakbirsOnly == new.shortTwoTakbirsOnly &&
+                        old.flipToSilenceEnabled == new.flipToSilenceEnabled &&
+                        old.flashWithAdhanEnabled == new.flashWithAdhanEnabled &&
+                        old.vibrateWithAdhanEnabled == new.vibrateWithAdhanEnabled &&
+                        old.showNextPrayerNotification == new.showNextPrayerNotification
+                }
+                .collect { settings ->
+                    adhanScheduler.scheduleNextPrayer(settings)
+                    NextPrayerNotificationService.refresh(
+                        context = context,
+                        enabled = settings.showNextPrayerNotification,
+                        settings = settings
+                    )
+                }
+        }
+        viewModelScope.launch {
+            prayerPreferences.prayerSettingsFlow
+                .map { it.prayerMuezzinIds.values.toSet() to it.shortTwoTakbirsOnly }
+                .distinctUntilChanged()
+                .collect {
+                    preCacheConfiguredMuezzins(prayerPreferences.prayerSettingsFlow.first())
+                }
         }
     }
 

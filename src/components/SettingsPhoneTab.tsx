@@ -152,6 +152,8 @@ interface Props {
   onToggleWifiOnly: (v: boolean) => void;
   autoCache: boolean;
   onToggleAutoCache: (v: boolean) => void;
+  dataSaverAudio?: boolean;
+  onToggleDataSaverAudio?: (v: boolean) => void;
   flipToSilence: boolean;
   onToggleFlipToSilence: (v: boolean) => void;
   flashWithAdhan?: boolean;
@@ -254,6 +256,8 @@ export function SettingsPhoneTab({
   onToggleWifiOnly,
   autoCache,
   onToggleAutoCache,
+  dataSaverAudio = false,
+  onToggleDataSaverAudio,
   flipToSilence,
   onToggleFlipToSilence,
   flashWithAdhan = true,
@@ -625,6 +629,21 @@ export function SettingsPhoneTab({
             className="accent-teal-700"
           />
         </label>
+
+        {onToggleDataSaverAudio && (
+          <label className="flex items-center justify-between text-[11px] cursor-pointer py-0.5">
+            <div className="min-w-0 pr-1">
+              <div className="font-semibold text-teal-700 dark:text-teal-400">جودة موفّرة للمساحة والإنترنت (ضغط ذكي)</div>
+              <div className={`text-[10px] ${palette.muted}`}>تقليل حجم التلاوات بنسبة 50%–65% بصوت نقي وواضح</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={dataSaverAudio}
+              onChange={(e) => onToggleDataSaverAudio(e.target.checked)}
+              className="accent-teal-700"
+            />
+          </label>
+        )}
 
         <label className="flex items-center justify-between text-[11px] cursor-pointer">
           <span>إيقاف الأذان عند قلب الهاتف</span>

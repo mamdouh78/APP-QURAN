@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -159,6 +160,8 @@ class MushafViewModel @Inject constructor(
     private val _qariQuery = MutableStateFlow("")
     private val _repeatConfig = MutableStateFlow(RepeatConfig())
     private var isPlayingContinuationTail = false
+    private var lastPlayUsedDataSaver = false
+    private var retriedHighQualityForAyahKey: String? = null
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
@@ -388,6 +391,26 @@ class MushafViewModel @Inject constructor(
                         handlePlaybackEnded()
                     }
                 }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    val mediaItem = controller.currentMediaItem ?: return
+                    val mediaId = mediaItem.mediaId
+                    if (lastPlayUsedDataSaver && retriedHighQualityForAyahKey != mediaId) {
+                        retriedHighQualityForAyahKey = mediaId
+                        val parts = mediaId.split("_")
+                        val sNum = parts.getOrNull(parts.size - 2)?.toIntOrNull()
+                        val aNum = parts.lastOrNull()?.toIntOrNull()
+                        if (sNum != null && aNum != null && parts.size >= 3) {
+                            val maxAyahs = allSurahDirectory.firstOrNull { it.number == sNum }?.ayahCount ?: aNum
+                            val endAyah = if (_repeatConfig.value.repeatMode == RepeatMode.REPEAT_AYAH) {
+                                _repeatConfig.value.repeatEndAyah.coerceIn(aNum, maxAyahs)
+                            } else {
+                                maxAyahs
+                            }
+                            playAyahRange(sNum, aNum, endAyah, forceHighQuality = true)
+                        }
+                    }
+                }
             })
         }, ContextCompat.getMainExecutor(context))
     }
@@ -589,7 +612,12 @@ class MushafViewModel @Inject constructor(
         viewModelScope.launch {
             preferencesDataStore.saveLastListenedSurah(surahNumber)
             if (state.preferences.autoCacheAfterListen) {
-                cacheSurah(qari, surahNumber, state.preferences.wifiOnlyDownload)
+                cacheSurah(
+                    qari = qari,
+                    surahNumber = surahNumber,
+                    wifiOnly = state.preferences.wifiOnlyDownload,
+                    compressAudio = state.preferences.audioDataSaverEnabled
+                )
             }
         }
     }
@@ -601,7 +629,12 @@ class MushafViewModel @Inject constructor(
         playAyahRange(surahNumber, ayahNumber, maxAyahs)
     }
 
-    fun playAyahRange(surahNumber: Int, startAyah: Int, endAyah: Int) {
+    fun playAyahRange(
+        surahNumber: Int,
+        startAyah: Int,
+        endAyah: Int,
+        forceHighQuality: Boolean = false
+    ) {
         val controller = mediaController ?: return
         val state = uiState.value
         val qari = state.selectedQari ?: return
@@ -610,10 +643,15 @@ class MushafViewModel @Inject constructor(
         val safeStart = startAyah.coerceIn(1, maxAyahs)
         val safeEnd = endAyah.coerceIn(safeStart, maxAyahs)
         val surahName = surahEntry?.nameAr ?: "السورة"
+        val useLowDataSaver = !forceHighQuality && state.preferences.audioDataSaverEnabled
+        lastPlayUsedDataSaver = useLowDataSaver
+        if (!forceHighQuality) {
+            retriedHighQualityForAyahKey = null
+        }
 
         val items = (safeStart..safeEnd).map { ayahNum ->
             MediaItem.Builder()
-                .setUri(qari.buildAyahAudioUrl(surahNumber, ayahNum))
+                .setUri(qari.buildAyahAudioUrl(surahNumber, ayahNum, lowDataSaver = useLowDataSaver))
                 .setMediaId("${qari.id}_${surahNumber}_$ayahNum")
                 .setMediaMetadata(
                     MediaMetadata.Builder()
@@ -1094,11 +1132,17 @@ class MushafViewModel @Inject constructor(
     }
 
     fun downloadAllSurahsForQari(qari: Qari) {
-        val wifiOnly = uiState.value.preferences.wifiOnlyDownload
+        val prefs = uiState.value.preferences
+        val wifiOnly = prefs.wifiOnlyDownload
+        val compressAudio = prefs.audioDataSaverEnabled
         viewModelScope.launch {
-            val count = offlineAudioManager.downloadAllSurahsForQari(qari, wifiOnly)
+            val count = offlineAudioManager.downloadAllSurahsForQari(qari, wifiOnly, compressAudio)
             _statusMessage.value = if (count > 0) {
-                "تم تنزيل $count سورة بصوت ${qari.nameAr}"
+                if (compressAudio) {
+                    "تم تنزيل وضغط $count سورة بصوت ${qari.nameAr}"
+                } else {
+                    "تم تنزيل $count سورة بصوت ${qari.nameAr}"
+                }
             } else if (wifiOnly && !offlineAudioManager.isOnWifi()) {
                 "التنزيل مقيّد بشبكة Wi-Fi فقط من الإعدادات"
             } else {
@@ -1141,14 +1185,28 @@ class MushafViewModel @Inject constructor(
         val pageData = getPageData(state.currentPage)
         val qari = state.selectedQari ?: return
         viewModelScope.launch {
-            cacheSurah(qari, pageData.primarySurahNumber, state.preferences.wifiOnlyDownload)
+            cacheSurah(
+                qari = qari,
+                surahNumber = pageData.primarySurahNumber,
+                wifiOnly = state.preferences.wifiOnlyDownload,
+                compressAudio = state.preferences.audioDataSaverEnabled
+            )
         }
     }
 
-    private suspend fun cacheSurah(qari: Qari, surahNumber: Int, wifiOnly: Boolean) {
-        when (val outcome = offlineAudioManager.cacheSurahAudio(qari, surahNumber, wifiOnly)) {
+    private suspend fun cacheSurah(
+        qari: Qari,
+        surahNumber: Int,
+        wifiOnly: Boolean,
+        compressAudio: Boolean = false
+    ) {
+        when (val outcome = offlineAudioManager.cacheSurahAudio(qari, surahNumber, wifiOnly, compressAudio)) {
             is DownloadOutcome.Cached -> {
-                _statusMessage.value = "تم حفظ السورة للاستماع بدون إنترنت"
+                _statusMessage.value = if (compressAudio) {
+                    "تم حفظ السورة وضغطها للاستماع بدون إنترنت"
+                } else {
+                    "تم حفظ السورة للاستماع بدون إنترنت"
+                }
             }
             DownloadOutcome.SkippedWifiOnly -> {
                 _statusMessage.value = "تم تأجيل التحميل: خيار Wi-Fi فقط مفعّل"
@@ -1173,6 +1231,10 @@ class MushafViewModel @Inject constructor(
 
     fun setAutoCacheAfterListen(enabled: Boolean) {
         viewModelScope.launch { preferencesDataStore.setAutoCacheAfterListen(enabled) }
+    }
+
+    fun setAudioDataSaverEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesDataStore.setAudioDataSaverEnabled(enabled) }
     }
 
     fun setThemeMode(mode: AppThemeMode) {

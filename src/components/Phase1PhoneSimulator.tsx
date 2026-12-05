@@ -54,6 +54,15 @@ import {
 } from './RadioPhoneTab';
 import { PrayerPhoneTab } from './PrayerPhoneTab';
 import {
+  calculatePrayerStatus,
+  closeAdhanWebNotification,
+  closeOngoingWebNotification,
+  formatCountdownSeconds,
+  loadSavedPrayerPrefs,
+  syncOngoingWebNotification,
+  triggerAdhanWebNotification,
+} from '../utils/prayerNotificationManager';
+import {
   FAVORITE_AYAHS_STORAGE_KEY,
   FavoritesPhoneTab,
   loadFavoriteAyahs,
@@ -96,15 +105,15 @@ type ActiveScreen =
 type RepeatMode = 'off' | 'ayah' | 'surah';
 
 const MUSHAF_RECITERS = [
-  { id: 'Alafasy_128kbps', name: 'مشاري راشد العفاسي' },
-  { id: 'Husary_128kbps', name: 'محمود خليل الحصري' },
-  { id: 'Minshawy_Murattal_128kbps', name: 'محمد صديق المنشاوي' },
-  { id: 'Abdul_Basit_Murattal_192kbps', name: 'عبد الباسط عبد الصمد' },
-  { id: 'MaherAlMuaiqly128kbps', name: 'ماهر المعيقلي' },
-  { id: 'Muhammad_Jibreel_128kbps', name: 'محمد جبريل' },
-  { id: 'Saood_ash-Shuraym_128kbps', name: 'سعود الشريم' },
-  { id: 'Abdurrahmaan_As-Sudais_192kbps', name: 'عبد الرحمن السديس' },
-  { id: 'Yasser_Ad-Dussary_128kbps', name: 'ياسر الدوسري' },
+  { id: 'Alafasy_128kbps', lowId: 'Alafasy_64kbps', name: 'مشاري راشد العفاسي' },
+  { id: 'Husary_128kbps', lowId: 'Husary_64kbps', name: 'محمود خليل الحصري' },
+  { id: 'Minshawy_Murattal_128kbps', lowId: 'Menshawi_32kbps', name: 'محمد صديق المنشاوي' },
+  { id: 'Abdul_Basit_Murattal_192kbps', lowId: 'Abdul_Basit_Murattal_64kbps', name: 'عبد الباسط عبد الصمد' },
+  { id: 'MaherAlMuaiqly128kbps', lowId: 'Maher_AlMuaiqly_64kbps', name: 'ماهر المعيقلي' },
+  { id: 'Muhammad_Jibreel_128kbps', lowId: 'Muhammad_Jibreel_64kbps', name: 'محمد جبريل' },
+  { id: 'Saood_ash-Shuraym_128kbps', lowId: 'Saood_ash-Shuraym_64kbps', name: 'سعود الشريم' },
+  { id: 'Abdurrahmaan_As-Sudais_192kbps', lowId: 'Abdurrahmaan_As-Sudais_64kbps', name: 'عبد الرحمن السديس' },
+  { id: 'Yasser_Ad-Dussary_128kbps', lowId: 'Yasser_Ad-Dussary_128kbps', name: 'ياسر الدوسري' },
 ] as const;
 
 const JALALAH_BASES = new Set([
@@ -237,10 +246,17 @@ function toArabicIndic(value: number | string): string {
   return String(value).replace(/\d/g, (d) => digits[Number(d)] ?? d);
 }
 
-function buildEveryAyahUrl(reciterId: string, surah: number, ayah: number): string {
+function buildEveryAyahUrl(
+  reciterId: string,
+  surah: number,
+  ayah: number,
+  lowDataSaver = false
+): string {
   const s3 = String(surah).padStart(3, '0');
   const a3 = String(ayah).padStart(3, '0');
-  return `https://everyayah.com/data/${reciterId}/${s3}${a3}.mp3`;
+  const reciterEntry = MUSHAF_RECITERS.find((r) => r.id === reciterId);
+  const folder = lowDataSaver && reciterEntry?.lowId ? reciterEntry.lowId : reciterId;
+  return `https://everyayah.com/data/${folder}/${s3}${a3}.mp3`;
 }
 
 export function Phase1PhoneSimulator() {
@@ -261,6 +277,21 @@ export function Phase1PhoneSimulator() {
   const [hapticTurn, setHapticTurn] = useState(true);
   const [wifiOnly, setWifiOnly] = useState(false);
   const [autoCache, setAutoCache] = useState(true);
+  const [dataSaverAudio, setDataSaverAudio] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('rafiq_audio_data_saver') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const handleToggleDataSaverAudio = useCallback((enabled: boolean) => {
+    setDataSaverAudio(enabled);
+    try {
+      localStorage.setItem('rafiq_audio_data_saver', enabled ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
   const [flipToSilence, setFlipToSilence] = useState(true);
   const [flashWithAdhan, setFlashWithAdhan] = useState(true);
   const [vibrateWithAdhan, setVibrateWithAdhan] = useState(true);
@@ -274,6 +305,15 @@ export function Phase1PhoneSimulator() {
   const [wirdMessage, setWirdMessage] = useState(DEFAULT_WIRD_REMINDER_MESSAGE);
   const [wirdDays, setWirdDays] = useState<number[]>(ALL_WIRD_DAYS);
   const [toastBanner, setToastBanner] = useState<string | null>(null);
+  const [prayerPrefsVersion, setPrayerPrefsVersion] = useState(0);
+  const [prayerNowMs, setPrayerNowMs] = useState(() => Date.now());
+  const [activeAdhanBanner, setActiveAdhanBanner] = useState<{
+    prayerName: string;
+    timeText: string;
+    muezzinName: string;
+    isPlaying: boolean;
+  } | null>(null);
+  const adhanAlertAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Mushaf state
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -352,6 +392,7 @@ export function Phase1PhoneSimulator() {
     continueAfterRepeat: true,
     autoPlayNextSurah: true,
     selectedReciterId: MUSHAF_RECITERS[0].id as string,
+    dataSaverAudio: false,
   });
   repeatConfigRef.current = {
     repeatMode,
@@ -362,6 +403,7 @@ export function Phase1PhoneSimulator() {
     continueAfterRepeat,
     autoPlayNextSurah,
     selectedReciterId,
+    dataSaverAudio,
   };
   const pageAyahsRef = useRef<MushafPageAyahItem[]>([]);
   pageAyahsRef.current = pageAyahs;
@@ -496,6 +538,15 @@ export function Phase1PhoneSimulator() {
     }, 3200);
   }, []);
 
+  const stopAdhanAlert = useCallback(() => {
+    if (adhanAlertAudioRef.current) {
+      adhanAlertAudioRef.current.pause();
+      adhanAlertAudioRef.current.currentTime = 0;
+    }
+    setActiveAdhanBanner(null);
+    closeAdhanWebNotification();
+  }, []);
+
   const pauseCompetingAudio = useCallback(() => {
     if (ayahAudioRef.current) {
       ayahAudioRef.current.pause();
@@ -505,9 +556,93 @@ export function Phase1PhoneSimulator() {
       radioAudioRef.current.pause();
     }
     setIsPlayingLive(false);
+    if (adhanAlertAudioRef.current) {
+      adhanAlertAudioRef.current.pause();
+    }
   }, []);
 
   const tafsirSpeech = useArabicTafsirSpeech(pauseCompetingAudio);
+
+  useEffect(() => {
+    return () => {
+      adhanAlertAudioRef.current?.pause();
+    };
+  }, []);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setPrayerNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const homeDayKey = useMemo(() => {
+    const d = new Date(prayerNowMs);
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  }, [prayerNowMs]);
+
+  const homeScheduleCacheRef = useRef<{
+    version: number;
+    dayKey: string;
+    status: ReturnType<typeof calculatePrayerStatus> | null;
+  }>({ version: -1, dayKey: '', status: null });
+
+  const homePrayerStatus = useMemo(() => {
+    const cached = homeScheduleCacheRef.current;
+    let base = cached.status;
+    if (
+      !base ||
+      cached.version !== prayerPrefsVersion ||
+      cached.dayKey !== homeDayKey ||
+      prayerNowMs >= base.nextPrayer.timeEpochMs
+    ) {
+      const saved = loadSavedPrayerPrefs();
+      base = calculatePrayerStatus(saved, saved.manualOffsets.dhuhr, new Date(prayerNowMs));
+      homeScheduleCacheRef.current = {
+        version: prayerPrefsVersion,
+        dayKey: homeDayKey,
+        status: base,
+      };
+    }
+    const secondsLeft = Math.max(0, Math.floor((base.nextPrayer.timeEpochMs - prayerNowMs) / 1000));
+    return {
+      ...base,
+      secondsLeft,
+      formattedCountdown: formatCountdownSeconds(secondsLeft),
+    };
+  }, [prayerPrefsVersion, homeDayKey, prayerNowMs]);
+
+  useEffect(() => {
+    if (!showNextPrayerNotif) {
+      closeOngoingWebNotification();
+      return;
+    }
+    syncOngoingWebNotification(
+      homePrayerStatus.nextPrayer.nameAr,
+      homePrayerStatus.nextPrayerTimeText,
+      homePrayerStatus.formattedCountdown,
+      homePrayerStatus.cityNameAr
+    );
+  }, [
+    showNextPrayerNotif,
+    homePrayerStatus.nextPrayer.nameAr,
+    homePrayerStatus.nextPrayerTimeText,
+    homePrayerStatus.cityNameAr,
+    Math.floor(homePrayerStatus.secondsLeft / 60),
+  ]);
+
+  const homeFivePrayers = useMemo(
+    () =>
+      homePrayerStatus.dailyTimes
+        .filter((p) => p.id !== 'sunrise')
+        .map((p) => ({
+          id: p.id,
+          label: p.nameAr,
+          time: p.timeHm,
+          isNext: p.isNext,
+        })),
+    [homePrayerStatus.dailyTimes]
+  );
 
   // Load cached Mushaf on mount
   useEffect(() => {
@@ -619,12 +754,26 @@ export function Phase1PhoneSimulator() {
       const maxAyahs = surahEntry?.ayahCount ?? 7;
       const safeAyah = Math.max(1, Math.min(maxAyahs, ayahNumber));
       const key = `${surahNumber}_${safeAyah}`;
-      const url = buildEveryAyahUrl(reciter, surahNumber, safeAyah);
+      const useLowData = repeatConfigRef.current.dataSaverAudio;
+      const url = buildEveryAyahUrl(reciter, surahNumber, safeAyah, useLowData);
+      const fallbackUrl = buildEveryAyahUrl(reciter, surahNumber, safeAyah, false);
 
       if (!ayahAudioRef.current) {
         ayahAudioRef.current = new Audio();
       }
       const audio = ayahAudioRef.current;
+      let triedFallback = false;
+      audio.onerror = () => {
+        if (!triedFallback && url !== fallbackUrl) {
+          triedFallback = true;
+          audio.src = fallbackUrl;
+          audio.play().catch(() => {
+            setIsAyahAudioPlaying(false);
+          });
+        } else {
+          setIsAyahAudioPlaying(false);
+        }
+      };
       audio.src = url;
       setPlayingAyahKey(key);
       setIsAyahAudioPlaying(true);
@@ -1099,6 +1248,28 @@ export function Phase1PhoneSimulator() {
             </div>
           )}
 
+          {/* Active Adhan Alert Heads-Up Banner */}
+          {activeAdhanBanner && (
+            <div className="mx-3 mt-2 p-2.5 rounded-xl bg-emerald-950 text-white border border-emerald-400/40 shadow-lg space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold">
+                  حان الآن موعد أذان {activeAdhanBanner.prayerName} · {activeAdhanBanner.timeText}
+                </span>
+                <button
+                  type="button"
+                  onClick={stopAdhanAlert}
+                  className="px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px]"
+                >
+                  إغلاق الأذان
+                </button>
+              </div>
+              <div className="text-[10px] text-emerald-200 flex items-center justify-between">
+                <span>{activeAdhanBanner.muezzinName}</span>
+                <span>{activeAdhanBanner.isPlaying ? 'الأذان يصدح الآن' : 'تنبيه الأذان'}</span>
+              </div>
+            </div>
+          )}
+
           {/* Toast Banner */}
           {toastBanner && (
             <div className="mx-3 mt-2 px-3 py-2 rounded-xl bg-emerald-700 text-white text-[11px] font-medium shadow-md text-center">
@@ -1137,9 +1308,10 @@ export function Phase1PhoneSimulator() {
                 khatmahPercent={Math.max(1, Math.round((currentPage / 604) * 100))}
                 suggestedDailyPages={4}
                 todayRemainingPages={4}
-                countdownText="01:42:18"
-                prayerCityLabel="القاهرة"
-                nextPrayerName="العصر"
+                countdownText={homePrayerStatus.formattedCountdown}
+                prayerCityLabel={homePrayerStatus.cityNameAr}
+                nextPrayerName={homePrayerStatus.nextPrayer.nameAr}
+                fivePrayers={homeFivePrayers}
                 todayAdhkarCount={todayAdhkarCount}
                 tasbihTotalCount={33}
                 quickRadioTitle={selectedLiveStation.name}
@@ -2465,7 +2637,7 @@ export function Phase1PhoneSimulator() {
             {activeScreen === 'more' && (
               <MoreMenuHub
                 palette={palette}
-                nextPrayerCountdown="01:42:18"
+                nextPrayerCountdown={homePrayerStatus.formattedCountdown}
                 khatmahPercent={Math.max(1, Math.round((currentPage / 604) * 100))}
                 todayRemainingPages={4}
                 wirdReminderSummary={
@@ -2498,9 +2670,45 @@ export function Phase1PhoneSimulator() {
                 palette={palette}
                 showNextPrayerNotif={showNextPrayerNotif}
                 onToggleNextPrayerNotif={setShowNextPrayerNotif}
-                onTriggerAdhanHeadsUp={(prayer, time, muezzin) =>
-                  showNotice(`حان الآن موعد أذان ${prayer} (${time}) — ${muezzin}`)
-                }
+                onPrayerPrefsChange={() => setPrayerPrefsVersion((v) => v + 1)}
+                onTriggerAdhanHeadsUp={(prayer, time, muezzin, audioUrl) => {
+                  pauseCompetingAudio();
+                  tafsirSpeech.stop();
+                  triggerAdhanWebNotification(prayer, time, muezzin);
+                  if (audioUrl) {
+                    const audio = adhanAlertAudioRef.current ?? new Audio();
+                    adhanAlertAudioRef.current = audio;
+                    audio.pause();
+                    audio.src = audioUrl;
+                    audio.currentTime = 0;
+                    audio.onended = () =>
+                      setActiveAdhanBanner((curr) =>
+                        curr ? { ...curr, isPlaying: false } : null
+                      );
+                    audio.onerror = () =>
+                      setActiveAdhanBanner((curr) =>
+                        curr ? { ...curr, isPlaying: false } : null
+                      );
+                    setActiveAdhanBanner({
+                      prayerName: prayer,
+                      timeText: time,
+                      muezzinName: muezzin,
+                      isPlaying: true,
+                    });
+                    audio.play().catch(() =>
+                      setActiveAdhanBanner((curr) =>
+                        curr ? { ...curr, isPlaying: false } : null
+                      )
+                    );
+                  } else {
+                    setActiveAdhanBanner({
+                      prayerName: prayer,
+                      timeText: time,
+                      muezzinName: muezzin,
+                      isPlaying: false,
+                    });
+                  }
+                }}
               />
             )}
 
@@ -2576,6 +2784,8 @@ export function Phase1PhoneSimulator() {
                 onToggleWifiOnly={setWifiOnly}
                 autoCache={autoCache}
                 onToggleAutoCache={setAutoCache}
+                dataSaverAudio={dataSaverAudio}
+                onToggleDataSaverAudio={handleToggleDataSaverAudio}
                 flipToSilence={flipToSilence}
                 onToggleFlipToSilence={setFlipToSilence}
                 flashWithAdhan={flashWithAdhan}

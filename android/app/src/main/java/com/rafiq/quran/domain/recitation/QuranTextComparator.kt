@@ -50,14 +50,85 @@ data class LiveRecitationProgress(
     val isCompleted: Boolean
 )
 
+private data class NormalizedTokenForms(
+    val base: String,
+    val dagger: String,
+    val waw: String,
+    val noAl: String,
+    val hamzaFree: String
+)
+
 object QuranTextComparator {
 
     private val DIACRITICS_REGEX = Regex("[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\u0640]")
     private val NON_DAGGER_DIACRITICS_REGEX = Regex("[\\u064B-\\u065F\\u06D6-\\u06ED\\u0640]")
     private val PUNCTUATION_REGEX = Regex("[^\\u0621-\\u064A\\s]")
+    private val WHITESPACE_REGEX = Regex("\\s+")
+
+    private val ISTIADHA_WORDS = listOf("اعوذ", "بالله", "من", "الشيطان", "الرجيم")
+    private val ISTIADHA_ALT_WORDS = listOf("اعوذ", "بالله", "السميع", "العليم", "من", "الشيطان", "الرجيم")
+    private val BASMALA_WORDS = listOf("بسم", "الله", "الرحمن", "الرحيم")
+
+    private val ORTHOGRAPHIC_ALIASES = mapOf(
+        "الرحمن" to "الرحمان",
+        "رحمن" to "رحمان",
+        "ابرهم" to "ابراهيم",
+        "ابرهيم" to "ابراهيم",
+        "اسمعيل" to "اسماعيل",
+        "اسحق" to "اسحاق",
+        "هرون" to "هارون",
+        "سليمن" to "سليمان",
+        "لقمن" to "لقمان",
+        "عمرن" to "عمران",
+        "سموت" to "سماوات",
+        "السموت" to "السماوات",
+        "صلوه" to "صلاه",
+        "الصلوه" to "الصلاه",
+        "زكوه" to "زكاه",
+        "الزكوه" to "الزكاه",
+        "حيوه" to "حياه",
+        "الحيوه" to "الحياه",
+        "غدوه" to "غداه",
+        "مشكوه" to "مشكاه",
+        "نجوه" to "نجاه",
+        "منوه" to "مناه",
+        "الربوا" to "الربا",
+        "ربوا" to "ربا",
+        "اوليك" to "اولئك",
+        "اولائك" to "اولئك",
+        "ملئكه" to "ملائكه",
+        "الملئكه" to "الملائكه",
+        "قرءان" to "قران",
+        "القرءان" to "القران",
+        "باسم" to "بسم",
+        "تبرك" to "تبارك",
+        "سبحن" to "سبحان",
+        "العلمين" to "العالمين",
+        "علمين" to "عالمين",
+        "ملك" to "مالك",
+        "ملكي" to "مالكي",
+        "يأيها" to "ياايها",
+        "يايها" to "ياايها",
+        "هاانتم" to "هانتم",
+        "هؤلاء" to "هولا",
+        "هاؤلاء" to "هولا",
+        "ذلك" to "ذالك",
+        "لكن" to "لاكن",
+        "الذي" to "الذين"
+    )
+
+    private fun expandUthmaniLetters(input: String): String {
+        return input
+            .replace('\u06E5', 'و') // واو صغيرة في الرسم العثماني
+            .replace('\u06E6', 'ي') // ياء صغيرة في الرسم العثماني
+            .replace("\u06DC", "")
+            .replace("\u06DF", "")
+            .replace("\u06E0", "")
+            .replace("\u06E1", "")
+    }
 
     private fun canonicalCleanup(input: String): String {
-        return input
+        return expandUthmaniLetters(input)
             .replace('ٱ', 'ا')
             .replace('أ', 'ا')
             .replace('إ', 'ا')
@@ -67,16 +138,17 @@ object QuranTextComparator {
             .replace('ؤ', 'و')
             .replace('ئ', 'ي')
             .replace(PUNCTUATION_REGEX, " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(WHITESPACE_REGEX, " ")
             .trim()
     }
 
     fun normalizeArabic(input: String): String {
-        return canonicalCleanup(input.replace(DIACRITICS_REGEX, ""))
+        val noMarks = expandUthmaniLetters(input).replace(DIACRITICS_REGEX, "")
+        return canonicalCleanup(noMarks)
     }
 
     fun normalizeArabicWithDaggerAlif(input: String): String {
-        val expanded = input
+        val expanded = expandUthmaniLetters(input)
             .replace("\u0648\u0670", "ا")
             .replace("\u0649\u0670", "ا")
             .replace('\u0670', 'ا')
@@ -87,50 +159,167 @@ object QuranTextComparator {
     private fun stripAlPrefix(word: String): String {
         return if (word.startsWith("ال") && word.length > 3) {
             word.substring(2)
-        } else if (word.startsWith("بال") || word.startsWith("وال") || word.startsWith("فال") || word.startsWith("كال") || word.startsWith("لال")) {
+        } else if (
+            word.startsWith("بال") ||
+            word.startsWith("وال") ||
+            word.startsWith("فال") ||
+            word.startsWith("كال") ||
+            word.startsWith("لال")
+        ) {
             if (word.length > 5) word.substring(3) else word
         } else {
             word
         }
     }
 
-    private fun phoneticDistance(a: String, b: String): Int {
-        val lenA = a.length
-        val lenB = b.length
-        val dp = Array(lenA + 1) { IntArray(lenB + 1) }
-        for (i in 0..lenA) dp[i][0] = i
-        for (j in 0..lenB) dp[0][j] = j
-        for (i in 1..lenA) {
-            for (j in 1..lenB) {
-                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
-                dp[i][j] = minOf(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost)
+    private fun buildForms(word: String): NormalizedTokenForms {
+        val baseRaw = normalizeArabic(word)
+        val base = ORTHOGRAPHIC_ALIASES[baseRaw] ?: baseRaw
+        val daggerRaw = normalizeArabicWithDaggerAlif(word)
+        val dagger = ORTHOGRAPHIC_ALIASES[daggerRaw] ?: daggerRaw
+        val waw = base
+            .replace(Regex("وه$"), "اه")
+            .replace("وت", "ات")
+            .replace(Regex("وا$"), "و")
+        val noAl = stripAlPrefix(base)
+        val hamzaFree = base.replace("ء", "")
+        return NormalizedTokenForms(
+            base = base,
+            dagger = dagger,
+            waw = waw,
+            noAl = noAl,
+            hamzaFree = hamzaFree
+        )
+    }
+
+    private fun editDistanceAtMostOne(a: String, b: String): Boolean {
+        val la = a.length
+        val lb = b.length
+        if (kotlin.math.abs(la - lb) > 1) return false
+        if (a == b) return true
+
+        var i = 0
+        var j = 0
+        var diffs = 0
+        while (i < la && j < lb) {
+            if (a[i] == b[j]) {
+                i++
+                j++
+            } else {
+                diffs++
+                if (diffs > 1) return false
+                when {
+                    la > lb -> i++
+                    lb > la -> j++
+                    else -> {
+                        i++
+                        j++
+                    }
+                }
             }
         }
-        return dp[lenA][lenB]
+        if (i < la || j < lb) diffs++
+        return diffs <= 1
+    }
+
+    private fun formsMatch(e: NormalizedTokenForms, s: NormalizedTokenForms): Boolean {
+        if (e.base.isEmpty() || s.base.isEmpty()) return false
+        if (
+            e.base == s.base ||
+            e.dagger == s.base ||
+            e.base == s.dagger ||
+            e.dagger == s.dagger
+        ) {
+            return true
+        }
+        if (e.waw == s.waw || e.waw == s.base || e.base == s.waw) return true
+        if (e.hamzaFree == s.hamzaFree && e.hamzaFree.length >= 2) return true
+        if (e.noAl == s.noAl && e.noAl.length >= 3) return true
+
+        if (e.base.length in 2..5 && editDistanceAtMostOne(e.base, s.base)) return true
+        if (e.dagger.length in 2..5 && editDistanceAtMostOne(e.dagger, s.base)) return true
+        return false
     }
 
     private fun tokensMatch(expectedWord: String, spokenWord: String): Boolean {
-        val e1 = normalizeArabic(expectedWord)
-        val e2 = normalizeArabicWithDaggerAlif(expectedWord)
-        val s1 = normalizeArabic(spokenWord)
-        val s2 = normalizeArabicWithDaggerAlif(spokenWord)
-        if (e1.isEmpty() || s1.isEmpty()) return false
+        return formsMatch(buildForms(expectedWord), buildForms(spokenWord))
+    }
 
-        if (e1 == s1 || e2 == s1 || e1 == s2 || e2 == s2) return true
+    private fun startsWithSequence(tokens: List<String>, fromIndex: Int, seq: List<String>): Boolean {
+        if (fromIndex + seq.size > tokens.size) return false
+        for (i in seq.indices) {
+            val norm = normalizeArabic(tokens[fromIndex + i])
+            val aliased = ORTHOGRAPHIC_ALIASES[norm] ?: norm
+            if (norm != seq[i] && aliased != seq[i]) return false
+        }
+        return true
+    }
 
-        val stripE1 = stripAlPrefix(e1)
-        val stripS1 = stripAlPrefix(s1)
-        if (stripE1 == stripS1 && stripE1.length >= 2) return true
+    private fun stripLeadingOpeners(
+        spokenTokens: List<String>,
+        expectedWords: List<String>
+    ): List<String> {
+        var cursor = 0
+        val expectedHasIstiadha = startsWithSequence(expectedWords, 0, listOf("اعوذ", "بالله"))
+        if (!expectedHasIstiadha) {
+            when {
+                startsWithSequence(spokenTokens, cursor, ISTIADHA_ALT_WORDS) -> cursor += ISTIADHA_ALT_WORDS.size
+                startsWithSequence(spokenTokens, cursor, ISTIADHA_WORDS) -> cursor += ISTIADHA_WORDS.size
+            }
+        }
 
-        val eWaw = e1.replace(Regex("وه$"), "اه").replace("وت", "ات")
-        val sWaw = s1.replace(Regex("وه$"), "اه").replace("وت", "ات")
-        if (eWaw == sWaw) return true
+        val expectedHasBasmala = startsWithSequence(expectedWords, 0, BASMALA_WORDS)
+        if (!expectedHasBasmala && startsWithSequence(spokenTokens, cursor, BASMALA_WORDS)) {
+            cursor += BASMALA_WORDS.size
+        }
 
-        // السماح بفرق حرف واحد في الكلمات القصيرة لمعالجة تفاوت التعرف الصوتي
-        if (e1.length <= 5 && phoneticDistance(e1, s1) <= 1) return true
-        if (e2.length <= 5 && phoneticDistance(e2, s1) <= 1) return true
+        return if (cursor > 0) spokenTokens.drop(cursor) else spokenTokens
+    }
 
-        return false
+    /**
+     * اختيار أنسب فرضية من مخرجات التعرف الصوتي المتعددة بناءً على الكلمات المتوقعة الحالية في التلاوة.
+     */
+    fun pickBestHypothesis(
+        targets: List<Pair<String, Ayah>>,
+        candidates: List<String>,
+        alreadyRevealedCount: Int = 0
+    ): String {
+        val clean = candidates.map { it.trim() }.filter { it.isNotEmpty() }
+        if (clean.size <= 1 || targets.isEmpty()) return clean.firstOrNull().orEmpty()
+
+        val expectedWords = targets.flatMap { (_, ayah) ->
+            ayah.textUthmani.trim().split(WHITESPACE_REGEX).filter { it.isNotBlank() }
+        }
+        val windowStart = alreadyRevealedCount.coerceIn(0, expectedWords.size)
+        val windowEnd = (windowStart + 40).coerceAtMost(expectedWords.size)
+        val windowForms = expectedWords.subList(windowStart, windowEnd).map(::buildForms)
+        if (windowForms.isEmpty()) return clean.first()
+
+        var best = clean.first()
+        var bestScore = -1
+
+        for (candidate in clean) {
+            val tokens = candidate.split(WHITESPACE_REGEX).filter { normalizeArabic(it).isNotBlank() }
+            if (tokens.isEmpty()) continue
+            var score = 0
+            var wCursor = 0
+            for (tok in tokens) {
+                val sf = buildForms(tok)
+                val end = (wCursor + 5).coerceAtMost(windowForms.size)
+                for (k in wCursor until end) {
+                    if (formsMatch(windowForms[k], sf)) {
+                        score += if (k == wCursor) 3 else 2
+                        wCursor = k + 1
+                        break
+                    }
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score
+                best = candidate
+            }
+        }
+        return best
     }
 
     /**
@@ -141,16 +330,17 @@ object QuranTextComparator {
         targets: List<Pair<String, Ayah>>,
         userTranscript: String
     ): LiveRecitationProgress {
-        val expectedTokens = mutableListOf<Pair<Int, String>>()
+        val expectedTokens = mutableListOf<Triple<Int, String, NormalizedTokenForms>>()
         targets.forEach { (_, ayah) ->
-            ayah.textUthmani.trim().split(Regex("\\s+"))
+            ayah.textUthmani.trim().split(WHITESPACE_REGEX)
                 .filter { it.isNotBlank() }
-                .forEach { word -> expectedTokens.add(ayah.numberInSurah to word) }
+                .forEach { word -> expectedTokens.add(Triple(ayah.numberInSurah, word, buildForms(word))) }
         }
 
-        val spokenTokens = userTranscript.trim()
-            .split(Regex("\\s+"))
+        val rawSpoken = userTranscript.trim()
+            .split(WHITESPACE_REGEX)
             .filter { normalizeArabic(it).isNotBlank() }
+        val spokenTokens = stripLeadingOpeners(rawSpoken, expectedTokens.map { it.second })
 
         if (spokenTokens.isEmpty() || expectedTokens.isEmpty()) {
             return LiveRecitationProgress(
@@ -163,6 +353,7 @@ object QuranTextComparator {
             )
         }
 
+        val spokenForms = spokenTokens.map(::buildForms)
         val liveWords = mutableListOf<LiveWordItem>()
         var expIdx = 0
         var spkIdx = 0
@@ -170,11 +361,10 @@ object QuranTextComparator {
 
         while (spkIdx < spokenTokens.size && expIdx < expectedTokens.size) {
             val spkWord = spokenTokens[spkIdx]
-            val expWord = expectedTokens[expIdx].second
-            val ayahNumber = expectedTokens[expIdx].first
+            val (ayahNumber, expWord, expForms) = expectedTokens[expIdx]
 
             when {
-                tokensMatch(expWord, spkWord) -> {
+                formsMatch(expForms, spokenForms[spkIdx]) -> {
                     liveWords.add(
                         LiveWordItem(
                             index = outIndex++,
@@ -201,13 +391,36 @@ object QuranTextComparator {
                     expIdx++
                     spkIdx += 2
                 }
+                expIdx + 1 < expectedTokens.size &&
+                    tokensMatch("$expWord${expectedTokens[expIdx + 1].second}", spkWord) -> {
+                    liveWords.add(
+                        LiveWordItem(
+                            index = outIndex++,
+                            status = WordMatchStatus.MATCHED,
+                            expectedWord = expWord,
+                            spokenWord = spkWord,
+                            ayahNumber = ayahNumber
+                        )
+                    )
+                    liveWords.add(
+                        LiveWordItem(
+                            index = outIndex++,
+                            status = WordMatchStatus.MATCHED,
+                            expectedWord = expectedTokens[expIdx + 1].second,
+                            spokenWord = spkWord,
+                            ayahNumber = expectedTokens[expIdx + 1].first
+                        )
+                    )
+                    expIdx += 2
+                    spkIdx++
+                }
                 else -> {
                     val skipOneMatch = expIdx + 1 < expectedTokens.size &&
-                        tokensMatch(expectedTokens[expIdx + 1].second, spkWord)
+                        formsMatch(expectedTokens[expIdx + 1].third, spokenForms[spkIdx])
                     val skipTwoMatch = expIdx + 2 < expectedTokens.size &&
-                        tokensMatch(expectedTokens[expIdx + 2].second, spkWord)
+                        formsMatch(expectedTokens[expIdx + 2].third, spokenForms[spkIdx])
                     val nextSpkMatchesCurrent = spkIdx + 1 < spokenTokens.size &&
-                        tokensMatch(expWord, spokenTokens[spkIdx + 1])
+                        formsMatch(expForms, spokenForms[spkIdx + 1])
 
                     when {
                         skipOneMatch || skipTwoMatch -> {
@@ -284,21 +497,21 @@ object QuranTextComparator {
     ): RecitationSessionSummary {
         val expectedTokens = mutableListOf<Pair<Int, String>>()
         targets.forEachIndexed { ayahIndex, (_, ayah) ->
-            ayah.textUthmani.trim().split(Regex("\\s+"))
+            ayah.textUthmani.trim().split(WHITESPACE_REGEX)
                 .filter { it.isNotBlank() }
                 .forEach { word -> expectedTokens.add(ayahIndex to word) }
         }
 
-        val spokenTokens = userTranscript.trim()
-            .split(Regex("\\s+"))
+        val rawSpoken = userTranscript.trim()
+            .split(WHITESPACE_REGEX)
             .filter { normalizeArabic(it).isNotBlank() }
+        val spokenTokens = stripLeadingOpeners(rawSpoken, expectedTokens.map { it.second })
 
         val aligned = alignTokens(
             expected = expectedTokens.map { it.second },
             spoken = spokenTokens
         )
 
-        // توزيع الفروقات على كل آية لعرضها بوضوح
         val perAyahDiffs = MutableList(targets.size) { mutableListOf<RecitedWordDiff>() }
         var expectedCursor = 0
 
@@ -353,13 +566,13 @@ object QuranTextComparator {
     ): List<RecitedWordDiff> {
         val n = expected.size
         val m = spoken.size
-        val normExpected = expected.map(::normalizeArabic)
-        val normSpoken = spoken.map(::normalizeArabic)
+        val expForms = expected.map(::buildForms)
+        val spkForms = spoken.map(::buildForms)
 
         val dp = Array(n + 1) { IntArray(m + 1) }
         for (i in n - 1 downTo 0) {
             for (j in m - 1 downTo 0) {
-                dp[i][j] = if (normExpected[i] == normSpoken[j]) {
+                dp[i][j] = if (formsMatch(expForms[i], spkForms[j])) {
                     1 + dp[i + 1][j + 1]
                 } else {
                     maxOf(dp[i + 1][j], dp[i][j + 1])
@@ -372,7 +585,7 @@ object QuranTextComparator {
         var j = 0
         while (i < n && j < m) {
             when {
-                normExpected[i] == normSpoken[j] -> {
+                formsMatch(expForms[i], spkForms[j]) -> {
                     rawOps.add(
                         RecitedWordDiff(
                             expectedWord = expected[i],
@@ -381,6 +594,23 @@ object QuranTextComparator {
                         )
                     )
                     i++
+                    j++
+                }
+                j + 1 < m && tokensMatch(expected[i], "${spoken[j]}${spoken[j + 1]}") -> {
+                    rawOps.add(
+                        RecitedWordDiff(
+                            expectedWord = expected[i],
+                            spokenWord = "${spoken[j]} ${spoken[j + 1]}",
+                            status = WordMatchStatus.MATCHED
+                        )
+                    )
+                    i++
+                    j += 2
+                }
+                i + 1 < n && tokensMatch("${expected[i]}${expected[i + 1]}", spoken[j]) -> {
+                    rawOps.add(RecitedWordDiff(expected[i], spoken[j], WordMatchStatus.MATCHED))
+                    rawOps.add(RecitedWordDiff(expected[i + 1], spoken[j], WordMatchStatus.MATCHED))
+                    i += 2
                     j++
                 }
                 dp[i + 1][j] >= dp[i][j + 1] -> {
@@ -414,7 +644,6 @@ object QuranTextComparator {
             j++
         }
 
-        // دمج أزواج (MISSING + EXTRA) المتجاورة في MISMATCHED لتوضيح الكلمة البديلة والصواب
         val merged = mutableListOf<RecitedWordDiff>()
         var idx = 0
         while (idx < rawOps.size) {

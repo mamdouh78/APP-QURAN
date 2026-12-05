@@ -29,7 +29,7 @@ class QuranSpeechRecognizerManager @Inject constructor(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isContinuousSession = false
     private var partialCallback: ((String) -> Unit)? = null
-    private var finalCallback: ((String) -> Unit)? = null
+    private var finalCallback: ((List<String>) -> Unit)? = null
 
     private val _state = MutableStateFlow(
         SpeechRecognitionState(isAvailable = SpeechRecognizer.isRecognitionAvailable(context))
@@ -38,7 +38,7 @@ class QuranSpeechRecognizerManager @Inject constructor(
 
     fun startListening(
         onPartialResult: (String) -> Unit = {},
-        onFinalResult: (String) -> Unit
+        onFinalResult: (List<String>) -> Unit
     ) {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             _state.value = _state.value.copy(
@@ -72,7 +72,11 @@ class QuranSpeechRecognizerManager @Inject constructor(
             override fun onBeginningOfSpeech() = Unit
 
             override fun onRmsChanged(rmsdB: Float) {
-                _state.value = _state.value.copy(rmsDb = rmsdB.coerceAtLeast(0f))
+                val clamped = rmsdB.coerceAtLeast(0f)
+                val prev = _state.value.rmsDb
+                if (kotlin.math.abs(clamped - prev) >= 0.45f) {
+                    _state.value = _state.value.copy(rmsDb = clamped)
+                }
             }
 
             override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -90,7 +94,13 @@ class QuranSpeechRecognizerManager @Inject constructor(
                             error == SpeechRecognizer.ERROR_CLIENT
                         )
                 ) {
-                    scheduleRestart(delayMs = 320L)
+                    // إذا التقط الجهاز كلمات جزئية قبل مهلة الصمت دون إرسال onResults نثبّتها بدلاً من ضياعها
+                    val danglingPartial = _state.value.partialTranscript.trim()
+                    _state.value = _state.value.copy(partialTranscript = "", rmsDb = 0f)
+                    if (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT && danglingPartial.isNotEmpty()) {
+                        finalCallback?.invoke(listOf(danglingPartial))
+                    }
+                    scheduleRestart(delayMs = 140L)
                     return
                 }
 
@@ -105,22 +115,26 @@ class QuranSpeechRecognizerManager @Inject constructor(
                 _state.value = _state.value.copy(
                     isListening = false,
                     rmsDb = 0f,
+                    partialTranscript = "",
                     errorMessage = message
                 )
             }
 
             override fun onResults(results: Bundle?) {
-                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val bestMatch = matches?.firstOrNull().orEmpty()
+                val matches = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty()
                 _state.value = _state.value.copy(
                     partialTranscript = "",
                     rmsDb = 0f
                 )
-                if (bestMatch.isNotBlank()) {
-                    finalCallback?.invoke(bestMatch)
+                if (matches.isNotEmpty()) {
+                    finalCallback?.invoke(matches)
                 }
                 if (isContinuousSession) {
-                    scheduleRestart()
+                    scheduleRestart(delayMs = 80L)
                 } else {
                     _state.value = _state.value.copy(isListening = false)
                 }
@@ -130,8 +144,9 @@ class QuranSpeechRecognizerManager @Inject constructor(
                 val partial = partialResults
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
+                    ?.trim()
                     .orEmpty()
-                if (partial.isNotBlank()) {
+                if (partial.isNotEmpty() && partial != _state.value.partialTranscript) {
                     _state.value = _state.value.copy(partialTranscript = partial)
                     partialCallback?.invoke(partial)
                 }
@@ -145,15 +160,21 @@ class QuranSpeechRecognizerManager @Inject constructor(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA")
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3800L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 900L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2400L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
         }
 
-        recognizer.startListening(intent)
+        runCatching { recognizer.startListening(intent) }
+            .onFailure {
+                if (isContinuousSession) {
+                    scheduleRestart(delayMs = 260L)
+                }
+            }
     }
 
-    private fun scheduleRestart(delayMs: Long = 160L) {
+    private fun scheduleRestart(delayMs: Long = 100L) {
         mainHandler.removeCallbacksAndMessages(null)
         mainHandler.postDelayed({
             if (isContinuousSession) {
@@ -165,7 +186,7 @@ class QuranSpeechRecognizerManager @Inject constructor(
     fun stopListening() {
         isContinuousSession = false
         mainHandler.removeCallbacksAndMessages(null)
-        speechRecognizer?.stopListening()
+        runCatching { speechRecognizer?.stopListening() }
         _state.value = _state.value.copy(isListening = false, rmsDb = 0f, partialTranscript = "")
     }
 
@@ -174,7 +195,7 @@ class QuranSpeechRecognizerManager @Inject constructor(
     }
 
     private fun destroyRecognizerOnly() {
-        speechRecognizer?.destroy()
+        runCatching { speechRecognizer?.destroy() }
         speechRecognizer = null
     }
 

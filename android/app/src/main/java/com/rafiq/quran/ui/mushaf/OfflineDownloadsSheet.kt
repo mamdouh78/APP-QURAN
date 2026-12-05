@@ -33,8 +33,10 @@ fun OfflineDownloadsSheet(
     downloadedFiles: List<DownloadedSurahFile>,
     wifiOnly: Boolean,
     autoCache: Boolean,
+    dataSaverAudio: Boolean,
     onToggleWifiOnly: (Boolean) -> Unit,
     onToggleAutoCache: (Boolean) -> Unit,
+    onToggleDataSaverAudio: (Boolean) -> Unit,
     onDeleteFile: (DownloadedSurahFile) -> Unit,
     onDeleteAll: () -> Unit,
     onDismiss: () -> Unit
@@ -110,6 +112,24 @@ fun OfflineDownloadsSheet(
                     )
                 }
                 Switch(checked = autoCache, onCheckedChange = onToggleAutoCache)
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("توفير المساحة والإنترنت (ضغط التلاوات)", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = "تقليل حجم السور المحفوظة وتلاوات الشيوخ ~60% بصوت صافٍ",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = dataSaverAudio, onCheckedChange = onToggleDataSaverAudio)
             }
 
             Spacer(modifier = Modifier.height(12.dp))

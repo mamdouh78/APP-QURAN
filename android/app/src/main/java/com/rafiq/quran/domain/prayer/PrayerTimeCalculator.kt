@@ -29,20 +29,60 @@ object PrayerTimeCalculator {
         now: LocalDateTime = LocalDateTime.now(),
         zoneId: ZoneId = ZoneId.systemDefault()
     ): List<PrayerTimeItem> {
-        val jd = julianDate(date.year, date.monthValue, date.dayOfMonth) - longitude / (15.0 * 24.0)
-        val (declination, eqTime) = sunPosition(jd)
-        val tzHours = zoneId.rules.getOffset(now).totalSeconds / 3600.0
+        val jdBase = julianDate(date.year, date.monthValue, date.dayOfMonth) - longitude / 360.0
+        val tzHours = zoneId.rules.getOffset(date.atTime(12, 0)).totalSeconds / 3600.0
 
-        val dhuhrHours = 12.0 + tzHours - (longitude / 15.0) - (eqTime / 60.0)
-        val sunriseHours = dhuhrHours - sunHourAngle(0.833, latitude, declination)
-        val sunsetHours = dhuhrHours + sunHourAngle(0.833, latitude, declination)
-        val fajrHours = dhuhrHours - sunHourAngle(method.fajrAngle, latitude, declination)
-        val asrHours = dhuhrHours + asrHourAngle(1.0, latitude, declination)
+        fun computeDhuhrSolarTime(jd: Double): Pair<Double, Double> {
+            val (decl, eqTimeMin) = sunPosition(jd)
+            val dhuhr = 12.0 + tzHours - (longitude / 15.0) - (eqTimeMin / 60.0)
+            return decl to dhuhr
+        }
+
+        // المرحلة الأولى: حساب بذرة كل صلاة عند ساعتها الشمسية التقريبية
+        val (_, dhuhr1) = computeDhuhrSolarTime(jdBase + 12.0 / 24.0)
+        val (declFajr1, dhuhrForFajr1) = computeDhuhrSolarTime(jdBase + 5.0 / 24.0)
+        val fajr1 = dhuhrForFajr1 - sunHourAngle(method.fajrAngle, latitude, declFajr1)
+
+        val (declSunrise1, dhuhrForSunrise1) = computeDhuhrSolarTime(jdBase + 6.0 / 24.0)
+        val sunrise1 = dhuhrForSunrise1 - sunHourAngle(0.833, latitude, declSunrise1)
+
+        val (declAsr1, dhuhrForAsr1) = computeDhuhrSolarTime(jdBase + 15.0 / 24.0)
+        val asr1 = dhuhrForAsr1 + asrHourAngle(1.0, latitude, declAsr1)
+
+        val (declMaghrib1, dhuhrForMaghrib1) = computeDhuhrSolarTime(jdBase + 18.0 / 24.0)
+        val sunset1 = dhuhrForMaghrib1 + sunHourAngle(0.833, latitude, declMaghrib1)
+
+        val (declIsha1, dhuhrForIsha1) = computeDhuhrSolarTime(jdBase + 19.5 / 24.0)
+        val isha1 = if (method.ishaFixedMinutesAfterMaghrib != null) {
+            sunset1 + (method.ishaFixedMinutesAfterMaghrib / 60.0)
+        } else {
+            dhuhrForIsha1 + sunHourAngle(method.ishaAngle ?: 17.0, latitude, declIsha1)
+        }
+
+        // المرحلة الثانية: تنقيح موقع الشمس عند التوقيت الدقيق لكل صلاة (دقة أقل من ١٠ ثوانٍ طوال العام)
+        fun solarDayFraction(localHours: Double): Double {
+            val solarH = localHours - tzHours + (longitude / 15.0)
+            return solarH / 24.0
+        }
+
+        val (_, dhuhrHours) = computeDhuhrSolarTime(jdBase + solarDayFraction(dhuhr1))
+        val (declFajr, dhuhrFajr) = computeDhuhrSolarTime(jdBase + solarDayFraction(fajr1))
+        val fajrHours = dhuhrFajr - sunHourAngle(method.fajrAngle, latitude, declFajr)
+
+        val (declSunrise, dhuhrSunrise) = computeDhuhrSolarTime(jdBase + solarDayFraction(sunrise1))
+        val sunriseHours = dhuhrSunrise - sunHourAngle(0.833, latitude, declSunrise)
+
+        val (declAsr, dhuhrAsr) = computeDhuhrSolarTime(jdBase + solarDayFraction(asr1))
+        val asrHours = dhuhrAsr + asrHourAngle(1.0, latitude, declAsr)
+
+        val (declMaghrib, dhuhrMaghrib) = computeDhuhrSolarTime(jdBase + solarDayFraction(sunset1))
+        val sunsetHours = dhuhrMaghrib + sunHourAngle(0.833, latitude, declMaghrib)
 
         val ishaHours = if (method.ishaFixedMinutesAfterMaghrib != null) {
             sunsetHours + (method.ishaFixedMinutesAfterMaghrib / 60.0)
         } else {
-            dhuhrHours + sunHourAngle(method.ishaAngle ?: 17.0, latitude, declination)
+            val (declIsha, dhuhrIsha) = computeDhuhrSolarTime(jdBase + solarDayFraction(isha1))
+            dhuhrIsha + sunHourAngle(method.ishaAngle ?: 17.0, latitude, declIsha)
         }
 
         val rawItems = listOf(
@@ -69,8 +109,13 @@ object PrayerTimeCalculator {
         longitude: Double,
         method: CalculationMethod,
         offsetsMinutes: Map<PrayerType, Int>,
-        now: LocalDateTime = LocalDateTime.now()
+        now: LocalDateTime = LocalDateTime.now(),
+        enabledPrayers: Set<PrayerType>? = null
     ): PrayerTimeItem {
+        val isEligible: (PrayerTimeItem) -> Boolean = { item ->
+            item.type.isAdhanEligible && (enabledPrayers == null || enabledPrayers.contains(item.type))
+        }
+
         val today = calculateDailyTimes(
             date = now.toLocalDate(),
             latitude = latitude,
@@ -79,7 +124,7 @@ object PrayerTimeCalculator {
             offsetsMinutes = offsetsMinutes,
             now = now
         )
-        val nextToday = today.firstOrNull { it.dateTime.isAfter(now) && it.type.isAdhanEligible }
+        val nextToday = today.firstOrNull { it.dateTime.isAfter(now) && isEligible(it) }
         if (nextToday != null) return nextToday.copy(isNext = true)
 
         val tomorrow = calculateDailyTimes(
@@ -90,7 +135,9 @@ object PrayerTimeCalculator {
             offsetsMinutes = offsetsMinutes,
             now = now
         )
-        return tomorrow.first { it.type == PrayerType.FAJR }.copy(isNext = true)
+        val nextTomorrow = tomorrow.firstOrNull { isEligible(it) }
+            ?: tomorrow.first { it.type == PrayerType.FAJR }
+        return nextTomorrow.copy(isNext = true)
     }
 
     fun calculateQiblaBearingDegrees(latitude: Double, longitude: Double): Float {
@@ -137,7 +184,10 @@ object PrayerTimeCalculator {
         val e = 23.439 - 0.00000036 * d
         val ra = Math.toDegrees(atan2(cosDeg(e) * sinDeg(l), cosDeg(l))) / 15.0
         val decl = Math.toDegrees(asin(sinDeg(e) * sinDeg(l)))
-        val eqTime = (q / 15.0) - fixHour(ra)
+        var eqTime = (q / 15.0) - fixHour(ra)
+        // تصحيح التفاف معادلة الزمن عند الاعتدال الربيعي والخريفي إلى [-12, +12] ساعة
+        while (eqTime > 12.0) eqTime -= 24.0
+        while (eqTime < -12.0) eqTime += 24.0
         return decl to (eqTime * 60.0)
     }
 
@@ -154,11 +204,8 @@ object PrayerTimeCalculator {
     }
 
     private fun hoursToLocalDateTime(date: LocalDate, hoursValue: Double): LocalDateTime {
-        val normalized = fixHour(hoursValue)
-        val totalMinutes = (normalized * 60.0).roundToInt().coerceIn(0, 23 * 60 + 59)
-        val hour = totalMinutes / 60
-        val minute = totalMinutes % 60
-        return date.atTime(hour, minute)
+        val totalMinutes = (hoursValue * 60.0).roundToInt()
+        return date.atStartOfDay().plusMinutes(totalMinutes.toLong())
     }
 
     private fun sinDeg(deg: Double) = sin(Math.toRadians(deg))

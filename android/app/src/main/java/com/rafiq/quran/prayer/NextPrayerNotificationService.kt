@@ -61,7 +61,7 @@ class NextPrayerNotificationService : Service() {
 
         ensureChannel(this)
         // استدعاء startForeground فوراً وبشكل متزامن لمنع ForegroundServiceDidNotStartInTimeException
-        val quickNotification = buildNotification(this, PrayerSettings())
+        val quickNotification = buildNotification(this, cachedSettings ?: PrayerSettings())
         val started = startForegroundSafely(quickNotification)
         if (!started) {
             stopSelf()
@@ -91,6 +91,7 @@ class NextPrayerNotificationService : Service() {
         tickerJob?.cancel()
         tickerJob = scope.launch {
             prayerPreferences.prayerSettingsFlow.collectLatest { settings ->
+                cachedSettings = settings
                 if (!settings.showNextPrayerNotification) {
                     runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                     stopSelf()
@@ -101,11 +102,13 @@ class NextPrayerNotificationService : Service() {
                     ?: return@collectLatest
 
                 while (isActive) {
+                    val now = LocalDateTime.now()
                     runCatching {
-                        val notification = buildNotification(this@NextPrayerNotificationService, settings)
+                        val notification = buildNotification(this@NextPrayerNotificationService, settings, now)
                         notificationManager.notify(NOTIFICATION_ID, notification)
                     }
-                    delay(30_000L)
+                    val msUntilNextMinute = ((60 - now.second) * 1_000L).coerceIn(5_000L, 60_000L)
+                    delay(msUntilNextMinute)
                 }
             }
         }
@@ -123,12 +126,18 @@ class NextPrayerNotificationService : Service() {
         const val NEXT_PRAYER_CHANNEL_ID = "rafiq_next_prayer_ongoing_channel"
         const val NOTIFICATION_ID = 3105
 
+        @Volatile
+        var cachedSettings: PrayerSettings? = null
+
         fun refresh(
             context: Context,
             enabled: Boolean = true,
             settings: PrayerSettings? = null,
             fromBackground: Boolean = false
         ) {
+            if (settings != null) {
+                cachedSettings = settings
+            }
             if (!enabled) {
                 runCatching {
                     val stopIntent = Intent(context, NextPrayerNotificationService::class.java).apply {
@@ -148,10 +157,12 @@ class NextPrayerNotificationService : Service() {
                 if (!granted) return
             }
 
+            val resolvedSettings = settings ?: cachedSettings ?: PrayerSettings()
+
             // من الخلفية (مثل BroadcastReceiver بعد الإقلاع) نحدّث الإشعار مباشرة دون تشغيل FGS محظور
             if (fromBackground || (!RafiqApplication.isMainActivityResumed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)) {
                 runCatching {
-                    val notification = buildNotification(context, settings ?: PrayerSettings())
+                    val notification = buildNotification(context, resolvedSettings)
                     NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
                 }
                 return
@@ -164,7 +175,7 @@ class NextPrayerNotificationService : Service() {
                 .onFailure {
                     // بديل آمن إذا تعذر بدء Foreground Service
                     runCatching {
-                        val notification = buildNotification(context, settings ?: PrayerSettings())
+                        val notification = buildNotification(context, resolvedSettings)
                         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
                     }
                 }
@@ -185,9 +196,12 @@ class NextPrayerNotificationService : Service() {
             }
         }
 
-        fun buildNotification(context: Context, settings: PrayerSettings): Notification {
+        fun buildNotification(
+            context: Context,
+            settings: PrayerSettings,
+            now: LocalDateTime = LocalDateTime.now()
+        ): Notification {
             ensureChannel(context)
-            val now = LocalDateTime.now()
             val next = PrayerTimeCalculator.findNextPrayer(
                 latitude = settings.latitude,
                 longitude = settings.longitude,

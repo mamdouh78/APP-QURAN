@@ -19,6 +19,7 @@ import {
 import {
   compareLiveWordByWord,
   compareRecitationSession,
+  pickBestTranscriptHypothesis,
   RecitationSessionSummary,
 } from '../utils/quranComparator';
 
@@ -53,18 +54,26 @@ interface Props {
 
 type TargetMode = 'surah' | 'range' | 'page';
 
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  length: number;
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
 interface SpeechRecognitionEventLike {
   resultIndex: number;
-  results: ArrayLike<{
-    isFinal: boolean;
-    0: { transcript: string };
-  }>;
+  results: ArrayLike<SpeechRecognitionResultLike>;
 }
 
 interface SpeechRecognitionLike {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
+  maxAlternatives?: number;
   onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
   onerror: ((ev: { error: string }) => void) | null;
   onend: (() => void) | null;
@@ -108,6 +117,8 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
   const meterFrameRef = useRef<number | null>(null);
   const loadedSurahRef = useRef(loadedSurahAyahs);
   const loadedPageRef = useRef(loadedPageAyahs);
+  const targetAyahsRef = useRef<Array<{ surahName: string; numberInSurah: number; text: string }>>([]);
+  const revealedCountRef = useRef(0);
   loadedSurahRef.current = loadedSurahAyahs;
   loadedPageRef.current = loadedPageAyahs;
 
@@ -280,6 +291,7 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
     endAyah,
     selectedSurahEntry.nameAr,
   ]);
+  targetAyahsRef.current = targetAyahs;
 
   const combinedTranscript = useMemo(() => {
     return [finalTranscript.trim(), interimTranscript.trim()].filter(Boolean).join(' ');
@@ -290,6 +302,7 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
     () => compareLiveWordByWord(targetAyahs, combinedTranscript),
     [targetAyahs, combinedTranscript]
   );
+  revealedCountRef.current = liveProgress.revealedCount;
 
   const expectedWordsList = useMemo(
     () =>
@@ -350,32 +363,40 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
     recognition.lang = 'ar-SA';
     recognition.interimResults = true;
     recognition.continuous = true;
+    recognition.maxAlternatives = 3;
 
-    let lastSessionFinal = '';
+    let committedSegmentsCount = 0;
 
     recognition.onresult = (event) => {
-      let sessionFinal = '';
       let sessionInterim = '';
+      const newFinals: string[] = [];
+
       for (let i = 0; i < event.results.length; i++) {
         const res = event.results[i];
-        const chunk = (res[0]?.transcript ?? '').trim();
-        if (!chunk) continue;
         if (res.isFinal) {
-          sessionFinal += `${chunk} `;
+          if (i >= committedSegmentsCount) {
+            const alts: string[] = [];
+            for (let a = 0; a < Math.min(3, res.length || 1); a++) {
+              const t = (res[a]?.transcript ?? '').trim();
+              if (t) alts.push(t);
+            }
+            const chosen = pickBestTranscriptHypothesis(
+              targetAyahsRef.current,
+              alts,
+              revealedCountRef.current
+            );
+            if (chosen) newFinals.push(chosen);
+            committedSegmentsCount = i + 1;
+          }
         } else {
-          sessionInterim += `${chunk} `;
+          const chunk = (res[0]?.transcript ?? '').trim();
+          if (chunk) sessionInterim += `${chunk} `;
         }
       }
-      const trimmedFinal = sessionFinal.trim();
-      if (trimmedFinal && trimmedFinal !== lastSessionFinal) {
-        const delta =
-          lastSessionFinal && trimmedFinal.startsWith(lastSessionFinal)
-            ? trimmedFinal.slice(lastSessionFinal.length).trim()
-            : trimmedFinal;
-        lastSessionFinal = trimmedFinal;
-        if (delta) {
-          setFinalTranscript((prev) => [prev.trim(), delta].filter(Boolean).join(' '));
-        }
+
+      if (newFinals.length > 0) {
+        const delta = newFinals.join(' ');
+        setFinalTranscript((prev) => [prev.trim(), delta].filter(Boolean).join(' '));
       }
       setInterimTranscript(sessionInterim.trim());
     };
@@ -401,7 +422,7 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
           if (continuousActiveRef.current) {
             startRecognitionInstance();
           }
-        }, 180);
+        }, 100);
       } else {
         setIsListening(false);
         stopMicMeter();

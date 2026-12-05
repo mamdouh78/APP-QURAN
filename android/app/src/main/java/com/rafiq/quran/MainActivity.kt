@@ -60,6 +60,7 @@ import com.rafiq.quran.data.preferences.AppPreferencesDataStore
 import com.rafiq.quran.data.preferences.PrayerPreferencesDataStore
 import com.rafiq.quran.prayer.AdhanPlaybackService
 import com.rafiq.quran.prayer.AdhanRuntimeState
+import com.rafiq.quran.prayer.AdhanScheduler
 import com.rafiq.quran.prayer.NextPrayerNotificationService
 import com.rafiq.quran.sensors.AmbientLightMonitor
 import com.rafiq.quran.sensors.AmbientLightReading
@@ -69,6 +70,7 @@ import com.rafiq.quran.update.AppUpdateChecker
 import com.rafiq.quran.update.UpdateInfo
 import com.rafiq.quran.update.UpdateInstallResult
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -80,6 +82,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var prayerPreferences: PrayerPreferencesDataStore
+
+    @Inject
+    lateinit var adhanScheduler: AdhanScheduler
 
     @Inject
     lateinit var ambientLightMonitor: AmbientLightMonitor
@@ -123,13 +128,29 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
-                prayerPreferences.prayerSettingsFlow.collect { settings ->
-                    NextPrayerNotificationService.refresh(
-                        context = this@MainActivity,
-                        enabled = settings.showNextPrayerNotification,
-                        settings = settings
-                    )
-                }
+                prayerPreferences.prayerSettingsFlow
+                    .distinctUntilChanged { old, new ->
+                        old.latitude == new.latitude &&
+                            old.longitude == new.longitude &&
+                            old.cityNameAr == new.cityNameAr &&
+                            old.calculationMethod == new.calculationMethod &&
+                            old.manualOffsetsMinutes == new.manualOffsetsMinutes &&
+                            old.enabledPrayers == new.enabledPrayers &&
+                            old.prayerMuezzinIds == new.prayerMuezzinIds &&
+                            old.shortTwoTakbirsOnly == new.shortTwoTakbirsOnly &&
+                            old.flipToSilenceEnabled == new.flipToSilenceEnabled &&
+                            old.flashWithAdhanEnabled == new.flashWithAdhanEnabled &&
+                            old.vibrateWithAdhanEnabled == new.vibrateWithAdhanEnabled &&
+                            old.showNextPrayerNotification == new.showNextPrayerNotification
+                    }
+                    .collect { settings ->
+                        adhanScheduler.scheduleNextPrayer(settings)
+                        NextPrayerNotificationService.refresh(
+                            context = this@MainActivity,
+                            enabled = settings.showNextPrayerNotification,
+                            settings = settings
+                        )
+                    }
             }
 
             LaunchedEffect(userPrefs.autoNightModeEnabled, ambientReading.lux, userPrefs.autoNightLuxThreshold) {

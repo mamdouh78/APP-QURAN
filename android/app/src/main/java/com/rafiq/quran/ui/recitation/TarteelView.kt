@@ -139,7 +139,14 @@ fun TarteelView(
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
-                            if (progress.errorCount > 0) {
+                            if (progress.isCompleted) {
+                                Text(
+                                    text = if (progress.errorCount == 0) "✓ إتقان تام" else "✓ اكتمل التسميع",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF16A34A),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            } else if (progress.errorCount > 0) {
                                 Text(
                                     text = "أخطاء: ${progress.errorCount}",
                                     style = MaterialTheme.typography.labelSmall,

@@ -23,14 +23,19 @@ class AdhanScheduler @Inject constructor(
 
     fun scheduleNextPrayer(settings: PrayerSettings) {
         if (alarmManager == null) return
+        if (settings.enabledPrayers.none { it.isAdhanEligible }) {
+            cancelScheduledAdhan()
+            return
+        }
         val nextPrayer = PrayerTimeCalculator.findNextPrayer(
             latitude = settings.latitude,
             longitude = settings.longitude,
             method = settings.calculationMethod,
-            offsetsMinutes = settings.manualOffsetsMinutes
+            offsetsMinutes = settings.manualOffsetsMinutes,
+            enabledPrayers = settings.enabledPrayers
         )
 
-        if (!settings.enabledPrayers.contains(nextPrayer.type)) {
+        if (!nextPrayer.type.isAdhanEligible || !settings.enabledPrayers.contains(nextPrayer.type)) {
             cancelScheduledAdhan()
             return
         }
