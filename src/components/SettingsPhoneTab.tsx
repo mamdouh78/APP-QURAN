@@ -414,7 +414,11 @@ export function SettingsPhoneTab({
           </span>
         </div>
         <div className={`text-[11px] ${palette.muted}`}>
-          يتيح مصحف المدينة المنورة المصور (15 سطر) ثبات مكان الكلمات والآيات تماماً مثل المصحف الورقي دون أي اختلاف مهما كبرت أو صغرت الشاشة.
+          يُحفظ اختيارك للمصحف تلقائياً وبشكل دائم. ويتيح مصحف المدينة المنورة المصور (15 سطر) ثبات مكان الكلمات والآيات تماماً مثل المصحف الورقي.
+        </div>
+        <div className="rounded-lg px-2.5 py-1.5 bg-amber-500/10 border border-amber-500/25 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+          المصحف المفعّل الآن:{' '}
+          {APPROVED_MUSHAF_EDITIONS.find((e) => e.id === mushafEdition)?.name}
         </div>
         <div className="space-y-1.5">
           {APPROVED_MUSHAF_EDITIONS.map((ed) => {

@@ -180,23 +180,10 @@ fun FavoritesLibraryScreen(
         engineRef = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 engineRef?.let {
-                    AudioBoostController.configureTtsAudio(it)
-                    val res = it.setLanguage(Locale("ar"))
-                    if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                        ttsError = "حزمة النطق العربي غير مثبتة على الجهاز"
+                    val (supported, errMsg) = AudioBoostController.configureArabicMaleTts(it)
+                    if (!supported) {
+                        ttsError = errMsg
                     }
-                    try {
-                        val availableVoices = it.voices
-                        val maleVoice = availableVoices?.firstOrNull { v ->
-                            val locStr = v.locale?.language?.lowercase().orEmpty()
-                            val nameStr = v.name?.lowercase().orEmpty()
-                            locStr.startsWith("ar") && (nameStr.contains("male") || nameStr.contains("maged") || nameStr.contains("tarik") || nameStr.contains("hamed") || nameStr.contains("fahd") || nameStr.contains("naif") || nameStr.contains("salim") || nameStr.contains("mohamed") || nameStr.contains("zayd") || nameStr.contains("hussain") || !nameStr.contains("female"))
-                        } ?: availableVoices?.firstOrNull { v -> v.locale?.language?.lowercase().orEmpty().startsWith("ar") }
-                        if (maleVoice != null) {
-                            it.voice = maleVoice
-                        }
-                    } catch (_: Exception) {}
-                    it.setPitch(0.88f)
                 }
             }
         }
@@ -224,9 +211,11 @@ fun FavoritesLibraryScreen(
     fun speakTafsir(key: String, text: String, rate: Float = speechSpeed) {
         viewModel.pauseAudioForTafsir()
         AudioBoostController.ensureAudibleStreamFloor(context, AudioManager.STREAM_MUSIC, 0.90f)
+        AudioBoostController.configureArabicMaleTts(tts)
         tts.setSpeechRate(rate)
+        val speechText = AudioBoostController.prepareArabicSpeechText(text)
         val result = tts.speak(
-            text,
+            speechText,
             TextToSpeech.QUEUE_FLUSH,
             AudioBoostController.createTtsFullVolumeParams(),
             "fav_tafsir_${UUID.randomUUID()}"

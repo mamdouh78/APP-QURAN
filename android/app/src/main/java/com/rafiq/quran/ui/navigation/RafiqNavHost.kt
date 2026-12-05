@@ -84,7 +84,7 @@ fun RafiqNavHost() {
             moreSubTab = MoreSubTab.MENU
         }
         navController.navigate(route.route) {
-            popUpTo(RafiqRoute.MUSHAF.route) { saveState = true }
+            popUpTo(RafiqRoute.HOME.route) { saveState = true }
             launchSingleTop = true
             restoreState = true
         }
@@ -123,7 +123,7 @@ fun RafiqNavHost() {
                 composable(SPLASH_ROUTE) {
                     SplashScreen(
                         onSplashFinished = {
-                            navController.navigate(RafiqRoute.MUSHAF.route) {
+                            navController.navigate(RafiqRoute.HOME.route) {
                                 popUpTo(SPLASH_ROUTE) { inclusive = true }
                                 launchSingleTop = true
                             }

@@ -71,6 +71,7 @@ enum class RepeatMode {
 data class RepeatConfig(
     val isAutoPlayNextEnabled: Boolean = true,
     val repeatMode: RepeatMode = RepeatMode.OFF,
+    val repeatSurahNumber: Int? = null,
     val repeatStartAyah: Int = 1,
     val repeatEndAyah: Int = 5,
     val repeatCountTarget: Int = 3,
@@ -320,8 +321,9 @@ class MushafViewModel @Inject constructor(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.Eagerly,
         initialValue = MushafUiState(
+            preferences = preferencesDataStore.getInitialPreferencesSync(),
             surahDirectory = allSurahDirectory,
             qaris = allQaris,
             selectedQari = allQaris.firstOrNull(),
@@ -439,12 +441,16 @@ class MushafViewModel @Inject constructor(
         }
 
         if (cfg.repeatMode != RepeatMode.OFF) {
+            val repeatSurah = cfg.repeatSurahNumber ?: currentSurah
+            val repeatMaxAyahs = allSurahDirectory.firstOrNull { it.number == repeatSurah }?.ayahCount ?: maxAyahs
+            val repeatSurahName = allSurahDirectory.firstOrNull { it.number == repeatSurah }?.nameAr ?: pageData.primarySurahNameAr
+
             if (cfg.repeatCountTarget == -1 || cfg.currentRepeatCount < cfg.repeatCountTarget - 1) {
                 _repeatConfig.update { it.copy(currentRepeatCount = it.currentRepeatCount + 1) }
                 if (cfg.repeatMode == RepeatMode.REPEAT_AYAH) {
-                    playAyahRange(currentSurah, cfg.repeatStartAyah, cfg.repeatEndAyah)
+                    playAyahRange(repeatSurah, cfg.repeatStartAyah, cfg.repeatEndAyah)
                 } else {
-                    playSurah(currentSurah, 1)
+                    playSurah(repeatSurah, 1)
                 }
                 return
             } else {
@@ -455,13 +461,19 @@ class MushafViewModel @Inject constructor(
                 }
                 // التكملة بعد انتهاء عدد التكرار
                 if (cfg.repeatMode == RepeatMode.REPEAT_AYAH) {
-                    val safeEnd = cfg.repeatEndAyah.coerceIn(1, maxAyahs)
-                    if (safeEnd < maxAyahs) {
+                    val safeEnd = cfg.repeatEndAyah.coerceIn(1, repeatMaxAyahs)
+                    if (safeEnd < repeatMaxAyahs) {
                         isPlayingContinuationTail = true
-                        playAyahRange(currentSurah, safeEnd + 1, maxAyahs)
-                        _statusMessage.value = "اكتمل التكرار — جاري إكمال باقي سورة ${pageData.primarySurahNameAr}"
+                        playAyahRange(repeatSurah, safeEnd + 1, repeatMaxAyahs)
+                        _statusMessage.value = "اكتمل التكرار — جاري إكمال باقي سورة $repeatSurahName"
                         return
                     }
+                }
+                if (cfg.isAutoPlayNextEnabled && repeatSurah < 114) {
+                    val nextSurah = repeatSurah + 1
+                    jumpToPage(repository.getSurahStartPage(nextSurah))
+                    playSurah(nextSurah)
+                    return
                 }
             }
         }
@@ -484,12 +496,31 @@ class MushafViewModel @Inject constructor(
         _repeatConfig.update { it.copy(continueAfterRepeat = enabled) }
     }
 
+    fun prepareRepeatForAyah(ayah: MushafPageAyah) {
+        isPlayingContinuationTail = false
+        val maxAyahs = allSurahDirectory.firstOrNull { it.number == ayah.surahNumber }?.ayahCount ?: ayah.numberInSurah
+        val safeAyah = ayah.numberInSurah.coerceIn(1, maxAyahs)
+        _repeatConfig.update {
+            it.copy(
+                repeatMode = RepeatMode.REPEAT_AYAH,
+                repeatSurahNumber = ayah.surahNumber,
+                repeatStartAyah = safeAyah,
+                repeatEndAyah = safeAyah,
+                currentRepeatCount = 0
+            )
+        }
+    }
+
     fun setRepeatMode(mode: RepeatMode) {
         isPlayingContinuationTail = false
-        val maxAyahs = uiState.value.currentSurahAyahCount
+        val targetedSurah = if (mode == RepeatMode.OFF) null else _repeatConfig.value.repeatSurahNumber
+        val maxAyahs = targetedSurah?.let { num ->
+            allSurahDirectory.firstOrNull { it.number == num }?.ayahCount
+        } ?: uiState.value.currentSurahAyahCount
         _repeatConfig.update {
             it.copy(
                 repeatMode = mode,
+                repeatSurahNumber = targetedSurah,
                 currentRepeatCount = 0,
                 repeatStartAyah = it.repeatStartAyah.coerceIn(1, maxAyahs),
                 repeatEndAyah = it.repeatEndAyah.coerceIn(it.repeatStartAyah.coerceIn(1, maxAyahs), maxAyahs)
@@ -502,7 +533,10 @@ class MushafViewModel @Inject constructor(
     }
 
     fun setRepeatAyahRange(startAyah: Int, endAyah: Int) {
-        val maxAyahs = uiState.value.currentSurahAyahCount
+        val targetedSurah = _repeatConfig.value.repeatSurahNumber
+        val maxAyahs = targetedSurah?.let { num ->
+            allSurahDirectory.firstOrNull { it.number == num }?.ayahCount
+        } ?: uiState.value.currentSurahAyahCount
         val safeStart = startAyah.coerceIn(1, maxAyahs)
         val safeEnd = endAyah.coerceIn(safeStart, maxAyahs)
         _repeatConfig.update {
@@ -608,9 +642,17 @@ class MushafViewModel @Inject constructor(
 
         // مزامنة حدود الآيات المتاحة عند تغيير الصفحة
         _repeatConfig.update { cfg ->
-            val clampedStart = cfg.repeatStartAyah.coerceIn(1, maxAyahs)
-            val clampedEnd = cfg.repeatEndAyah.coerceIn(clampedStart, maxAyahs)
-            cfg.copy(repeatStartAyah = clampedStart, repeatEndAyah = clampedEnd)
+            if (cfg.repeatMode != RepeatMode.OFF && cfg.repeatSurahNumber != null) {
+                cfg
+            } else {
+                val clampedStart = cfg.repeatStartAyah.coerceIn(1, maxAyahs)
+                val clampedEnd = cfg.repeatEndAyah.coerceIn(clampedStart, maxAyahs)
+                cfg.copy(
+                    repeatSurahNumber = null,
+                    repeatStartAyah = clampedStart,
+                    repeatEndAyah = clampedEnd
+                )
+            }
         }
 
         if (saveToDataStore) {
@@ -1080,10 +1122,14 @@ class MushafViewModel @Inject constructor(
             return
         }
 
+        val repeatSurah = state.repeatConfig.repeatSurahNumber ?: surahNumber
         _repeatConfig.update { it.copy(currentRepeatCount = 0) }
         if (state.repeatMode == RepeatMode.REPEAT_AYAH) {
             isPlayingContinuationTail = false
-            playAyahRange(surahNumber, state.repeatStartAyah, state.repeatEndAyah)
+            playAyahRange(repeatSurah, state.repeatStartAyah, state.repeatEndAyah)
+        } else if (state.repeatMode == RepeatMode.REPEAT_SURAH) {
+            isPlayingContinuationTail = false
+            playSurah(repeatSurah, 1)
         } else {
             val startAyah = pageData.ayahs.firstOrNull { it.surahNumber == surahNumber }?.numberInSurah ?: 1
             playSurah(surahNumber, startAyah)
@@ -1142,10 +1188,8 @@ class MushafViewModel @Inject constructor(
     }
 
     fun setMushafEdition(edition: MushafEdition) {
-        viewModelScope.launch {
-            preferencesDataStore.setMushafEdition(edition)
-            _statusMessage.value = "تم التبديل إلى: ${edition.titleAr}"
-        }
+        preferencesDataStore.saveMushafEditionImmediately(edition)
+        _statusMessage.value = "تم التبديل إلى: ${edition.titleAr}"
     }
 
     fun clearStatusMessage() {

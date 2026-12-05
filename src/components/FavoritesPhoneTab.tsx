@@ -104,6 +104,26 @@ export function loadFavoriteAyahs(): FavoriteAyahItem[] {
   }
 }
 
+export function prepareArabicSpeechText(rawText: string): string {
+  if (!rawText) return '';
+  return rawText
+    .replace(/\uFDFA/g, ' صلى الله عليه وسلم ')
+    .replace(/\uFDFB/g, ' جل جلاله ')
+    .replace(/﴿\s*[0-9٠-٩]+\s*﴾/g, ' ، ')
+    .replace(/[ٱٲٳ]/g, 'ا')
+    .replace(/ـ\u0670/g, 'ا')
+    .replace(/ى[\u064E\u0670]+/g, 'ى')
+    .replace(/و\u0670/g, 'ا')
+    .replace(/([ءأ])\u064E?\u0670?ا/g, 'آ')
+    .replace(/\u0670/g, 'ا')
+    .replace(/[ـ﴿﴾❁«»•۞۩]/g, ' ')
+    .replace(/[—–]/g, '،')
+    .replace(/[\u06D6-\u06ED\u0653-\u065F]/g, '')
+    .replace(/[\r\n]+/g, ' . ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function useArabicTafsirSpeech(onBeforeSpeak?: () => void) {
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [isPaused, setIsPaused] = useState(false);
@@ -112,6 +132,23 @@ export function useArabicTafsirSpeech(onBeforeSpeak?: () => void) {
   const activeIdRef = useRef<string | null>(null);
   const activeTextRef = useRef<string>('');
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const refreshVoices = () => {
+      try {
+        voicesRef.current = window.speechSynthesis.getVoices();
+      } catch {
+        // ignore
+      }
+    };
+    refreshVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener?.('voiceschanged', refreshVoices);
+    };
+  }, []);
 
   const stop = useCallback(() => {
     activeIdRef.current = null;
@@ -135,25 +172,32 @@ export function useArabicTafsirSpeech(onBeforeSpeak?: () => void) {
         !('speechSynthesis' in window) ||
         typeof SpeechSynthesisUtterance === 'undefined'
       ) {
-        setSpeechStatus('القراءة الصوتية للتفسير غير مدعومة في هذا المتصفح، وتعمل على أندرويد بصوت رجل عبر TextToSpeech.');
+        setSpeechStatus('القراءة الصوتية غير مدعومة في هذا المتصفح، وتعمل على أندرويد بصوت رجالي واضح ونطق عربي سليم عبر TextToSpeech.');
         return;
       }
 
       try {
         window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'ar-SA';
+        const cleanSpeechText = prepareArabicSpeechText(text);
+        const utterance = new SpeechSynthesisUtterance(cleanSpeechText || text);
         utterance.rate = rateOverride ?? speechRate;
-        utterance.pitch = 0.72; // Deep masculine voice pitch
 
-        const voices = window.speechSynthesis.getVoices();
+        const currentVoices = window.speechSynthesis.getVoices();
+        const voices = currentVoices.length > 0 ? currentVoices : voicesRef.current;
         const maleArabicKeywords = [
+          'ard-local',
+          'ard-network',
+          'are-local',
+          'are-network',
           'male',
           'maged',
+          'majed',
           'tarik',
+          'tariq',
           'hamed',
           'fahd',
           'naif',
+          'nawwaf',
           'salim',
           'mohamed',
           'zayd',
@@ -163,36 +207,48 @@ export function useArabicTafsirSpeech(onBeforeSpeak?: () => void) {
           'jamal',
           'omar',
           'basil',
+          'khalid',
         ];
         const femaleKeywords = [
+          'arc-local',
+          'arc-network',
+          'arz-local',
+          'arz-network',
           'female',
           'zeina',
           'hoda',
           'salma',
           'laila',
+          'layla',
           'amira',
           'fatima',
           'rana',
           'zariyah',
+          'mariam',
+          'noura',
+          'sara',
+          'nada',
+          'maya',
+          'farah',
           'woman',
           'girl',
         ];
+        const arVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('ar'));
+        const confirmedMaleVoice = arVoices.find((v) =>
+          maleArabicKeywords.some((k) => v.name.toLowerCase().includes(k))
+        );
         const arabicVoice =
-          voices.find((v) => {
-            const lang = v.lang.toLowerCase();
-            const name = v.name.toLowerCase();
-            return lang.startsWith('ar') && maleArabicKeywords.some((k) => name.includes(k));
-          }) ||
-          voices.find((v) => {
-            const lang = v.lang.toLowerCase();
-            const name = v.name.toLowerCase();
-            return lang.startsWith('ar') && !femaleKeywords.some((k) => name.includes(k));
-          }) ||
-          voices.find((v) => v.lang.toLowerCase().startsWith('ar'));
+          confirmedMaleVoice ||
+          arVoices.find((v) => !femaleKeywords.some((k) => v.name.toLowerCase().includes(k))) ||
+          arVoices[0];
 
         if (arabicVoice) {
           utterance.voice = arabicVoice;
+          utterance.lang = arabicVoice.lang || 'ar-SA';
+        } else {
+          utterance.lang = 'ar-SA';
         }
+        utterance.pitch = confirmedMaleVoice ? 0.90 : 0.78;
 
         activeIdRef.current = id;
         activeTextRef.current = text;
@@ -563,7 +619,7 @@ export function FavoritesPhoneTab({
                           {speech.speakingId === `book_${currentSection.id}` &&
                           speech.isPaused
                             ? 'استئناف القراءة'
-                            : 'استماع للباب (صوت رجل)'}
+                            : 'استماع للباب'}
                         </span>
                       </>
                     )}
@@ -846,7 +902,7 @@ export function FavoritesPhoneTab({
                         <span>
                           {isSpeakingBrowse && speech.isPaused
                             ? 'استئناف'
-                            : 'استماع (صوت رجل)'}
+                            : 'استماع'}
                         </span>
                       </>
                     )}
@@ -1024,7 +1080,7 @@ export function FavoritesPhoneTab({
                                 <span>
                                   {isSpeaking && speech.isPaused
                                     ? 'استئناف'
-                                    : 'استماع (صوت رجل)'}
+                                    : 'استماع'}
                                 </span>
                               </>
                             )}

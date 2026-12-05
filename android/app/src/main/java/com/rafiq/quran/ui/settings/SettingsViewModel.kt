@@ -104,8 +104,9 @@ class SettingsViewModel @Inject constructor(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.Eagerly,
         initialValue = SettingsUiState(
+            userPrefs = appPreferences.getInitialPreferencesSync(),
             tafsirBooks = repository.getTafsirBooks(),
             ambientLight = AmbientLightReading(hasSensor = ambientLightMonitor.hasLightSensor())
         )
@@ -142,7 +143,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setMushafEdition(edition: MushafEdition) {
-        viewModelScope.launch { appPreferences.setMushafEdition(edition) }
+        appPreferences.saveMushafEditionImmediately(edition)
     }
 
     fun setAutoNightModeEnabled(enabled: Boolean) {

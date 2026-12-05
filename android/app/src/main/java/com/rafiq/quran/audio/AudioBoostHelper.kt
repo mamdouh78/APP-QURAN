@@ -8,6 +8,8 @@ import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -109,6 +111,65 @@ class AudioBoostController(
         const val DEFAULT_MEDIA_GAIN_MB = 1750 // +17.5 dB تعلية قوية ونقية للتلاوات والراديو والمعاينة
         const val ADHAN_BOOST_GAIN_MB = 2400 // +24.0 dB تعلية قصوى للأذان مع حامي منع التشويش
 
+        private val MALE_ARABIC_VOICE_HINTS = listOf(
+            "ard-local",
+            "ard-network",
+            "are-local",
+            "are-network",
+            "#male",
+            "male_",
+            "-male",
+            "_male",
+            "male",
+            "maged",
+            "majed",
+            "tarik",
+            "tariq",
+            "hamed",
+            "fahd",
+            "naif",
+            "nawwaf",
+            "salim",
+            "mohamed",
+            "zayd",
+            "hussain",
+            "shakir",
+            "hamdan",
+            "jamal",
+            "omar",
+            "basil",
+            "khalid"
+        )
+
+        private val FEMALE_ARABIC_VOICE_HINTS = listOf(
+            "arc-local",
+            "arc-network",
+            "arz-local",
+            "arz-network",
+            "#female",
+            "female_",
+            "-female",
+            "_female",
+            "female",
+            "woman",
+            "girl",
+            "laila",
+            "layla",
+            "zeina",
+            "hoda",
+            "salma",
+            "amira",
+            "fatima",
+            "rana",
+            "zariyah",
+            "mariam",
+            "noura",
+            "sara",
+            "nada",
+            "maya",
+            "farah"
+        )
+
         fun ensureAudibleStreamFloor(
             context: Context,
             streamType: Int = AudioManager.STREAM_MUSIC,
@@ -134,6 +195,129 @@ class AudioBoostController(
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
+            }
+        }
+
+        fun prepareArabicSpeechText(rawText: String): String {
+            if (rawText.isBlank()) return ""
+            var text = rawText
+                .replace("\uFDFA", " صلى الله عليه وسلم ")
+                .replace("\uFDFB", " جل جلاله ")
+                .replace(Regex("﴿\\s*[0-9٠-٩]+\\s*﴾"), " ، ")
+                .replace("ٱ", "ا")
+                .replace("ٲ", "ا")
+                .replace("ٳ", "ا")
+                .replace("ـ\u0670", "ا")
+                .replace(Regex("ى[\u064E\u0670]+"), "ى")
+                .replace(Regex("و\u0670"), "ا")
+                .replace(Regex("([ءأ])\u064E?\u0670?ا"), "آ")
+                .replace("\u0670", "ا")
+                .replace('ـ', ' ')
+                .replace('﴿', ' ')
+                .replace('﴾', ' ')
+                .replace('❁', ' ')
+                .replace('«', ' ')
+                .replace('»', ' ')
+                .replace('•', ' ')
+                .replace('۞', ' ')
+                .replace('۩', ' ')
+                .replace('—', '،')
+                .replace('–', '،')
+
+            val cleaned = buildString(text.length) {
+                for (ch in text) {
+                    if (ch in '\u06D6'..'\u06ED' || ch in '\u0653'..'\u065F') {
+                        continue
+                    }
+                    append(ch)
+                }
+            }
+            return cleaned
+                .replace(Regex("[\\r\\n]+"), " . ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+        }
+
+        fun configureArabicMaleTts(tts: TextToSpeech): Pair<Boolean, String?> {
+            configureTtsAudio(tts)
+            val candidateLocales = listOf(
+                Locale("ar", "SA"),
+                Locale("ar", "EG"),
+                Locale("ar", "AE"),
+                Locale("ar")
+            )
+            var supportedLocale: Locale? = null
+            for (loc in candidateLocales) {
+                val res = runCatching { tts.setLanguage(loc) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+                if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                    supportedLocale = loc
+                    break
+                }
+            }
+
+            var isConfirmedMale = false
+            runCatching {
+                val arabicVoices = tts.voices
+                    ?.filter { it.locale?.language?.lowercase()?.startsWith("ar") == true }
+                    .orEmpty()
+
+                fun scoreVoice(v: Voice): Int {
+                    val features = v.features.orEmpty()
+                    if (features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
+                        return -5000
+                    }
+                    val nameLower = v.name?.lowercase().orEmpty()
+                    if (FEMALE_ARABIC_VOICE_HINTS.any { nameLower.contains(it) }) {
+                        return -1000
+                    }
+                    var score = 0
+                    if (MALE_ARABIC_VOICE_HINTS.any { nameLower.contains(it) }) {
+                        score += 500
+                    }
+                    if (!v.isNetworkConnectionRequired) {
+                        score += 100
+                    }
+                    when (v.locale?.country?.lowercase().orEmpty()) {
+                        "sa", "xa" -> score += 45
+                        "eg" -> score += 30
+                    }
+                    if (v.quality >= Voice.QUALITY_HIGH) {
+                        score += 20
+                    }
+                    return score
+                }
+
+                val chosenVoice = arabicVoices
+                    .filter { scoreVoice(it) > -1000 }
+                    .maxByOrNull { scoreVoice(it) }
+                    ?: arabicVoices
+                        .filter { !it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+                        .maxByOrNull { scoreVoice(it) }
+
+                if (chosenVoice != null) {
+                    chosenVoice.locale?.let { loc ->
+                        val res = tts.setLanguage(loc)
+                        if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                            supportedLocale = loc
+                        }
+                    }
+                    tts.voice = chosenVoice
+                    val chosenName = chosenVoice.name?.lowercase().orEmpty()
+                    isConfirmedMale = MALE_ARABIC_VOICE_HINTS.any { chosenName.contains(it) }
+                } else if (supportedLocale != null) {
+                    tts.setLanguage(supportedLocale)
+                }
+            }
+
+            runCatching {
+                // عند توفر صوت رجالي حقيقي نحافظ على طبقة قريبة من الطبيعية لسلامة مخارج الحروف، وفي غيره نخفض الطبقة
+                tts.setPitch(if (isConfirmedMale) 0.92f else 0.78f)
+            }
+
+            return if (supportedLocale != null) {
+                true to null
+            } else {
+                false to "قد يتطلب النطق العربي السليم تفعيل حزمة اللغة العربية في إعدادات تحويل النص إلى كلام بالجهاز"
             }
         }
 

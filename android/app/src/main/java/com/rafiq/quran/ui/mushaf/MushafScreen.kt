@@ -209,9 +209,14 @@ fun MushafScreen(
     var showRepeatSheet by remember { mutableStateOf(false) }
     var showKhatmahSheet by remember { mutableStateOf(false) }
     var pageActionTarget by remember { mutableStateOf<MushafPageData?>(null) }
+    var quickActionAyah by remember { mutableStateOf<MushafPageAyah?>(null) }
     var controlsInteractionTick by remember { mutableIntStateOf(0) }
     val activeEdition = state.preferences.mushafEdition
     val controlsVisible = !state.isFullScreen
+
+    LaunchedEffect(state.currentPage) {
+        quickActionAyah = null
+    }
 
     fun bumpControlsTimer() {
         controlsInteractionTick++
@@ -229,6 +234,7 @@ fun MushafScreen(
         showRepeatSheet ||
         showKhatmahSheet ||
         pageActionTarget != null ||
+        quickActionAyah != null ||
         state.selectedAyahForSheet != null
 
     LaunchedEffect(controlsVisible, controlsInteractionTick, anyModalOpen) {
@@ -389,7 +395,7 @@ fun MushafScreen(
             var pageData by remember(pageNumber, state.mushafDownloadState.isFullMushafDownloaded) {
                 mutableStateOf(viewModel.getPageData(pageNumber))
             }
-            var madinahLines by remember(pageNumber) {
+            var madinahLines by remember(pageNumber, activeEdition) {
                 mutableStateOf<List<MadinahPageLine>?>(null)
             }
             var isEditionLoading by remember(pageNumber, activeEdition) {
@@ -497,6 +503,7 @@ fun MushafScreen(
                     playingSurah = state.playingSurahNumber,
                     playingAyah = state.playingAyahNumber,
                     isPlaying = state.isPlaying,
+                    selectedAyahKey = quickActionAyah?.let { it.surahNumber to it.numberInSurah },
                     controlsVisible = controlsVisible,
                     islamicPatternEnabled = state.preferences.islamicPatternEnabled,
                     islamicPatternStyle = state.preferences.islamicPatternStyle,
@@ -512,9 +519,9 @@ fun MushafScreen(
                         bumpControlsTimer()
                         pageActionTarget = pageData
                     },
-                    onSelectAyahForTafsir = { ayah ->
+                    onSelectAyahForQuickActions = { ayah ->
                         bumpControlsTimer()
-                        viewModel.openTafsirForAyah(ayah)
+                        quickActionAyah = ayah
                     }
                 )
 
@@ -977,6 +984,171 @@ fun MushafScreen(
                 .padding(bottom = if (controlsVisible) overlayBottomNavPadding + 72.dp else 16.dp)
                 .zIndex(12f)
         )
+
+        // بطاقة خيارات الآية السريعة عند الضغط على أي آية (تشغيل | تكرار | تفسير)
+        AnimatedVisibility(
+            visible = quickActionAyah != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(20f)
+        ) {
+            quickActionAyah?.let { tappedAyah ->
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.36f))
+                        .clickable { quickActionAyah = null }
+                        .padding(horizontal = 24.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 12.dp,
+                        tonalElevation = 6.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                Color(0xFF9E7B3A).copy(alpha = 0.45f),
+                                RoundedCornerShape(22.dp)
+                            )
+                            .clickable(enabled = false) {}
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "سورة ${tappedAyah.surahNameAr} · الآية ${tappedAyah.numberInSurah}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                IconButton(
+                                    onClick = { quickActionAyah = null },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "إغلاق",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = tappedAyah.textUthmani,
+                                    fontFamily = mushafTypography.fontFamily,
+                                    fontSize = 15.sp,
+                                    lineHeight = 26.sp,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        quickActionAyah = null
+                                        viewModel.playFromAyah(tappedAyah.surahNumber, tappedAyah.numberInSurah)
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = "تشغيل",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = "تشغيل",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        quickActionAyah = null
+                                        viewModel.prepareRepeatForAyah(tappedAyah)
+                                        showRepeatSheet = true
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Repeat,
+                                            contentDescription = "تكرار",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = "تكرار",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        quickActionAyah = null
+                                        viewModel.openTafsirForAyah(tappedAyah)
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MenuBook,
+                                            contentDescription = "تفسير",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = "تفسير",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // ورقة خيارات التكرار (الآيات أو السورة كاملة + التكملة بعد التكرار + التشغيل التلقائي للسورة التالية)
@@ -1039,9 +1211,16 @@ fun MushafScreen(
                     )
                 }
 
+                val activeRepeatSurahItem = state.repeatConfig.repeatSurahNumber?.let { targetNum ->
+                    state.surahDirectory.firstOrNull { it.number == targetNum }
+                }
+                val activeRepeatSurahNumber = activeRepeatSurahItem?.number ?: currentPageData.primarySurahNumber
+                val activeRepeatSurahNameAr = activeRepeatSurahItem?.nameAr ?: currentPageData.primarySurahNameAr
+                val activeRepeatSurahAyahCount = activeRepeatSurahItem?.ayahCount ?: state.currentSurahAyahCount
+
                 if (state.repeatMode == RepeatMode.REPEAT_AYAH) {
                     Text(
-                        text = "تحديد الآيات في سورة ${currentPageData.primarySurahNameAr} (١ إلى ${state.currentSurahAyahCount})",
+                        text = "تحديد الآيات في سورة $activeRepeatSurahNameAr (١ إلى $activeRepeatSurahAyahCount)",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -1181,10 +1360,12 @@ fun MushafScreen(
                                     viewModel.togglePlayPause()
                                 } else if (state.repeatMode == RepeatMode.REPEAT_AYAH) {
                                     viewModel.playAyahRange(
-                                        currentPageData.primarySurahNumber,
+                                        activeRepeatSurahNumber,
                                         state.repeatStartAyah,
                                         state.repeatEndAyah
                                     )
+                                } else if (state.repeatMode == RepeatMode.REPEAT_SURAH) {
+                                    viewModel.playSurah(activeRepeatSurahNumber, 1)
                                 }
                             },
                             modifier = Modifier.weight(1f)
@@ -2270,6 +2451,7 @@ private fun MushafPrintedPageView(
     playingSurah: Int?,
     playingAyah: Int?,
     isPlaying: Boolean,
+    selectedAyahKey: Pair<Int, Int>?,
     controlsVisible: Boolean,
     islamicPatternEnabled: Boolean,
     islamicPatternStyle: IslamicPatternStyle,
@@ -2279,7 +2461,7 @@ private fun MushafPrintedPageView(
     onDownloadFullMushaf: () -> Unit,
     onTogglePageBookmark: () -> Unit,
     onAyahOptionsRequested: () -> Unit,
-    onSelectAyahForTafsir: (MushafPageAyah) -> Unit
+    onSelectAyahForQuickActions: (MushafPageAyah) -> Unit
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -2636,11 +2818,13 @@ private fun MushafPrintedPageView(
                                                     val isPlayingWord = isPlaying &&
                                                         playingSurah == w.surahNumber &&
                                                         playingAyah == w.ayahNumber
+                                                    val isQuickSelectedWord = selectedAyahKey == (w.surahNumber to w.ayahNumber)
                                                     val isWordBookmarked = (w.surahNumber to w.ayahNumber) in bookmarkedAyahKeys ||
                                                         (savedSurah == w.surahNumber && savedAyah == w.ayahNumber)
 
                                                     val wordBg = when {
                                                         isPlayingWord -> Color(0xFFF59E0B).copy(alpha = 0.34f)
+                                                        isQuickSelectedWord -> Color(0xFF059669).copy(alpha = 0.22f)
                                                         isWordBookmarked -> Color(0xFFD97706).copy(alpha = 0.16f)
                                                         else -> Color.Transparent
                                                     }
@@ -2672,16 +2856,12 @@ private fun MushafPrintedPageView(
                                                             .clip(RoundedCornerShape(4.dp))
                                                             .background(wordBg)
                                                             .clickable {
-                                                                if (!controlsVisible) {
-                                                                    onRevealControls()
-                                                                    return@clickable
-                                                                }
                                                                 val matchAyah = pageData.ayahs.firstOrNull {
                                                                     it.surahNumber == w.surahNumber &&
                                                                         it.numberInSurah == w.ayahNumber
                                                                 }
                                                                 if (matchAyah != null) {
-                                                                    onSelectAyahForTafsir(matchAyah)
+                                                                    onSelectAyahForQuickActions(matchAyah)
                                                                 } else {
                                                                     onAyahOptionsRequested()
                                                                 }
@@ -2760,6 +2940,7 @@ private fun MushafPrintedPageView(
                                     val isCurrentlyRecited = isPlaying &&
                                         playingSurah == ayah.surahNumber &&
                                         playingAyah == ayah.numberInSurah
+                                    val isQuickSelected = selectedAyahKey == (ayah.surahNumber to ayah.numberInSurah)
                                     val isExplicitlyBookmarked = (ayah.surahNumber to ayah.numberInSurah) in bookmarkedAyahKeys
                                     val isBookmarked = isExplicitlyBookmarked || (savedSurah == ayah.surahNumber && savedAyah == ayah.numberInSurah)
                                     val baseStyle = when {
@@ -2771,6 +2952,7 @@ private fun MushafPrintedPageView(
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
+                                        isQuickSelected -> SpanStyle(background = Color(0xFF059669).copy(alpha = 0.22f))
                                         isExplicitlyBookmarked -> SpanStyle(background = Color(0xFFD97706).copy(alpha = 0.18f))
                                         isBookmarked -> SpanStyle(background = primaryColor.copy(alpha = 0.14f))
                                         else -> null
@@ -2843,10 +3025,6 @@ private fun MushafPrintedPageView(
                                     .fillMaxWidth()
                                     .pointerInput(pageData.pageNumber, surahNum, ayahTextRanges.size, edition, controlsVisible) {
                                         detectTapGestures { tapOffset ->
-                                            if (!controlsVisible) {
-                                                onRevealControls()
-                                                return@detectTapGestures
-                                            }
                                             val layout = textLayoutResult
                                             if (layout != null && ayahTextRanges.isNotEmpty()) {
                                                 val charIndex = layout.getOffsetForPosition(tapOffset)
@@ -2854,11 +3032,15 @@ private fun MushafPrintedPageView(
                                                     charIndex in start until end
                                                 }?.third
                                                 if (tappedAyah != null) {
-                                                    onSelectAyahForTafsir(tappedAyah)
+                                                    onSelectAyahForQuickActions(tappedAyah)
                                                     return@detectTapGestures
                                                 }
                                             }
-                                            onHideControls()
+                                            if (!controlsVisible) {
+                                                onRevealControls()
+                                            } else {
+                                                onHideControls()
+                                            }
                                         }
                                     }
                             )

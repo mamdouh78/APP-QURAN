@@ -21,8 +21,16 @@ import com.rafiq.quran.data.model.MushafEdition
 import com.rafiq.quran.data.model.QuranFontChoice
 import com.rafiq.quran.data.model.UserPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
@@ -72,6 +80,16 @@ class AppPreferencesDataStore @Inject constructor(
     }
 
     private val favoritesJson = Json { ignoreUnknownKeys = true }
+    private val syncPrefs = context.getSharedPreferences("rafiq_preferences_sync", Context.MODE_PRIVATE)
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _mushafEditionSync = MutableStateFlow(
+        MushafEdition.fromId(syncPrefs.getString("mushaf_edition", null))
+    )
+
+    fun getSavedMushafEditionSync(): MushafEdition = _mushafEditionSync.value
+
+    fun getInitialPreferencesSync(): UserPreferences =
+        DEFAULT_PREFERENCES.copy(mushafEdition = _mushafEditionSync.value)
 
     val lastReadPositionFlow: Flow<LastReadPosition> = context.dataStore.data.map { prefs ->
         LastReadPosition(
@@ -106,7 +124,20 @@ class AppPreferencesDataStore @Inject constructor(
         )
     }
 
-    val userPreferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+    val userPreferencesFlow: Flow<UserPreferences> = combine(
+        context.dataStore.data,
+        _mushafEditionSync
+    ) { prefs, syncEdition ->
+        val dataStoreEditionId = prefs[Keys.MUSHAF_EDITION]
+        val resolvedEdition = if (!dataStoreEditionId.isNullOrBlank()) {
+            MushafEdition.fromId(dataStoreEditionId)
+        } else {
+            syncEdition
+        }
+        if (syncPrefs.getString("mushaf_edition", null) != resolvedEdition.id && !dataStoreEditionId.isNullOrBlank()) {
+            syncPrefs.edit().putString("mushaf_edition", resolvedEdition.id).apply()
+            _mushafEditionSync.value = resolvedEdition
+        }
         UserPreferences(
             lastReadSurah = (prefs[Keys.LAST_READ_SURAH] ?: 1).coerceIn(1, 114),
             lastReadAyah = (prefs[Keys.LAST_READ_AYAH] ?: 1).coerceAtLeast(1),
@@ -134,7 +165,7 @@ class AppPreferencesDataStore @Inject constructor(
             islamicPatternStyle = prefs[Keys.ISLAMIC_PATTERN_STYLE]?.let { name ->
                 IslamicPatternStyle.entries.firstOrNull { it.name == name }
             } ?: IslamicPatternStyle.CLASSIC_GOLD,
-            mushafEdition = MushafEdition.fromId(prefs[Keys.MUSHAF_EDITION]),
+            mushafEdition = resolvedEdition,
             autoNightModeEnabled = prefs[Keys.AUTO_NIGHT_MODE] ?: false,
             autoNightLuxThreshold = prefs[Keys.AUTO_NIGHT_LUX_THRESHOLD] ?: 25f,
             favoriteAyahs = decodeFavorites(prefs[Keys.FAVORITE_AYAHS_JSON])
@@ -217,8 +248,20 @@ class AppPreferencesDataStore @Inject constructor(
         context.dataStore.edit { prefs -> prefs[Keys.ISLAMIC_PATTERN_STYLE] = style.name }
     }
 
+    fun saveMushafEditionImmediately(edition: MushafEdition) {
+        _mushafEditionSync.value = edition
+        syncPrefs.edit().putString("mushaf_edition", edition.id).commit()
+        appScope.launch {
+            context.dataStore.edit { prefs -> prefs[Keys.MUSHAF_EDITION] = edition.id }
+        }
+    }
+
     suspend fun setMushafEdition(edition: MushafEdition) {
-        context.dataStore.edit { prefs -> prefs[Keys.MUSHAF_EDITION] = edition.id }
+        _mushafEditionSync.value = edition
+        syncPrefs.edit().putString("mushaf_edition", edition.id).commit()
+        withContext(NonCancellable) {
+            context.dataStore.edit { prefs -> prefs[Keys.MUSHAF_EDITION] = edition.id }
+        }
     }
 
     suspend fun setAutoNightModeEnabled(enabled: Boolean) {

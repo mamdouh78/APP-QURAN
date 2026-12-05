@@ -492,10 +492,23 @@ fun SettingsScreen(
         item {
             SettingsCard(title = "مكتبة المصاحف المعتمدة (${MushafEdition.entries.size} طبعات) والقراءة") {
                 Text(
-                    text = "اختر طبعة المصحف المناسبة (كل طبعة تتغير بوضوح في الرسم أو الأحكام أو الرواية)",
+                    text = "اختر طبعة المصحف المناسبة (يُحفظ اختيارك تلقائياً وبشكل دائم)",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "المصحف المفعّل الآن: ${state.userPrefs.mushafEdition.titleAr}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MushafEdition.entries.forEach { edition ->
                         val isSelected = state.userPrefs.mushafEdition == edition

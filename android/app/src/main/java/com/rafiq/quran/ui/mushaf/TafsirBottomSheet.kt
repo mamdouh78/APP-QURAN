@@ -113,47 +113,17 @@ fun TafsirBottomSheet(
             mainHandler.post {
                 val activeTts = ttsHolder[0] ?: engine
                 if (status == TextToSpeech.SUCCESS && activeTts != null) {
-                    val locales = listOf(
-                        Locale("ar", "EG"),
-                        Locale("ar", "SA"),
-                        Locale("ar")
-                    )
-                    var supported = false
-                    for (loc in locales) {
-                        val res = activeTts.setLanguage(loc)
-                        if (res != TextToSpeech.LANG_MISSING_DATA &&
-                            res != TextToSpeech.LANG_NOT_SUPPORTED
-                        ) {
-                            supported = true
-                            break
-                        }
-                    }
-                    AudioBoostController.configureTtsAudio(activeTts)
-                    try {
-                        val availableVoices = activeTts.voices
-                        val maleVoice = availableVoices?.firstOrNull { v ->
-                            val locStr = v.locale?.language?.lowercase().orEmpty()
-                            val nameStr = v.name?.lowercase().orEmpty()
-                            locStr.startsWith("ar") && (nameStr.contains("male") || nameStr.contains("maged") || nameStr.contains("tarik") || nameStr.contains("hamed") || nameStr.contains("fahd") || nameStr.contains("naif") || nameStr.contains("salim") || nameStr.contains("mohamed") || nameStr.contains("zayd") || nameStr.contains("hussain") || !nameStr.contains("female"))
-                        } ?: availableVoices?.firstOrNull { v -> v.locale?.language?.lowercase().orEmpty().startsWith("ar") }
-                        if (maleVoice != null) {
-                            activeTts.voice = maleVoice
-                        }
-                    } catch (_: Exception) {}
-                    activeTts.setPitch(0.88f)
+                    val (supported, errMsg) = AudioBoostController.configureArabicMaleTts(activeTts)
                     ttsInitialized = true
-                    if (!supported) {
-                        ttsError = "قد يتطلب النطق العربي تفعيل صوت عربي في إعدادات تحويل النص إلى كلام بالجهاز"
-                    } else {
-                        ttsError = null
-                    }
+                    ttsError = if (!supported) errMsg else null
                     if (pendingSpeakAfterInit && !isLoading && tafsir.textAr.isNotBlank()) {
                         pendingSpeakAfterInit = false
                         onBeforeSpeak()
                         AudioBoostController.ensureAudibleStreamFloor(context, AudioManager.STREAM_MUSIC, 0.90f)
                         activeTts.setSpeechRate(speechSpeed)
+                        val speechText = AudioBoostController.prepareArabicSpeechText(tafsir.textAr)
                         val speakRes = activeTts.speak(
-                            tafsir.textAr,
+                            speechText,
                             TextToSpeech.QUEUE_FLUSH,
                             AudioBoostController.createTtsFullVolumeParams(),
                             "tafsir_${UUID.randomUUID()}"
@@ -200,9 +170,11 @@ fun TafsirBottomSheet(
             return
         }
         AudioBoostController.ensureAudibleStreamFloor(context, AudioManager.STREAM_MUSIC, 0.90f)
+        AudioBoostController.configureArabicMaleTts(tts)
         tts.setSpeechRate(rate)
+        val speechText = AudioBoostController.prepareArabicSpeechText(tafsir.textAr)
         val result = tts.speak(
-            tafsir.textAr,
+            speechText,
             TextToSpeech.QUEUE_FLUSH,
             AudioBoostController.createTtsFullVolumeParams(),
             "tafsir_${UUID.randomUUID()}"
