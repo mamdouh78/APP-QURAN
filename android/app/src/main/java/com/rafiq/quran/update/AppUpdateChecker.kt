@@ -166,7 +166,8 @@ object AppUpdateChecker {
             val req = Request.Builder()
                 .url("https://api.github.com/repos/$slug/releases/latest")
                 .header("Accept", "application/vnd.github+json")
-                .header("Cache-Control", "no-cache")
+                .header("Cache-Control", "no-cache, no-store")
+                .header("Pragma", "no-cache")
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
@@ -200,6 +201,7 @@ object AppUpdateChecker {
     suspend fun downloadAndInstall(
         context: Context,
         downloadUrl: String,
+        expectedVersionCode: Int = 0,
         onProgress: (Int) -> Unit
     ): UpdateInstallResult {
         if (!downloadUrl.endsWith(".apk", ignoreCase = true)) {
@@ -280,7 +282,7 @@ object AppUpdateChecker {
             }
         }
 
-        val compatibilityError = checkDownloadedApkCompatibility(context, downloadedFile)
+        val compatibilityError = checkDownloadedApkCompatibility(context, downloadedFile, expectedVersionCode)
         if (compatibilityError != null) {
             return UpdateInstallResult.Error(compatibilityError)
         }
@@ -303,7 +305,11 @@ object AppUpdateChecker {
         }
     }
 
-    private fun checkDownloadedApkCompatibility(context: Context, apkFile: File): String? {
+    private fun checkDownloadedApkCompatibility(
+        context: Context,
+        apkFile: File,
+        expectedVersionCode: Int = 0
+    ): String? {
         return runCatching {
             val pm = context.packageManager
             val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -325,8 +331,11 @@ object AppUpdateChecker {
                 @Suppress("DEPRECATION")
                 archiveInfo.versionCode.toLong()
             }
-            if (archiveVersionCode < BuildConfig.VERSION_CODE.toLong()) {
-                return@runCatching "ملف التحديث المنشور على GitHub Releases ما زال لإصدار أقدم ($archiveVersionCode). انتظر انتهاء بناء الإصدار الجديد ثم حاول مجدداً."
+            if (archiveVersionCode <= BuildConfig.VERSION_CODE.toLong()) {
+                return@runCatching "ملف التحديث المنشور على GitHub Releases ما زال للإصدار الحالي أو أقدم ($archiveVersionCode). انتظر اكتمال بناء الإصدار الجديد في GitHub Actions ثم حاول مجدداً."
+            }
+            if (expectedVersionCode > 0 && archiveVersionCode < expectedVersionCode.toLong()) {
+                return@runCatching "ملف التحديث المتاح في Releases ما زال لإصدار أقدم ($archiveVersionCode) بينما الإصدار المعلن ($expectedVersionCode). انتظر انتهاء البناء في GitHub Actions ثم حاول مجدداً."
             }
 
             val installedInfo = pm.getPackageInfo(context.packageName, flags)

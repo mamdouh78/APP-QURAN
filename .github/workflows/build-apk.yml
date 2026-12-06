@@ -2,12 +2,20 @@ name: Build & Publish Public Release APK
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [ main, master ]
+    paths:
+      - 'version.json'
+      - 'android/version.json'
+      - 'android/app/build.gradle.kts'
+      - 'app/build.gradle.kts'
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: publish-public-release-apk
+  cancel-in-progress: true
 
 jobs:
   build-apk:
@@ -32,7 +40,7 @@ jobs:
             chmod +x android/gradlew
           fi
 
-      - name: Configure Permanent Signing Keystore
+      - name: Configure Permanent Signing Keystore & Version Metadata
         id: keystore
         env:
           KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -43,6 +51,9 @@ jobs:
           WORKDIR="."
           if [ -f "android/gradlew" ]; then WORKDIR="android"; fi
           echo "workdir=$WORKDIR" >> "$GITHUB_OUTPUT"
+
+          VER_NAME=$(python3 -c 'import json, os; paths=[p for p in ("version.json","android/version.json") if os.path.exists(p)]; print(json.load(open(paths[0]))["versionName"] if paths else "latest")')
+          echo "version=$VER_NAME" >> "$GITHUB_OUTPUT"
 
           mkdir -p "$WORKDIR/app"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$ALIAS_NAME" ]; then
@@ -79,14 +90,24 @@ jobs:
           name: RafiqAlQuran-APK
           path: release-out/*
 
+      - name: Refresh Release Tag & Clear Stale Assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f latest && git push -f origin latest || true
+          gh release delete-asset latest RafiqAlQuran-latest.apk -y || true
+          gh release delete-asset latest RafiqAlQuran-release.aab -y || true
+
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "أحدث إصدار من رفيق القرآن"
-          body: "تحديث تلقائي مباشر لتطبيق رفيق القرآن — يثبت فوق النسخة الحالية بدون حذف التطبيق أو بياناتك (توقيع رسمي ثابت)."
+          name: "رفيق القرآن — الإصدار النهائي v${{ steps.keystore.outputs.version }}"
+          body: "الإصدار النهائي v${{ steps.keystore.outputs.version }} من تطبيق رفيق القرآن — يثبت فوق النسخة الحالية بدون حذف التطبيق أو بياناتك (توقيع رسمي ثابت)."
           make_latest: true
+          overwrite_files: true
           files: release-out/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-

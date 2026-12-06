@@ -349,6 +349,7 @@ class MainActivity : ComponentActivity() {
                                                 val result = AppUpdateChecker.downloadAndInstall(
                                                     context = this@MainActivity,
                                                     downloadUrl = update.downloadUrl,
+                                                    expectedVersionCode = update.latestVersionCode,
                                                     onProgress = { pct -> updateProgress = pct }
                                                 )
                                                 isDownloadingUpdate = false

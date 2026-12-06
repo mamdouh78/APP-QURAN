@@ -1056,6 +1056,7 @@ fun SettingsScreen(
                                             val result = AppUpdateChecker.downloadAndInstall(
                                                 context = context,
                                                 downloadUrl = update.downloadUrl,
+                                                expectedVersionCode = update.latestVersionCode,
                                                 onProgress = { pct -> updateDownloadProgress = pct }
                                             )
                                             isInstallingUpdate = false
