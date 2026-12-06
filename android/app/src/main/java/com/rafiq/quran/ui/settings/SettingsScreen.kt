@@ -978,7 +978,7 @@ fun SettingsScreen(
                                     text = if (BuildConfig.IS_BETA) {
                                         "رفيق القرآن — نسخة تجريبية خاصة (${BuildConfig.VERSION_NAME})"
                                     } else {
-                                        "رفيق القرآن — الإصدار ${BuildConfig.VERSION_NAME}"
+                                        "رفيق القرآن — الإصدار النهائي ${BuildConfig.VERSION_NAME}"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

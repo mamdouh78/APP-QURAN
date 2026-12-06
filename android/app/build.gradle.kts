@@ -18,8 +18,8 @@ android {
         applicationId = "com.rafiq.quran"
         minSdk = 26
         targetSdk = 35
-        versionCode = 255
-        versionName = "2.5.5"
+        versionCode = 260
+        versionName = "2.6.0"
 
         val githubRepo = (System.getenv("GITHUB_REPOSITORY") ?: "")
             .trim()

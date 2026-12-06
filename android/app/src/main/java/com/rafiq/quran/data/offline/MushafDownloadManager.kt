@@ -249,7 +249,7 @@ class MushafDownloadManager @Inject constructor(
     private fun fetchStringUrl(url: String): String? = runCatching {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "RafiqAlQuran-Android/2.5.5")
+            .header("User-Agent", "RafiqAlQuran-Android/2.6.0")
             .build()
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@runCatching null

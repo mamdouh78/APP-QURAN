@@ -22,7 +22,7 @@ export default function App() {
                   رفيق القرآن الكريم الشامل
                 </h1>
                 <span className="text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-full font-semibold">
-                  v2.5.5
+                  v2.6.0 · الإصدار النهائي
                 </span>
               </div>
               <p className="text-xs text-slate-400">

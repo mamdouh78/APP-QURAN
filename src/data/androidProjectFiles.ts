@@ -13,6 +13,7 @@ import quranModels from '../../android/app/src/main/java/com/rafiq/quran/data/mo
 import dailyAyahCatalog from '../../android/app/src/main/java/com/rafiq/quran/data/model/DailyAyahCatalog.kt?raw';
 import preferencesDataStore from '../../android/app/src/main/java/com/rafiq/quran/data/preferences/AppPreferencesDataStore.kt?raw';
 import offlineAudioManager from '../../android/app/src/main/java/com/rafiq/quran/data/offline/OfflineAudioManager.kt?raw';
+import surahAudioCompressor from '../../android/app/src/main/java/com/rafiq/quran/data/offline/SurahAudioCompressor.kt?raw';
 import downloadManagerService from '../../android/app/src/main/java/com/rafiq/quran/service/DownloadManagerService.kt?raw';
 import mushafDownloadManager from '../../android/app/src/main/java/com/rafiq/quran/data/offline/MushafDownloadManager.kt?raw';
 import tafsirDownloadManager from '../../android/app/src/main/java/com/rafiq/quran/data/offline/TafsirDownloadManager.kt?raw';
@@ -193,9 +194,18 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     path: 'RafiqAlQuran/app/src/main/java/com/rafiq/quran/data/offline/OfflineAudioManager.kt',
     name: 'OfflineAudioManager.kt',
     group: 'طبقة البيانات والصوتيات',
-    summaryAr: 'التنزيل التلقائي والفردي والكامل (١١٤ سورة) للشيوخ عبر OkHttp',
+    summaryAr: 'التنزيل التلقائي والفردي والكامل (١١٤ سورة) للشيوخ مع دعم الملفات المضغوطة',
     language: 'kotlin',
     content: offlineAudioManager,
+  },
+  {
+    id: 'surah-audio-compressor',
+    path: 'RafiqAlQuran/app/src/main/java/com/rafiq/quran/data/offline/SurahAudioCompressor.kt',
+    name: 'SurahAudioCompressor.kt',
+    group: 'طبقة البيانات والصوتيات',
+    summaryAr: 'محرك ضغط التلاوات محلياً إلى AAC Mono 48kbps لتقليل المساحة ~60% بجودة واضحة',
+    language: 'kotlin',
+    content: surahAudioCompressor,
   },
   {
     id: 'download-manager-service',

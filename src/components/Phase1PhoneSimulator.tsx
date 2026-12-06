@@ -2874,7 +2874,7 @@ export function Phase1PhoneSimulator() {
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <h2 className="text-base font-bold text-emerald-400">
-                التنقل السريع داخل محاكي رفيق القرآن (v2.5.5)
+                التنقل السريع داخل محاكي رفيق القرآن (الإصدار النهائي v2.6.0)
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
                 انتقل مباشرة إلى أي شاشة في التطبيق واختبر جميع المزايا المضافة
@@ -2922,9 +2922,18 @@ export function Phase1PhoneSimulator() {
 
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
           <h3 className="text-sm font-bold text-amber-300">
-            ملخص التحديثات المتوفرة في الإصدار 2.5.5 (تحسين دقة إطلاق منبه الأذان في الميعاد المحدد وضمان الرنين في الخلفية)
+            ملخص الإصدار النهائي 2.6.0 — جميع المزايا مكتملة وجاهزة للبناء والنشر
           </h3>
           <ul className="space-y-2 text-xs text-slate-300 leading-6 list-disc list-inside">
+            <li>
+              تفعيل <strong className="text-white">الضغط الذكي والجودة الموفّرة لتلاوات الشيوخ</strong> لتقليل حجم السور المحفوظة بنسبة تصل إلى ٦٠٪ بجودة واضحة مع زر ضغط السور المحفوظة مسبقاً.
+            </li>
+            <li>
+              تحسين <strong className="text-white">أداء التسميع الصوتي والأذان ومواعيد الصلاة</strong> ودقة إطلاق التنبيهات في الخلفية، مع تثبيت اختيار نوع المصحف عند التنقل.
+            </li>
+            <li>
+              ظهور <strong className="text-white">قائمة اختيارات سريعة عند لمس أي آية</strong> (تشغيل، تكرار، تفسير، حفظ) مع الانتقال المباشر لصفحة الآية في المصحف.
+            </li>
             <li>
               تطوير بطاقة <strong className="text-white">آية وتدبر اليوم</strong> لتتجدد تلقائياً كل يوم مع زر <strong className="text-white">اختيار عشوائي</strong> من ٣٠ آية وتدبراً أزهرياً موثقاً والانتقال المباشر لصفحة الآية في المصحف.
             </li>
