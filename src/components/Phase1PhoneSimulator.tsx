@@ -2111,7 +2111,7 @@ export function Phase1PhoneSimulator() {
                                     return (
                                       <span
                                         key={`${line.lineNumber}_${wIdx}`}
-                                        onClick={(e) => {
+                                        onDoubleClick={(e) => {
                                           if (suppressAyahClickRef.current) return;
                                           e.stopPropagation();
                                           bumpMushafControlsTimer();
@@ -2229,7 +2229,7 @@ export function Phase1PhoneSimulator() {
                                     return (
                                       <span
                                         key={ayahKey}
-                                        onClick={(e) => {
+                                        onDoubleClick={(e) => {
                                           if (suppressAyahClickRef.current) return;
                                           e.stopPropagation();
                                           bumpMushafControlsTimer();

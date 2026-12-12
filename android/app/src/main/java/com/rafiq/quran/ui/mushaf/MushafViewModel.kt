@@ -387,7 +387,7 @@ class MushafViewModel @Inject constructor(
     private fun restoreLastSession() {
         viewModelScope.launch {
             val saved = preferencesDataStore.lastReadPositionFlow.first()
-            val edition = preferencesDataStore.preferencesFlow.first().mushafEdition
+            val edition = preferencesDataStore.userPreferencesFlow.first().mushafEdition
             _currentPage.value = saved.pageNumber
             _isFullScreen.value = true
             prefetchAdjacentPages(saved.pageNumber, edition)

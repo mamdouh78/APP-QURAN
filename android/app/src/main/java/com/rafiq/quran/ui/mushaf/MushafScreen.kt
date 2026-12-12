@@ -3142,24 +3142,29 @@ private fun MushafPrintedPageView(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .pointerInput(pageData.pageNumber, surahNum, ayahTextRanges.size, edition, controlsVisible) {
-                                        detectTapGestures { tapOffset ->
-                                            val layout = textLayoutResult
-                                            if (layout != null && ayahTextRanges.isNotEmpty()) {
-                                                val charIndex = layout.getOffsetForPosition(tapOffset)
-                                                val tappedAyah = ayahTextRanges.firstOrNull { (start, end, _) ->
-                                                    charIndex in start until end
-                                                }?.third
-                                                if (tappedAyah != null) {
-                                                    onSelectAyahForQuickActions(tappedAyah)
-                                                    return@detectTapGestures
+                                        detectTapGestures(
+                                            onTap = {
+                                                if (!controlsVisible) {
+                                                    onRevealControls()
+                                                } else {
+                                                    onHideControls()
                                                 }
+                                            },
+                                            onDoubleTap = { tapOffset ->
+                                                val layout = textLayoutResult
+                                                if (layout != null && ayahTextRanges.isNotEmpty()) {
+                                                    val charIndex = layout.getOffsetForPosition(tapOffset)
+                                                    val tappedAyah = ayahTextRanges.firstOrNull { (start, end, _) ->
+                                                        charIndex in start until end
+                                                    }?.third
+                                                    if (tappedAyah != null) {
+                                                        onSelectAyahForQuickActions(tappedAyah)
+                                                        return@detectTapGestures
+                                                    }
+                                                }
+                                                onAyahOptionsRequested()
                                             }
-                                            if (!controlsVisible) {
-                                                onRevealControls()
-                                            } else {
-                                                onHideControls()
-                                            }
-                                        }
+                                        )
                                     }
                             )
                         }
