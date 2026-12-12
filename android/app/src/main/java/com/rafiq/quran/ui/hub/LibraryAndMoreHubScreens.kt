@@ -84,6 +84,7 @@ import com.rafiq.quran.data.model.KhatmahPlan
 import com.rafiq.quran.ui.adhkar.AdhkarAndMoreScreen
 import com.rafiq.quran.ui.calendar.HijriCalendarScreen
 import com.rafiq.quran.ui.mushaf.MushafViewModel
+import com.rafiq.quran.ui.mushaf.MutashabihatExplorerScreen
 import com.rafiq.quran.ui.prayer.PrayerScreen
 import com.rafiq.quran.ui.radio.RadioScreen
 import com.rafiq.quran.ui.radio.RadioViewModel
@@ -108,6 +109,7 @@ enum class MoreSubTab(val titleAr: String) {
     MENU("المزيد"),
     PRAYER("أوقات الصلاة والقبلة"),
     CALENDAR("التقويم الهجري"),
+    MUTASHABIHAT("متشابهات القرآن"),
     STATS("إحصائيات القراءة"),
     WIRD_REMINDER("تذكير الورد اليومي"),
     SETTINGS("الإعدادات وعن التطبيق"),
@@ -529,7 +531,8 @@ fun FavoritesLibraryScreen(
 fun MoreHubScreen(
     activeTab: MoreSubTab,
     onSelectTab: (MoreSubTab) -> Unit,
-    onOpenLibraryTab: (LibrarySubTab) -> Unit
+    onOpenLibraryTab: (LibrarySubTab) -> Unit,
+    onOpenMushafPage: (Int) -> Unit = {}
 ) {
     val homePalette = LocalHomePalette.current
 
@@ -626,6 +629,12 @@ fun MoreHubScreen(
                                 borderColor = homePalette.goldBorder,
                                 items = listOf(
                                     MoreMenuItem(
+                                        title = "متشابهات القرآن الكريم",
+                                        subtitle = "ضبط الآيات المتشابهة بالرسم العثماني والانتقال لمواضعها",
+                                        icon = Icons.Rounded.MenuBook,
+                                        onClick = { onSelectTab(MoreSubTab.MUTASHABIHAT) }
+                                    ),
+                                    MoreMenuItem(
                                         title = "الآيات المفضلة والتفسير المسموع",
                                         subtitle = "عرض الآيات المحفوظة والاستماع لتفسيرها في المكتبة",
                                         icon = Icons.Rounded.Favorite,
@@ -683,6 +692,7 @@ fun MoreHubScreen(
                 }
                 MoreSubTab.PRAYER -> PrayerScreen()
                 MoreSubTab.CALENDAR -> HijriCalendarScreen()
+                MoreSubTab.MUTASHABIHAT -> MutashabihatExplorerScreen(onOpenMushafPage = onOpenMushafPage)
                 MoreSubTab.STATS -> ReadingStatsScreen()
                 MoreSubTab.WIRD_REMINDER -> WirdReminderSettingsScreen()
                 MoreSubTab.SETTINGS -> SettingsScreen(

@@ -47,6 +47,7 @@ import com.rafiq.quran.sensors.AmbientLightReading
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -70,7 +71,7 @@ enum class RepeatMode {
 }
 
 data class RepeatConfig(
-    val isAutoPlayNextEnabled: Boolean = true,
+    val isAutoPlayNextEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val repeatSurahNumber: Int? = null,
     val repeatStartAyah: Int = 1,
@@ -160,6 +161,10 @@ class MushafViewModel @Inject constructor(
     private val _qariQuery = MutableStateFlow("")
     private val _repeatConfig = MutableStateFlow(RepeatConfig())
     private var isPlayingContinuationTail = false
+    private var playbackGenerationId = 0L
+    private var endedHandledGenerationId = -1L
+    private var activePlaybackSurah: Int? = null
+    private var activePlaybackRange: Pair<Int, Int>? = null
     private var lastPlayUsedDataSaver = false
     private var retriedHighQualityForAyahKey: String? = null
 
@@ -339,8 +344,33 @@ class MushafViewModel @Inject constructor(
         connectMediaController()
     }
 
+    private var prefetchJob: Job? = null
+    private var saveReadPositionJob: Job? = null
+
     fun getPageData(pageNumber: Int): MushafPageData {
         return mushafDownloadManager.getPage(pageNumber)
+    }
+
+    fun getCachedPageForEditionSync(pageNumber: Int, edition: MushafEdition): MushafPageData? {
+        return mushafDownloadManager.getCachedPageForEditionSync(pageNumber, edition)
+    }
+
+    fun getCachedMadinahLinesSync(pageNumber: Int): List<MadinahPageLine>? {
+        return mushafDownloadManager.getCachedMadinah15LinesSync(pageNumber)
+    }
+
+    fun prefetchAdjacentPages(
+        pageNumber: Int,
+        edition: MushafEdition = uiState.value.preferences.mushafEdition
+    ) {
+        val targets = listOf(pageNumber + 1, pageNumber + 2, pageNumber - 1, pageNumber - 2)
+            .filter { it in 1..604 }
+            .distinct()
+        if (targets.isEmpty()) return
+        prefetchJob?.cancel()
+        prefetchJob = viewModelScope.launch {
+            mushafDownloadManager.prefetchPagesForEdition(targets, edition)
+        }
     }
 
     suspend fun loadPageDataForEdition(
@@ -357,8 +387,10 @@ class MushafViewModel @Inject constructor(
     private fun restoreLastSession() {
         viewModelScope.launch {
             val saved = preferencesDataStore.lastReadPositionFlow.first()
+            val edition = preferencesDataStore.preferencesFlow.first().mushafEdition
             _currentPage.value = saved.pageNumber
             _isFullScreen.value = true
+            prefetchAdjacentPages(saved.pageNumber, edition)
             if (saved.pageNumber > 1) {
                 _scrollRequest.value = ScrollToPageRequest(pageNumber = saved.pageNumber)
             }
@@ -373,6 +405,7 @@ class MushafViewModel @Inject constructor(
             val controller = runCatching { future.get() }.getOrNull() ?: return@addListener
             mediaController = controller
             controller.volume = 1.0f
+            controller.repeatMode = Player.REPEAT_MODE_OFF
             controller.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     _isPlaying.value = isPlaying
@@ -388,7 +421,11 @@ class MushafViewModel @Inject constructor(
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (playbackState == Player.STATE_ENDED) {
-                        handlePlaybackEnded()
+                        val gen = playbackGenerationId
+                        if (gen <= 0L || endedHandledGenerationId == gen) return
+                        if (controller.playbackState != Player.STATE_ENDED) return
+                        endedHandledGenerationId = gen
+                        handlePlaybackEnded(gen)
                     }
                 }
 
@@ -444,15 +481,18 @@ class MushafViewModel @Inject constructor(
         return startPage
     }
 
-    private fun handlePlaybackEnded() {
+    private fun handlePlaybackEnded(endedGenId: Long) {
+        if (endedGenId != playbackGenerationId) return
         val state = uiState.value
         val cfg = state.repeatConfig
         val pageData = getPageData(state.currentPage)
-        val currentSurah = pageData.primarySurahNumber
-        val maxAyahs = state.currentSurahAyahCount
+        val currentSurah = activePlaybackSurah ?: pageData.primarySurahNumber
+        val maxAyahs = allSurahDirectory.firstOrNull { it.number == currentSurah }?.ayahCount
+            ?: state.currentSurahAyahCount
 
         if (isPlayingContinuationTail) {
             isPlayingContinuationTail = false
+            activePlaybackRange = null
             if (cfg.isAutoPlayNextEnabled && currentSurah < 114) {
                 val nextSurah = currentSurah + 1
                 jumpToPage(repository.getSurahStartPage(nextSurah))
@@ -468,10 +508,17 @@ class MushafViewModel @Inject constructor(
             val repeatMaxAyahs = allSurahDirectory.firstOrNull { it.number == repeatSurah }?.ayahCount ?: maxAyahs
             val repeatSurahName = allSurahDirectory.firstOrNull { it.number == repeatSurah }?.nameAr ?: pageData.primarySurahNameAr
 
+            if (cfg.repeatMode == RepeatMode.REPEAT_AYAH && cfg.repeatSurahNumber != null && currentSurah != cfg.repeatSurahNumber) {
+                _playingAyahTarget.value = null
+                return
+            }
+
             if (cfg.repeatCountTarget == -1 || cfg.currentRepeatCount < cfg.repeatCountTarget - 1) {
                 _repeatConfig.update { it.copy(currentRepeatCount = it.currentRepeatCount + 1) }
                 if (cfg.repeatMode == RepeatMode.REPEAT_AYAH) {
-                    playAyahRange(repeatSurah, cfg.repeatStartAyah, cfg.repeatEndAyah)
+                    val safeStart = cfg.repeatStartAyah.coerceIn(1, repeatMaxAyahs)
+                    val safeEnd = cfg.repeatEndAyah.coerceIn(safeStart, repeatMaxAyahs)
+                    playAyahRange(repeatSurah, safeStart, safeEnd)
                 } else {
                     playSurah(repeatSurah, 1)
                 }
@@ -482,7 +529,7 @@ class MushafViewModel @Inject constructor(
                     _playingAyahTarget.value = null
                     return
                 }
-                // التكملة بعد انتهاء عدد التكرار
+                // التكملة بعد انتهاء عدد التكرار في باقي آيات نفس السورة أولاً
                 if (cfg.repeatMode == RepeatMode.REPEAT_AYAH) {
                     val safeEnd = cfg.repeatEndAyah.coerceIn(1, repeatMaxAyahs)
                     if (safeEnd < repeatMaxAyahs) {
@@ -498,10 +545,12 @@ class MushafViewModel @Inject constructor(
                     playSurah(nextSurah)
                     return
                 }
+                _playingAyahTarget.value = null
+                return
             }
         }
 
-        // الانتقال والتشغيل التلقائي للسورة التالية في المصحف
+        // الانتقال والتشغيل التلقائي للسورة التالية في المصحف فقط عند تفعيله صراحةً
         if (cfg.isAutoPlayNextEnabled && currentSurah < 114) {
             val nextSurah = currentSurah + 1
             jumpToPage(repository.getSurahStartPage(nextSurah))
@@ -536,17 +585,23 @@ class MushafViewModel @Inject constructor(
 
     fun setRepeatMode(mode: RepeatMode) {
         isPlayingContinuationTail = false
-        val targetedSurah = if (mode == RepeatMode.OFF) null else _repeatConfig.value.repeatSurahNumber
+        val currentPageSurah = getPageData(_currentPage.value).primarySurahNumber
+        val targetedSurah = if (mode == RepeatMode.OFF) {
+            null
+        } else {
+            _repeatConfig.value.repeatSurahNumber ?: activePlaybackSurah ?: currentPageSurah
+        }
         val maxAyahs = targetedSurah?.let { num ->
             allSurahDirectory.firstOrNull { it.number == num }?.ayahCount
         } ?: uiState.value.currentSurahAyahCount
         _repeatConfig.update {
+            val clampedStart = it.repeatStartAyah.coerceIn(1, maxAyahs)
             it.copy(
                 repeatMode = mode,
                 repeatSurahNumber = targetedSurah,
                 currentRepeatCount = 0,
-                repeatStartAyah = it.repeatStartAyah.coerceIn(1, maxAyahs),
-                repeatEndAyah = it.repeatEndAyah.coerceIn(it.repeatStartAyah.coerceIn(1, maxAyahs), maxAyahs)
+                repeatStartAyah = clampedStart,
+                repeatEndAyah = it.repeatEndAyah.coerceIn(clampedStart, maxAyahs)
             )
         }
     }
@@ -556,14 +611,14 @@ class MushafViewModel @Inject constructor(
     }
 
     fun setRepeatAyahRange(startAyah: Int, endAyah: Int) {
-        val targetedSurah = _repeatConfig.value.repeatSurahNumber
-        val maxAyahs = targetedSurah?.let { num ->
-            allSurahDirectory.firstOrNull { it.number == num }?.ayahCount
-        } ?: uiState.value.currentSurahAyahCount
+        val targetedSurah = _repeatConfig.value.repeatSurahNumber ?: activePlaybackSurah ?: getPageData(_currentPage.value).primarySurahNumber
+        val maxAyahs = allSurahDirectory.firstOrNull { it.number == targetedSurah }?.ayahCount
+            ?: uiState.value.currentSurahAyahCount
         val safeStart = startAyah.coerceIn(1, maxAyahs)
         val safeEnd = endAyah.coerceIn(safeStart, maxAyahs)
         _repeatConfig.update {
             it.copy(
+                repeatSurahNumber = targetedSurah,
                 repeatStartAyah = safeStart,
                 repeatEndAyah = safeEnd,
                 currentRepeatCount = 0
@@ -574,6 +629,24 @@ class MushafViewModel @Inject constructor(
     fun setAyahCountFromStart(ayahCount: Int) {
         val start = _repeatConfig.value.repeatStartAyah
         setRepeatAyahRange(start, start + ayahCount - 1)
+    }
+
+    fun startRepeatPlayback() {
+        val cfg = _repeatConfig.value
+        val fallbackSurah = getPageData(_currentPage.value).primarySurahNumber
+        val targetSurah = cfg.repeatSurahNumber ?: activePlaybackSurah ?: fallbackSurah
+        isPlayingContinuationTail = false
+        _repeatConfig.update { it.copy(repeatSurahNumber = targetSurah, currentRepeatCount = 0) }
+        when (cfg.repeatMode) {
+            RepeatMode.REPEAT_AYAH -> {
+                val maxAyahs = allSurahDirectory.firstOrNull { it.number == targetSurah }?.ayahCount ?: cfg.repeatEndAyah
+                val safeStart = cfg.repeatStartAyah.coerceIn(1, maxAyahs)
+                val safeEnd = cfg.repeatEndAyah.coerceIn(safeStart, maxAyahs)
+                playAyahRange(targetSurah, safeStart, safeEnd)
+            }
+            RepeatMode.REPEAT_SURAH -> playSurah(targetSurah, 1)
+            RepeatMode.OFF -> playSurah(targetSurah, 1)
+        }
     }
 
     fun playSurah(surahNumber: Int, startAyah: Int = 1) {
@@ -587,6 +660,9 @@ class MushafViewModel @Inject constructor(
         // وإلا نشغّل التلاوة آية بآية لتمييز كل آية بصرياً أثناء التلاوة
         if (offlineAudioManager.isSurahCached(qari.id, surahNumber)) {
             val controller = mediaController
+            playbackGenerationId += 1
+            activePlaybackSurah = surahNumber
+            activePlaybackRange = null
             val surahName = surahEntry?.nameAr ?: "السورة"
             val uri = offlineAudioManager.resolvePlayableUri(qari, surahNumber)
             val mediaItem = MediaItem.Builder()
@@ -601,6 +677,9 @@ class MushafViewModel @Inject constructor(
                 .build()
             _playingAyahTarget.value = surahNumber to startAyah
             controller?.apply {
+                repeatMode = Player.REPEAT_MODE_OFF
+                stop()
+                clearMediaItems()
                 setMediaItem(mediaItem)
                 prepare()
                 play()
@@ -649,6 +728,10 @@ class MushafViewModel @Inject constructor(
             retriedHighQualityForAyahKey = null
         }
 
+        playbackGenerationId += 1
+        activePlaybackSurah = surahNumber
+        activePlaybackRange = safeStart to safeEnd
+
         val items = (safeStart..safeEnd).map { ayahNum ->
             MediaItem.Builder()
                 .setUri(qari.buildAyahAudioUrl(surahNumber, ayahNum, lowDataSaver = useLowDataSaver))
@@ -663,7 +746,10 @@ class MushafViewModel @Inject constructor(
         }
 
         _playingAyahTarget.value = surahNumber to safeStart
-        controller.setMediaItems(items)
+        controller.repeatMode = Player.REPEAT_MODE_OFF
+        controller.stop()
+        controller.clearMediaItems()
+        controller.setMediaItems(items, true)
         controller.prepare()
         controller.play()
     }
@@ -693,8 +779,12 @@ class MushafViewModel @Inject constructor(
             }
         }
 
+        prefetchAdjacentPages(safePage)
+
         if (saveToDataStore) {
-            viewModelScope.launch {
+            saveReadPositionJob?.cancel()
+            saveReadPositionJob = viewModelScope.launch {
+                delay(200L)
                 preferencesDataStore.saveLastReadPosition(surahNum, ayahNum, safePage)
                 val delta = safePage - prevPage
                 if (delta in 1..4) {
@@ -785,6 +875,7 @@ class MushafViewModel @Inject constructor(
     fun jumpToPage(pageNumber: Int) {
         val safePage = pageNumber.coerceIn(1, 604)
         _currentPage.value = safePage
+        prefetchAdjacentPages(safePage)
         _scrollRequest.value = ScrollToPageRequest(pageNumber = safePage)
     }
 
@@ -1251,6 +1342,7 @@ class MushafViewModel @Inject constructor(
 
     fun setMushafEdition(edition: MushafEdition) {
         preferencesDataStore.saveMushafEditionImmediately(edition)
+        prefetchAdjacentPages(_currentPage.value, edition)
         _statusMessage.value = "تم التبديل إلى: ${edition.titleAr}"
     }
 

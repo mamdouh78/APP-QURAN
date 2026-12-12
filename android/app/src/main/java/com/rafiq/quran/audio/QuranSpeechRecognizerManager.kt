@@ -36,6 +36,14 @@ class QuranSpeechRecognizerManager @Inject constructor(
     )
     val state: StateFlow<SpeechRecognitionState> = _state.asStateFlow()
 
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
     fun startListening(
         onPartialResult: (String) -> Unit = {},
         onFinalResult: (List<String>) -> Unit
@@ -51,7 +59,7 @@ class QuranSpeechRecognizerManager @Inject constructor(
         isContinuousSession = true
         partialCallback = onPartialResult
         finalCallback = onFinalResult
-        startRecognizerCycle()
+        runOnMain { startRecognizerCycle() }
     }
 
     private fun startRecognizerCycle() {
@@ -86,6 +94,14 @@ class QuranSpeechRecognizerManager @Inject constructor(
             }
 
             override fun onError(error: Int) {
+                if (!isContinuousSession) {
+                    _state.value = _state.value.copy(
+                        isListening = false,
+                        rmsDb = 0f,
+                        partialTranscript = ""
+                    )
+                    return
+                }
                 // في الجلسة المستمرة لا نقطع التسميع عند الصمت المؤقت أو انشغال الميكروفون اللحظي بل نعيد التشغيل تلقائياً
                 if (isContinuousSession && (
                         error == SpeechRecognizer.ERROR_NO_MATCH ||
@@ -186,7 +202,9 @@ class QuranSpeechRecognizerManager @Inject constructor(
     fun stopListening() {
         isContinuousSession = false
         mainHandler.removeCallbacksAndMessages(null)
-        runCatching { speechRecognizer?.stopListening() }
+        runOnMain {
+            runCatching { speechRecognizer?.stopListening() }
+        }
         _state.value = _state.value.copy(isListening = false, rmsDb = 0f, partialTranscript = "")
     }
 
@@ -202,6 +220,6 @@ class QuranSpeechRecognizerManager @Inject constructor(
     fun destroy() {
         isContinuousSession = false
         mainHandler.removeCallbacksAndMessages(null)
-        destroyRecognizerOnly()
+        runOnMain { destroyRecognizerOnly() }
     }
 }

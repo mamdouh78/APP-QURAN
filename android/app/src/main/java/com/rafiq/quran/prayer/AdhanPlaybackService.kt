@@ -172,7 +172,7 @@ class AdhanPlaybackService : Service() {
         )
 
         val subtitle = if (shortTakbirs) {
-            "تكبيرتين فقط · $prayerTimeText"
+            "التكبيرات · $prayerTimeText"
         } else {
             "$muezzinName · $prayerTimeText"
         }
@@ -393,7 +393,7 @@ class AdhanPlaybackService : Service() {
                 "RafiqQuran::AdhanAudioWakeLock"
             ).apply {
                 setReferenceCounted(false)
-                acquire(4 * 60_000L)
+                acquire(5 * 60_000L)
             }
         }
     }
@@ -473,7 +473,7 @@ class AdhanPlaybackService : Service() {
                 pauseAudioOnly(markSilenced = false)
             }
             shortTakbirStopRunnable = runnable
-            mainHandler.postDelayed(runnable, 7_500L)
+            mainHandler.postDelayed(runnable, 21_200L)
         }
     }
 
@@ -485,7 +485,7 @@ class AdhanPlaybackService : Service() {
             minFraction = 1.0f
         )
 
-        // للتكبيرتين فقط: نستخدم ملف الأذان المدمج فوراً بلا تأخير شبكة ونقطعه بعد التكبيرتين
+        // للتكبيرات (٤ تكبيرات فقط): نستخدم ملف الأذان المدمج فوراً بلا تأخير شبكة ونقطعه بعد التكبيرات الأربع
         if (shortTakbirs) {
             playBundledOfflineAdhan(shortTakbirs = true)
             return
@@ -511,13 +511,7 @@ class AdhanPlaybackService : Service() {
             val cm = getSystemService(ConnectivityManager::class.java) ?: return false
             val network = cm.activeNetwork ?: return false
             val caps = cm.getNetworkCapabilities(network) ?: return false
-            val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            val validated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            } else {
-                true
-            }
-            hasInternet && validated
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         }.getOrDefault(false)
     }
 
@@ -530,7 +524,7 @@ class AdhanPlaybackService : Service() {
                 .build()
 
             ExoPlayer.Builder(this)
-                .setAudioAttributes(audioAttributes, true)
+                .setAudioAttributes(audioAttributes, false)
                 .build()
         }.getOrElse {
             playBundledOfflineAdhan(shortTakbirs)
@@ -767,8 +761,13 @@ class AdhanPlaybackService : Service() {
 
         fun cachedFileForUrl(context: Context, audioUrl: String): File {
             val cacheDir = File(context.filesDir, "adhan_cache").apply { if (!exists()) mkdirs() }
-            val safeName = audioUrl.substringAfterLast('/').ifBlank { "${audioUrl.hashCode()}.mp3" }
-            return File(cacheDir, safeName)
+            val safeSlug = audioUrl.substringAfterLast('/')
+                .substringBefore('?')
+                .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                .take(40)
+                .ifBlank { "adhan" }
+            val hash = audioUrl.hashCode().toUInt().toString(16)
+            return File(cacheDir, "adhan_${safeSlug}_${hash}.mp3")
         }
 
         fun stop(context: Context) {

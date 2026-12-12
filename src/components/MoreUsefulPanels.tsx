@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   Clock,
   Compass,
+  GitCompareArrows,
   Heart,
   Plus,
   RotateCcw,
@@ -34,6 +35,7 @@ export type MoreSectionId =
   | 'calendar'
   | 'stats'
   | 'asma'
+  | 'mutashabihat'
   | 'wird-reminder'
   | 'settings'
   | 'storage';
@@ -257,6 +259,13 @@ export function MoreMenuHub({
           onClick: () => onSelectSection('stats'),
         },
         {
+          id: 'mutashabihat' as const,
+          title: 'متشابهات القرآن وضوابط الحفظ',
+          subtitle: '٣٠ موضعاً موثقاً برسم مصحف المدينة مع المقارنة والفتح في المصحف',
+          icon: GitCompareArrows,
+          onClick: () => onSelectSection('mutashabihat'),
+        },
+        {
           id: 'asma' as const,
           title: 'أسماء الله الحسنى',
           subtitle: '٩٩ اسماً مباركاً بالمعاني الميسرة والبحث السريع',
@@ -441,6 +450,35 @@ export function HijriCalendarPhoneTab({
   const dualToday = useMemo(() => getTodayDualDateInfo(), []);
   const upcomingLookup = useMemo(() => buildUpcomingHijriDateMap(), []);
 
+  const orderedEvents = useMemo(() => {
+    const todayNoon = new Date();
+    todayNoon.setHours(12, 0, 0, 0);
+    const todayParts = getHijriParts(todayNoon);
+
+    return ISLAMIC_EVENTS.map((ev) => {
+      const startMatch = upcomingLookup.get(`${ev.hijriMonth}_${ev.hijriDay}`);
+      const endMatch = ev.endHijriDay
+        ? upcomingLookup.get(`${ev.hijriMonth}_${ev.endHijriDay}`)
+        : undefined;
+
+      const isActiveRange = Boolean(
+        ev.endHijriDay &&
+          todayParts &&
+          todayParts.month === ev.hijriMonth &&
+          todayParts.day >= ev.hijriDay &&
+          todayParts.day <= ev.endHijriDay
+      );
+
+      const daysUntil = isActiveRange
+        ? 0
+        : startMatch
+          ? Math.max(0, Math.round((startMatch.date.getTime() - todayNoon.getTime()) / 86400000))
+          : 999;
+
+      return { ev, startMatch, endMatch, isActiveRange, daysUntil };
+    }).sort((a, b) => a.daysUntil - b.daysUntil);
+  }, [upcomingLookup]);
+
   return (
     <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
       <div className={`rounded-2xl border p-4 text-center space-y-2 ${palette.card}`}>
@@ -467,13 +505,9 @@ export function HijriCalendarPhoneTab({
 
       <div className="space-y-2">
         <div className={`text-[11px] font-bold ${palette.accent}`}>
-          أبرز المناسبات الهجرية وما يوافقها ميلادياً
+          المناسبات الهجرية القادمة حسب الترتيب الزمني
         </div>
-        {ISLAMIC_EVENTS.map((ev) => {
-          const startMatch = upcomingLookup.get(`${ev.hijriMonth}_${ev.hijriDay}`);
-          const endMatch = ev.endHijriDay
-            ? upcomingLookup.get(`${ev.hijriMonth}_${ev.endHijriDay}`)
-            : undefined;
+        {orderedEvents.map(({ ev, startMatch, endMatch, isActiveRange, daysUntil }) => {
           const hijriDisplay = startMatch
             ? `${ev.dateLabel} ${toArabicDigits(startMatch.hijriYear)} هـ`
             : ev.dateLabel;
@@ -483,12 +517,28 @@ export function HijriCalendarPhoneTab({
               ? `من ${formatWeekdayAr(startMatch.date)} ${formatGregorianDateAr(startMatch.date, false)} إلى ${formatWeekdayAr(endMatch.date)} ${formatGregorianDateAr(endMatch.date, false)}`
               : `${weekdayText} · ${formatGregorianDateAr(startMatch.date, false)}`
             : '';
+          const countdownText = isActiveRange
+            ? 'الآن'
+            : daysUntil === 0
+              ? 'اليوم'
+              : daysUntil === 1
+                ? 'غداً'
+                : daysUntil < 999
+                  ? `بعد ${toArabicDigits(daysUntil)} يوماً`
+                  : '';
 
           return (
             <div key={ev.id} className={`rounded-xl border p-3 space-y-2 ${palette.card}`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-xs font-bold">{ev.title}</div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-bold">{ev.title}</span>
+                    {countdownText && (
+                      <span className="text-[9px] font-bold rounded-md bg-emerald-700/12 dark:bg-emerald-400/15 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 tabular-nums">
+                        {countdownText}
+                      </span>
+                    )}
+                  </div>
                   <div className={`text-[10px] mt-0.5 ${palette.muted}`}>{ev.desc}</div>
                 </div>
                 <span className={`text-[10px] font-bold whitespace-nowrap shrink-0 rounded-lg bg-[#C9A243]/15 px-2 py-1 ${palette.accent}`}>
@@ -560,7 +610,11 @@ export function ReadingStatsPhoneTab({
     };
     const updated = [next, ...sessions].slice(0, 12);
     setSessions(updated);
-    localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(updated));
+    try {
+      localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(updated));
+    } catch {
+      // ignore storage quota
+    }
   };
 
   return (
@@ -763,7 +817,11 @@ export function AsmaAlHusnaPhoneTab({ palette }: { palette: PhonePalette }) {
   const toggleFav = (name: string) => {
     setFavorites((prev) => {
       const next = prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name];
-      localStorage.setItem('rafiq_asma_favs', JSON.stringify(next));
+      try {
+        localStorage.setItem('rafiq_asma_favs', JSON.stringify(next));
+      } catch {
+        // ignore storage quota
+      }
       return next;
     });
   };

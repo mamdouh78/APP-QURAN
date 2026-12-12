@@ -9,6 +9,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const port = Number(process.env.PORT) || 3000;
 
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=(self)');
+  next();
+});
 app.use(compression());
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -36,6 +43,12 @@ async function startServer() {
       res.sendFile(path.join(__dirname, 'dist', 'index.html'));
     });
   }
+
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('Server error:', err instanceof Error ? err.message : 'Unknown error');
+    if (res.headersSent) return;
+    res.status(500).json({ error: 'Internal Server Error' });
+  });
 
   app.listen(port, '0.0.0.0', () => {
     console.log(`Server running on port ${port}`);

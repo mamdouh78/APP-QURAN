@@ -546,6 +546,8 @@ export function parseTajweedSegments(input: string): TajweedTextSegment[] {
 const madinahPageMemoryCache = new Map<number, { ayahs: MushafPageAyahItem[]; lines: MadinahPageLine[] }>();
 const tajweedPageMemoryCache = new Map<number, MushafPageAyahItem[]>();
 const riwayahSurahMemoryCache = new Map<string, Map<number, string>>();
+const riwayahPageMemoryCache = new Map<string, MushafPageAyahItem[]>();
+const inflightPageRequests = new Map<string, Promise<MushafPageLoadResult>>();
 
 async function fetchMadinah15LinePage(
   safePage: number,
@@ -686,6 +688,9 @@ async function fetchMadinah15LinePage(
     }
 
     madinahPageMemoryCache.set(safePage, { ayahs, lines });
+    if (ayahs.length > 0 && !singlePageMemoryCache.has(safePage)) {
+      singlePageMemoryCache.set(safePage, ayahs);
+    }
     return { ayahs, lines };
   } catch {
     const fallbackAyahs = await fetchPageAyahs(safePage, downloadedMushafPages);
@@ -771,77 +776,174 @@ async function fetchRiwayahSurahMap(
   return map;
 }
 
+export function getCachedPageByEditionSync(
+  pageNumber: number,
+  edition: MushafEditionId,
+  downloadedMushafPages: Record<number, MushafPageItem>
+): MushafPageLoadResult | null {
+  const safePage = Math.min(604, Math.max(1, pageNumber));
+
+  if (edition === 'madinah-scanned') {
+    const memHit = madinahPageMemoryCache.get(safePage);
+    if (memHit && memHit.ayahs.length > 0) {
+      return {
+        edition,
+        ayahs: memHit.ayahs,
+        madinahLines: memHit.lines,
+      };
+    }
+    return null;
+  }
+
+  if (edition === 'tajweed-colored') {
+    const memHit = tajweedPageMemoryCache.get(safePage);
+    if (memHit && memHit.length > 0) {
+      return {
+        edition,
+        ayahs: memHit,
+        madinahLines: null,
+      };
+    }
+    return null;
+  }
+
+  if (edition === 'warsh' || edition === 'qalun') {
+    const riwayahHit = riwayahPageMemoryCache.get(`${edition}_${safePage}`);
+    if (riwayahHit && riwayahHit.length > 0) {
+      return {
+        edition,
+        ayahs: riwayahHit,
+        madinahLines: null,
+      };
+    }
+    return null;
+  }
+
+  const localPage = downloadedMushafPages[safePage];
+  if (localPage && localPage.ayahs.length > 0) {
+    return {
+      edition,
+      ayahs: localPage.ayahs.map((a) => ({
+        ...a,
+        textUthmani: stripLeadingBismillahIfNeeded(a.surahNumber, a.numberInSurah, a.textUthmani),
+      })),
+      madinahLines: null,
+    };
+  }
+
+  const singleHit = singlePageMemoryCache.get(safePage);
+  if (singleHit && singleHit.length > 0) {
+    return {
+      edition,
+      ayahs: singleHit,
+      madinahLines: null,
+    };
+  }
+
+  return null;
+}
+
 export async function fetchPageByEdition(
   pageNumber: number,
   edition: MushafEditionId,
   downloadedMushafPages: Record<number, MushafPageItem>
 ): Promise<MushafPageLoadResult> {
   const safePage = Math.min(604, Math.max(1, pageNumber));
+  const syncHit = getCachedPageByEditionSync(safePage, edition, downloadedMushafPages);
+  if (syncHit) return syncHit;
 
-  if (edition === 'madinah-scanned') {
-    const res = await fetchMadinah15LinePage(safePage, downloadedMushafPages);
-    return {
-      edition,
-      ayahs: res.ayahs,
-      madinahLines: res.lines,
-    };
-  }
+  const inflightKey = `${edition}_${safePage}`;
+  const existingPromise = inflightPageRequests.get(inflightKey);
+  if (existingPromise) return existingPromise;
 
-  if (edition === 'tajweed-colored') {
-    const ayahs = await fetchTajweedPage(safePage, downloadedMushafPages);
-    return {
-      edition,
-      ayahs,
-      madinahLines: null,
-    };
-  }
-
-  const baseAyahs = await fetchPageAyahs(safePage, downloadedMushafPages);
-
-  if (edition === 'warsh' || edition === 'qalun') {
-    const slug = edition === 'warsh' ? 'ara-quranwarsh' : 'ara-quranqaloon';
-    const distinctSurahs = Array.from(new Set(baseAyahs.map((a) => a.surahNumber)));
-    try {
-      const surahMaps = new Map<number, Map<number, string>>();
-      await Promise.all(
-        distinctSurahs.map(async (sNum) => {
-          const map = await fetchRiwayahSurahMap(slug, sNum);
-          surahMaps.set(sNum, map);
-        })
-      );
-      const replaced = baseAyahs.map((a) => {
-        const sMap = surahMaps.get(a.surahNumber);
-        const riwayahText = sMap?.get(a.numberInSurah);
-        return riwayahText
-          ? {
-              ...a,
-              textUthmani: stripLeadingBismillahIfNeeded(
-                a.surahNumber,
-                a.numberInSurah,
-                riwayahText
-              ),
-            }
-          : a;
-      });
+  const promise = (async (): Promise<MushafPageLoadResult> => {
+    if (edition === 'madinah-scanned') {
+      const res = await fetchMadinah15LinePage(safePage, downloadedMushafPages);
       return {
         edition,
-        ayahs: replaced,
-        madinahLines: null,
+        ayahs: res.ayahs,
+        madinahLines: res.lines,
       };
-    } catch {
+    }
+
+    if (edition === 'tajweed-colored') {
+      const ayahs = await fetchTajweedPage(safePage, downloadedMushafPages);
       return {
         edition,
-        ayahs: baseAyahs,
+        ayahs,
         madinahLines: null,
       };
     }
-  }
 
-  return {
-    edition,
-    ayahs: baseAyahs,
-    madinahLines: null,
-  };
+    const baseAyahs = await fetchPageAyahs(safePage, downloadedMushafPages);
+
+    if (edition === 'warsh' || edition === 'qalun') {
+      const slug = edition === 'warsh' ? 'ara-quranwarsh' : 'ara-quranqaloon';
+      const distinctSurahs = Array.from(new Set(baseAyahs.map((a) => a.surahNumber)));
+      try {
+        const surahMaps = new Map<number, Map<number, string>>();
+        await Promise.all(
+          distinctSurahs.map(async (sNum) => {
+            const map = await fetchRiwayahSurahMap(slug, sNum);
+            surahMaps.set(sNum, map);
+          })
+        );
+        const replaced = baseAyahs.map((a) => {
+          const sMap = surahMaps.get(a.surahNumber);
+          const riwayahText = sMap?.get(a.numberInSurah);
+          return riwayahText
+            ? {
+                ...a,
+                textUthmani: stripLeadingBismillahIfNeeded(
+                  a.surahNumber,
+                  a.numberInSurah,
+                  riwayahText
+                ),
+              }
+            : a;
+        });
+        if (replaced.length > 0) {
+          riwayahPageMemoryCache.set(`${edition}_${safePage}`, replaced);
+        }
+        return {
+          edition,
+          ayahs: replaced,
+          madinahLines: null,
+        };
+      } catch {
+        return {
+          edition,
+          ayahs: baseAyahs,
+          madinahLines: null,
+        };
+      }
+    }
+
+    return {
+      edition,
+      ayahs: baseAyahs,
+      madinahLines: null,
+    };
+  })().finally(() => {
+    inflightPageRequests.delete(inflightKey);
+  });
+
+  inflightPageRequests.set(inflightKey, promise);
+  return promise;
+}
+
+export function prefetchAdjacentPagesByEdition(
+  pageNumber: number,
+  edition: MushafEditionId,
+  downloadedMushafPages: Record<number, MushafPageItem>
+): void {
+  const candidates = [pageNumber + 1, pageNumber + 2, pageNumber - 1, pageNumber - 2]
+    .filter((p) => p >= 1 && p <= 604);
+  for (const p of candidates) {
+    if (!getCachedPageByEditionSync(p, edition, downloadedMushafPages)) {
+      void fetchPageByEdition(p, edition, downloadedMushafPages).catch(() => {});
+    }
+  }
 }
 
 

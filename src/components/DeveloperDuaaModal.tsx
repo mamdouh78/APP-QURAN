@@ -23,6 +23,8 @@ export const DEVELOPER_INFO = {
   phone: '01021115587',
   internationalPhone: '+201021115587',
   email: 'mamdouhidris78@gmail.com',
+  facebookPageName: 'برامج الإدريسي',
+  facebookUrl: 'https://facebook.com/Alidrisi.soft',
 };
 
 export function DeveloperDuaaModal({ isOpen, onClose }: DeveloperDuaaModalProps) {
@@ -40,10 +42,14 @@ export function DeveloperDuaaModal({ isOpen, onClose }: DeveloperDuaaModalProps)
 
   if (!isOpen) return null;
 
-  const handleCopyPhone = () => {
-    navigator.clipboard.writeText(DEVELOPER_INFO.phone);
-    setCopiedPhone(true);
-    setTimeout(() => setCopiedPhone(false), 2400);
+  const handleCopyPhone = async () => {
+    try {
+      await navigator.clipboard.writeText(DEVELOPER_INFO.phone);
+      setCopiedPhone(true);
+      setTimeout(() => setCopiedPhone(false), 2400);
+    } catch {
+      setCopiedPhone(false);
+    }
   };
 
   const fullDuaaText = `﴿ رَبَّنَا اغْفِرْ لِي وَلِوَالِدَيَّ وَلِلْمُؤْمِنِينَ يَوْمَ يَقُومُ الْحِسَابُ ﴾
@@ -54,10 +60,14 @@ export function DeveloperDuaaModal({ isOpen, onClose }: DeveloperDuaaModalProps)
 
 — مُعِدّ تطبيق رفيق القرآن: ممدوح إدريس صديق (هاتف: 01021115587)`;
 
-  const handleCopyDuaa = () => {
-    navigator.clipboard.writeText(fullDuaaText);
-    setCopiedDuaa(true);
-    setTimeout(() => setCopiedDuaa(false), 2400);
+  const handleCopyDuaa = async () => {
+    try {
+      await navigator.clipboard.writeText(fullDuaaText);
+      setCopiedDuaa(true);
+      setTimeout(() => setCopiedDuaa(false), 2400);
+    } catch {
+      setCopiedDuaa(false);
+    }
   };
 
   const handleSayAmen = () => {
@@ -195,6 +205,21 @@ export function DeveloperDuaaModal({ isOpen, onClose }: DeveloperDuaaModalProps)
               <span>إيميل</span>
             </a>
           </div>
+
+          <a
+            href={DEVELOPER_INFO.facebookUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={DEVELOPER_INFO.facebookPageName}
+            className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#1877F2] to-[#0D65D9] hover:from-[#166FE5] hover:to-[#0B59C2] text-white text-sm font-bold transition-all shadow-sm"
+          >
+            <span className="w-6 h-6 rounded-full bg-white text-[#1877F2] flex items-center justify-center shrink-0 shadow-xs">
+              <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                <path d="M13.5 22v-8h2.7l.4-3h-3.1V9.1c0-.9.3-1.5 1.6-1.5h1.6V4.9c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.4-4 4.1V11H7.7v3h2.6v8h3.2z" />
+              </svg>
+            </span>
+            <span>{DEVELOPER_INFO.facebookPageName}</span>
+          </a>
         </div>
 
         {/* لوحة الدعاء المبارك المنظمة والمزخرفة للمُعِدّ ووالديه */}

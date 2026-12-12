@@ -16,6 +16,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.chrono.HijrahDate
 import java.time.temporal.ChronoField
+import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -24,6 +25,13 @@ data class IslamicEvent(
     val hijriMonth: Int,
     val titleAr: String,
     val descriptionAr: String
+)
+
+data class UpcomingIslamicEvent(
+    val event: IslamicEvent,
+    val hijriDate: HijrahDate?,
+    val gregorianDate: LocalDate?,
+    val daysUntil: Long
 )
 
 object IslamicCalendarCatalog {
@@ -132,6 +140,21 @@ object IslamicCalendarCatalog {
         IslamicEvent(9, 12, "يوم عرفة", "يوم الحج الأكبر وصيامه يكفر سنتين"),
         IslamicEvent(10, 12, "عيد الأضحى المبارك", "أيام أكل وشكر وذكر لله")
     )
+
+    fun upcomingEventsSorted(todayGregorian: LocalDate = LocalDate.now()): List<UpcomingIslamicEvent> {
+        return importantEvents.map { event ->
+            val occurrence = runCatching { nextOccurrence(event.hijriDay, event.hijriMonth) }.getOrNull()
+            val daysUntil = occurrence?.second?.let { targetDate ->
+                ChronoUnit.DAYS.between(todayGregorian, targetDate).coerceAtLeast(0L)
+            } ?: Long.MAX_VALUE
+            UpcomingIslamicEvent(
+                event = event,
+                hijriDate = occurrence?.first,
+                gregorianDate = occurrence?.second,
+                daysUntil = daysUntil
+            )
+        }.sortedBy { it.daysUntil }
+    }
 }
 
 @Singleton

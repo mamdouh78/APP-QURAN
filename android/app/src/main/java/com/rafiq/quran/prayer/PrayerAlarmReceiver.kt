@@ -75,18 +75,17 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
             val vibrateWithAdhan = intent.getBooleanExtra(AdhanScheduler.EXTRA_VIBRATE_WITH_ADHAN, true)
             val isTestAlarm = intent.getBooleanExtra(AdhanScheduler.EXTRA_IS_TEST_ALARM, false)
 
-            // 1) إطلاق الإشعار المنبثق المستمر (Heads-up) الذي لا يختفي حتى الضغط على «إغلاق الأذان»
-            postHeadsUpPrayerNotification(
-                context = context,
-                prayerName = prayerName,
-                prayerTimeText = prayerTimeText,
-                muezzinName = muezzinName,
-                shortTakbirs = shortTakbirs,
-                flipToSilence = flipToSilence,
-                includeFullScreenIntent = !RafiqApplication.isMainActivityResumed
-            )
+            if (!isTestAlarm) {
+                val nowMs = System.currentTimeMillis()
+                val key = "$prayerName|$prayerTimeText"
+                if (lastTriggeredKey == key && (nowMs - lastTriggeredEpochMs) < 45_000L) {
+                    return
+                }
+                lastTriggeredKey = key
+                lastTriggeredEpochMs = nowMs
+            }
 
-            // 2) بدء خدمة الأذان بالخلفية مع دعم الصوت المدمج أوفلاين والفلاش والاهتزاز
+            // 1) بدء خدمة الأذان بالخلفية فوراً حتى لو أُغلقت الإشعارات، لضمان صدور الصوت في الموعد
             val serviceIntent = Intent(context, AdhanPlaybackService::class.java).apply {
                 action = AdhanPlaybackService.ACTION_START_ADHAN
                 putExtra(AdhanScheduler.EXTRA_PRAYER_NAME, prayerName)
@@ -100,8 +99,20 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
             }
             runCatching { ContextCompat.startForegroundService(context, serviceIntent) }
 
-            // 3) إعادة جدولة الصلاة التالية في الخلفية إذا لم يكن تنبيهاً تجريبياً
+            // 2) إطلاق الإشعار المنبثق المستمر (Heads-up) الذي لا يختفي حتى الضغط على «إغلاق الأذان»
+            postHeadsUpPrayerNotification(
+                context = context,
+                prayerName = prayerName,
+                prayerTimeText = prayerTimeText,
+                muezzinName = muezzinName,
+                shortTakbirs = shortTakbirs,
+                flipToSilence = flipToSilence,
+                includeFullScreenIntent = !RafiqApplication.isMainActivityResumed
+            )
+
+            // 3) إعادة جدولة الصلوات الخمس وتجديد العامل الدوري في الخلفية إذا لم يكن تنبيهاً تجريبياً
             if (!isTestAlarm) {
+                AdhanScheduler.enqueuePeriodicRescheduleWorker(context)
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
@@ -130,6 +141,12 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
         const val ACTION_DISMISS_HEADS_UP = "com.rafiq.quran.action.DISMISS_PRAYER_HEADS_UP"
         const val PRAYER_HEADS_UP_CHANNEL_ID = "rafiq_prayer_adhan_heads_up_v2"
         const val PRAYER_HEADS_UP_NOTIFICATION_ID = 3099
+
+        @Volatile
+        private var lastTriggeredKey: String? = null
+
+        @Volatile
+        private var lastTriggeredEpochMs: Long = 0L
 
         fun ensureHeadsUpChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -200,7 +217,7 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
             )
 
             val subtitle = if (shortTakbirs) {
-                "تكبيرتين فقط · $prayerTimeText"
+                "التكبيرات · $prayerTimeText"
             } else {
                 "$muezzinName · $prayerTimeText"
             }

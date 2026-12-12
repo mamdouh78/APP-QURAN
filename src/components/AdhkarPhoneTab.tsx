@@ -327,67 +327,69 @@ export function AdhkarPhoneTab({ palette, onDailyCountChange }: Props) {
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]['id']>('morning');
   const [dhikrCounts, setDhikrCounts] = useState<Record<string, number>>({});
   const [todayTotalReads, setTodayTotalReads] = useState<number>(() => {
-    const raw = localStorage.getItem(ADHKAR_TODAY_KEY);
-    if (raw) {
-      try {
+    try {
+      const raw = localStorage.getItem(ADHKAR_TODAY_KEY);
+      if (raw) {
         const parsed = JSON.parse(raw) as { date?: string; count?: number };
         if (parsed.date === new Date().toISOString().slice(0, 10)) {
           return parsed.count ?? 0;
         }
-      } catch {
-        return 0;
       }
+    } catch {
+      // ignore storage errors
     }
     return 0;
   });
 
   const [tasbihPhrase, setTasbihPhrase] = useState('سبحان الله');
   const [tasbihCount, setTasbihCount] = useState<number>(() => {
-    const raw = localStorage.getItem(TASBIH_STORAGE_KEY);
-    if (raw) {
-      try {
-        return JSON.parse(raw).count ?? 0;
-      } catch {
-        return 0;
-      }
+    try {
+      const raw = localStorage.getItem(TASBIH_STORAGE_KEY);
+      if (raw) return JSON.parse(raw).count ?? 0;
+    } catch {
+      // ignore storage errors
     }
     return 0;
   });
   const [tasbihGoal, setTasbihGoal] = useState<number>(() => {
-    const raw = localStorage.getItem(TASBIH_STORAGE_KEY);
-    if (raw) {
-      try {
-        return JSON.parse(raw).goal ?? 33;
-      } catch {
-        return 33;
-      }
+    try {
+      const raw = localStorage.getItem(TASBIH_STORAGE_KEY);
+      if (raw) return JSON.parse(raw).goal ?? 33;
+    } catch {
+      // ignore storage errors
     }
     return 33;
   });
   const [tasbihTotal, setTasbihTotal] = useState<number>(() => {
-    const raw = localStorage.getItem(TASBIH_STORAGE_KEY);
-    if (raw) {
-      try {
-        return JSON.parse(raw).total ?? 0;
-      } catch {
-        return 0;
-      }
+    try {
+      const raw = localStorage.getItem(TASBIH_STORAGE_KEY);
+      if (raw) return JSON.parse(raw).total ?? 0;
+    } catch {
+      // ignore storage errors
     }
     return 0;
   });
 
   useEffect(() => {
-    localStorage.setItem(
-      TASBIH_STORAGE_KEY,
-      JSON.stringify({ count: tasbihCount, goal: tasbihGoal, total: tasbihTotal })
-    );
+    try {
+      localStorage.setItem(
+        TASBIH_STORAGE_KEY,
+        JSON.stringify({ count: tasbihCount, goal: tasbihGoal, total: tasbihTotal })
+      );
+    } catch {
+      // ignore storage quota
+    }
   }, [tasbihCount, tasbihGoal, tasbihTotal]);
 
   useEffect(() => {
-    localStorage.setItem(
-      ADHKAR_TODAY_KEY,
-      JSON.stringify({ date: new Date().toISOString().slice(0, 10), count: todayTotalReads })
-    );
+    try {
+      localStorage.setItem(
+        ADHKAR_TODAY_KEY,
+        JSON.stringify({ date: new Date().toISOString().slice(0, 10), count: todayTotalReads })
+      );
+    } catch {
+      // ignore storage quota
+    }
     onDailyCountChange?.(todayTotalReads);
   }, [todayTotalReads, onDailyCountChange]);
 

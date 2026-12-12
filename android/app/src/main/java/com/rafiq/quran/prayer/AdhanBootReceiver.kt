@@ -36,6 +36,7 @@ class AdhanBootReceiver : BroadcastReceiver() {
             action == Intent.ACTION_TIME_CHANGED ||
             action == Intent.ACTION_TIMEZONE_CHANGED
         ) {
+            AdhanScheduler.enqueuePeriodicRescheduleWorker(context)
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {

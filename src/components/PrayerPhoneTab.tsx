@@ -41,6 +41,7 @@ import {
   GeoLocationEntry,
   getWebNotificationPermission,
   isWebNotificationSupported,
+  findMuezzinById,
   loadSavedPrayerPrefs,
   MUEZZINS,
   nearestGeoArea,
@@ -249,8 +250,13 @@ export function PrayerPhoneTab({
     onPrayerPrefsChange?.();
   }, [prefs, shortTakbirs, flipToSilence, flashWithAdhan, vibrateWithAdhan, onPrayerPrefsChange]);
 
+  const previewCutoffTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     return () => {
+      if (previewCutoffTimerRef.current !== null) {
+        window.clearTimeout(previewCutoffTimerRef.current);
+      }
       adhanAudioRef.current?.pause();
     };
   }, []);
@@ -267,25 +273,47 @@ export function PrayerPhoneTab({
   }, []);
 
   const stopPreviewAudio = () => {
-    adhanAudioRef.current?.pause();
+    if (previewCutoffTimerRef.current !== null) {
+      window.clearTimeout(previewCutoffTimerRef.current);
+      previewCutoffTimerRef.current = null;
+    }
+    if (adhanAudioRef.current) {
+      adhanAudioRef.current.onended = null;
+      adhanAudioRef.current.onerror = null;
+      adhanAudioRef.current.ontimeupdate = null;
+      adhanAudioRef.current.pause();
+      adhanAudioRef.current.currentTime = 0;
+    }
     setPreviewPlayingId(null);
   };
 
   const togglePreviewAudio = (voiceId: string) => {
-    const voice = MUEZZINS.find((m) => m.id === voiceId) ?? MUEZZINS[0];
+    const voice = findMuezzinById(voiceId);
     if (previewPlayingId === voice.id) {
       stopPreviewAudio();
       return;
     }
+    stopPreviewAudio();
     const audio = adhanAudioRef.current ?? new Audio();
     adhanAudioRef.current = audio;
-    audio.pause();
     audio.src = voice.audioUrl;
     audio.currentTime = 0;
-    audio.onended = () => setPreviewPlayingId(null);
-    audio.onerror = () => setPreviewPlayingId(null);
+    audio.onended = () => stopPreviewAudio();
+    audio.onerror = () => stopPreviewAudio();
     setPreviewPlayingId(voice.id);
-    audio.play().catch(() => setPreviewPlayingId(null));
+    if (voice.id === 'short_takbir') {
+      audio.ontimeupdate = () => {
+        if (audio.currentTime >= 21.15) {
+          stopPreviewAudio();
+        }
+      };
+      previewCutoffTimerRef.current = window.setTimeout(() => {
+        stopPreviewAudio();
+      }, 24000);
+    } else {
+      audio.ontimeupdate = null;
+    }
+    audio.play().catch(() => stopPreviewAudio());
   };
 
   const openMuezzinPicker = (target: AdhanPrayerId | 'all') => {
@@ -437,9 +465,12 @@ export function PrayerPhoneTab({
             country_code?: string;
           };
         }>;
-        const remote: GeoLocationEntry[] = rows.map((r, i) => {
+        const remote: GeoLocationEntry[] = rows.flatMap((r, i) => {
           const lat = Number.parseFloat(r.lat);
           const lng = Number.parseFloat(r.lon);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            return [];
+          }
           const addr = r.address ?? {};
           const countryAr = addr.country || 'موقع مخصص';
           const governorateAr = addr.state || addr.city || countryAr;
@@ -453,7 +484,7 @@ export function PrayerPhoneTab({
               : ['US', 'CA'].includes(code)
               ? 'ISNA'
               : 'MWL';
-          return {
+          return [{
             id: `search_${i}_${lat.toFixed(3)}`,
             countryAr,
             governorateAr,
@@ -462,7 +493,7 @@ export function PrayerPhoneTab({
             lng,
             tzOffsetHours: Math.round(lng / 15),
             recommendedMethod,
-          };
+          }];
         });
         const merged = [...local];
         remote.forEach((item) => {
@@ -555,7 +586,7 @@ export function PrayerPhoneTab({
     ) => {
       if (disposed || !Number.isFinite(rawHeadingDeg)) return;
       const declCorrection = isMagneticHeading && autoDeclination ? declinationDeg : 0;
-      const corrected = (rawHeadingDeg + declCorrection + manualOffsetDeg + 720) % 360;
+      const corrected = (rawHeadingDeg + declCorrection + 720) % 360;
       smoothed = smoothCircularAngle(smoothed, corrected, emaAlpha);
       setCompassSimAuto(false);
       setSensorActive(true);
@@ -714,7 +745,7 @@ export function PrayerPhoneTab({
       window.removeEventListener('deviceorientation', handleOrientation as EventListener, true);
       window.removeEventListener('devicemotion', handleMotion, true);
     };
-  }, [subTab, qiblaAlgorithm, autoDeclination, declinationDeg, manualOffsetDeg]);
+  }, [subTab, qiblaAlgorithm, autoDeclination, declinationDeg]);
 
   const requestCompassPermission = async () => {
     const DevOrient = window.DeviceOrientationEvent as unknown as {
@@ -1559,7 +1590,7 @@ export function PrayerPhoneTab({
                   ] as const
                 ).map((pr) => {
                   const voiceId = prefs.prayerMuezzinIds[pr.id];
-                  const selectedVoice = MUEZZINS.find((m) => m.id === voiceId) ?? MUEZZINS[0];
+                  const selectedVoice = findMuezzinById(voiceId);
                   const offset = prefs.manualOffsets[pr.id] ?? 0;
                   const isPreview = previewPlayingId === voiceId;
 
@@ -1680,7 +1711,7 @@ export function PrayerPhoneTab({
               )}
 
               <label className="flex items-center justify-between gap-2 cursor-pointer pt-1 border-t border-black/10">
-                <span>أذان مختصر (تكبيرتين فقط)</span>
+                <span>التكبيرات (٤ تكبيرات فقط)</span>
                 <input
                   type="checkbox"
                   checked={shortTakbirs}
@@ -1937,8 +1968,7 @@ export function PrayerPhoneTab({
                 ? prefs.muezzinId
                 : '')
             : prefs.prayerMuezzinIds[muezzinPickerTarget];
-        const currentTargetVoice =
-          MUEZZINS.find((m) => m.id === currentSelectedId) ?? MUEZZINS[0];
+        const currentTargetVoice = findMuezzinById(currentSelectedId);
         const activeLabel =
           prayerLabels.find((p) => p.id === muezzinPickerTarget)?.label ?? 'الأذان';
 

@@ -1,5 +1,7 @@
 package com.rafiq.quran.ui.settings
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -910,8 +912,8 @@ fun SettingsScreen(
                     onCheckedChange = viewModel::setVibrateWithAdhan
                 )
                 SettingSwitchRow(
-                    title = "أذان مختصر (تكبيرتين فقط)",
-                    subtitle = "تشغيل تكبيرتين فقط بدلاً من الأذان الكامل",
+                    title = "التكبيرات",
+                    subtitle = "تشغيل ٤ تكبيرات فقط بدلاً من الأذان الكامل",
                     checked = state.prayerSettings.shortTwoTakbirsOnly,
                     onCheckedChange = viewModel::setShortTwoTakbirs
                 )
@@ -1085,12 +1087,50 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text("إعداد التطبيق", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text("إعداد التطبيق والتواصل", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             Text(
                                 text = "• إعداد: الفقير إلى الله ممدوح إدريس صديق\n• موبايل: +201021115587",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                Uri.parse("https://facebook.com/Alidrisi.soft")
+                                            )
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1877F2))
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                ) {
+                                    Text(
+                                        text = "f",
+                                        color = Color(0xFF1877F2),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "برامج الإدريسي",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
                             Spacer(modifier = Modifier.height(2.dp))
                             Text("دعاء للمعد ولوالديه", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             Text(

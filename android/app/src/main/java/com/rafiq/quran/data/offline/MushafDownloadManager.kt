@@ -11,6 +11,9 @@ import com.rafiq.quran.data.model.MushafPageData
 import com.rafiq.quran.data.repository.QuranRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +30,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -62,7 +66,11 @@ class MushafDownloadManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: QuranRepository
 ) {
-    private val httpClient = OkHttpClient()
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
     private val json = Json { ignoreUnknownKeys = true }
 
     private val mushafFile: File
@@ -238,6 +246,46 @@ class MushafDownloadManager @Inject constructor(
     private val editionPagesCache = ConcurrentHashMap<String, MushafPageData>()
     private val onlineUthmaniPageCache = ConcurrentHashMap<Int, MushafPageData>()
     private val riwayahChapterCache = ConcurrentHashMap<String, Map<Int, String>>()
+    private val inflightPrefetchKeys = ConcurrentHashMap.newKeySet<String>()
+
+    fun getCachedMadinah15LinesSync(pageNumber: Int): List<MadinahPageLine>? {
+        return madinahLinesCache[pageNumber.coerceIn(1, 604)]
+    }
+
+    fun getCachedPageForEditionSync(pageNumber: Int, edition: MushafEdition): MushafPageData? {
+        val safePage = pageNumber.coerceIn(1, 604)
+        val cacheKey = "${edition.id}_$safePage"
+        editionPagesCache[cacheKey]?.let { return it }
+        if (edition == MushafEdition.MADINAH_SCANNED || edition == MushafEdition.MADINAH_DIGITAL) {
+            val local = getPage(safePage)
+            if (local.ayahs.isNotEmpty()) return local
+            onlineUthmaniPageCache[safePage]?.let { return it }
+        }
+        return null
+    }
+
+    suspend fun prefetchPagesForEdition(pages: List<Int>, edition: MushafEdition) = withContext(Dispatchers.IO) {
+        val uniqueTargets = pages.map { it.coerceIn(1, 604) }.distinct()
+        if (uniqueTargets.isEmpty()) return@withContext
+        coroutineScope {
+            uniqueTargets.map { targetPage ->
+                async {
+                    val key = "${edition.id}_$targetPage"
+                    if (!inflightPrefetchKeys.add(key)) return@async
+                    try {
+                        if (getCachedPageForEditionSync(targetPage, edition) == null) {
+                            getPageForEdition(targetPage, edition)
+                        }
+                        if (edition == MushafEdition.MADINAH_SCANNED && getCachedMadinah15LinesSync(targetPage) == null) {
+                            getMadinah15LinePage(targetPage)
+                        }
+                    } finally {
+                        inflightPrefetchKeys.remove(key)
+                    }
+                }
+            }.awaitAll()
+        }
+    }
 
     fun stripTajweedTags(raw: String): String {
         return raw
@@ -457,6 +505,9 @@ class MushafDownloadManager @Inject constructor(
         }
 
         if (edition == MushafEdition.MADINAH_SCANNED || edition == MushafEdition.MADINAH_DIGITAL) {
+            if (basePage.ayahs.isNotEmpty()) {
+                editionPagesCache[cacheKey] = basePage
+            }
             return@withContext basePage
         }
 

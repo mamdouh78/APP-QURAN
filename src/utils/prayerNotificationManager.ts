@@ -102,27 +102,43 @@ export const CALCULATION_METHODS: Array<{
 ];
 
 export const MUEZZINS: MuezzinVoice[] = [
-  { id: 'makkah_mulla', name: 'الشيخ علي أحمد ملا (الحرم المكي)', desc: 'مؤذن المسجد الحرام بمكة المكرمة', audioUrl: 'https://www.islamcan.com/audio/adhan/azan1.mp3' },
-  { id: 'madinah_bukhari', name: 'الشيخ عصام بخاري (الحرم النبوي)', desc: 'أذان المسجد النبوي الشريف', audioUrl: 'https://www.islamcan.com/audio/adhan/azan5.mp3' },
-  { id: 'makkah_hadrawi', name: 'الشيخ فاروق حضراوي (مقام الحجاز)', desc: 'مؤذن الحرم المكي — مقام الحجاز', audioUrl: 'https://www.islamcan.com/audio/adhan/azan6.mp3' },
-  { id: 'makkah_feeda', name: 'الشيخ نايف فيدة (الحرم المكي)', desc: 'أداء خاشع من المسجد الحرام', audioUrl: 'https://www.islamcan.com/audio/adhan/azan7.mp3' },
-  { id: 'makkah_maroof', name: 'الشيخ محمد سراج معروف (مكة)', desc: 'أذان مكة الكلاسيكي الأصيل', audioUrl: 'https://www.islamcan.com/audio/adhan/azan8.mp3' },
-  { id: 'alafasy', name: 'مشاري راشد العفاسي (الكويت)', desc: 'أذان هادئ وعذب', audioUrl: 'https://www.islamcan.com/audio/adhan/azan2.mp3' },
-  { id: 'abdulbasit', name: 'عبد الباسط عبد الصمد (مصر)', desc: 'الأذان المصري الكلاسيكي الخاشع', audioUrl: 'https://www.islamcan.com/audio/adhan/azan3.mp3' },
-  { id: 'refaat', name: 'الشيخ محمد رفعت (مصر)', desc: 'الأذان المصري العريق', audioUrl: 'https://www.islamcan.com/audio/adhan/azan9.mp3' },
-  { id: 'mustafa_ismail', name: 'الشيخ مصطفى إسماعيل (مصر)', desc: 'أذان بمقام الصبا والحجاز', audioUrl: 'https://www.islamcan.com/audio/adhan/azan10.mp3' },
-  { id: 'bannaa', name: 'الشيخ محمود علي البناء (مصر)', desc: 'الأذان المصري الندي الخاشع', audioUrl: 'https://www.islamcan.com/audio/adhan/azan3.mp3' },
-  { id: 'minshawi', name: 'الشيخ محمد صديق المنشاوي (مصر)', desc: 'أذان بصوت الشيخ المنشاوي العذب', audioUrl: 'https://www.islamcan.com/audio/adhan/azan9.mp3' },
-  { id: 'azhar', name: 'مؤذن جامع الأزهر الشريف (القاهرة)', desc: 'الأذان الأزهري التاريخي الأصيل', audioUrl: 'https://www.islamcan.com/audio/adhan/azan10.mp3' },
-  { id: 'hussein', name: 'مؤذن مسجد الإمام الحسين (القاهرة)', desc: 'أداء روحاني عريق', audioUrl: 'https://www.islamcan.com/audio/adhan/azan8.mp3' },
-  { id: 'sayyida', name: 'مؤذن مسجد السيدة زينب (القاهرة)', desc: 'نفحات مصرية أصيلة', audioUrl: 'https://www.islamcan.com/audio/adhan/azan6.mp3' },
-  { id: 'qatami', name: 'ناصر القطامي (الرياض)', desc: 'أذان جامع القاضي', audioUrl: 'https://www.islamcan.com/audio/adhan/azan4.mp3' },
-  { id: 'dosari', name: 'ياسر الدوسري (الحرم المكي)', desc: 'أذان مؤثر وخاشع', audioUrl: 'https://www.islamcan.com/audio/adhan/azan11.mp3' },
-  { id: 'daghriri', name: 'حمد الدغريري', desc: 'أذان شجي بصوت عذب', audioUrl: 'https://www.islamcan.com/audio/adhan/azan12.mp3' },
-  { id: 'sayegh', name: 'توفيق الصائغ (جدة)', desc: 'أذان هادئ ووقور', audioUrl: 'https://www.islamcan.com/audio/adhan/azan13.mp3' },
-  { id: 'aqsa', name: 'أذان المسجد الأقصى المبارك', desc: 'القدس الشريف — أداء تقليدي', audioUrl: 'https://www.islamcan.com/audio/adhan/azan14.mp3' },
-  { id: 'short_takbir', name: 'أذان مختصر (تكبيرتين فقط)', desc: 'الله أكبر، الله أكبر', audioUrl: 'https://www.islamcan.com/audio/adhan/azan1.mp3' },
+  { id: 'makkah_mulla', name: 'الشيخ علي أحمد ملا (الحرم المكي)', desc: 'مؤذن المسجد الحرام بمكة المكرمة', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Ali_Ibn_Ahmad_Mala_1_-_Al_Haram_Al_Maki_%28%D8%B9%D9%84%D9%8A_%D8%A8%D9%86_%D8%A3%D8%AD%D8%AF_%D9%85%D9%84%D8%A7_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A%29.mp3' },
+  { id: 'madinah_bukhari', name: 'الشيخ منصور الزهراني (الحرم النبوي)', desc: 'أذان عذب على طريقة الحرم المدني', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Mansur_Al_Zahrane_-_HQ_%28%D9%85%D9%86%D8%B5%D9%88%D8%B1_%D8%A7%D9%84%D8%B2%D9%87%D8%B1%D8%A7%D9%86%D9%8A%29.mp3' },
+  { id: 'makkah_hadrawi', name: 'الشيخ فاروق حضراوي (الحرم المكي)', desc: 'مؤذن الحرم المكي — مقام الحجاز الأصيل', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Faruq_Abdul_Rahman_Hadrawe_-_Al_Haram_Al_Maki_%28%D9%81%D8%A7%D8%B1%D9%88%D9%82_%D8%B9%D8%A8%D8%AF%D8%A7%D9%84%D8%B1%D8%AD%D9%85%D9%86_%D8%AD%D8%B6%D8%B1%D8%A7%D9%88%D9%8A_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A%29.mp3' },
+  { id: 'makkah_feeda', name: 'الشيخ نايف فيدة (الحرم المكي)', desc: 'أداء خاشع من المسجد الحرام بمكة', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Nayf_Fedah_-_Al_Haram_Al_Maki_%28%D9%86%D8%A7%D9%8A%D9%81_%D9%81%D8%AF%D8%A7%D8%AD_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A%29.mp3' },
+  { id: 'makkah_maroof', name: 'الشيخ علي أحمد ملا (مكة الكلاسيكي)', desc: 'التسجيل المكي النقي — جودة عالية', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Ali_Ibn_Ahmad_Mala_-_HQ_%28%D8%B9%D9%84%D9%8A_%D8%A8%D9%86_%D8%A3%D8%AD%D9%85%D8%AF_%D9%85%D9%84%D8%A7%29.mp3' },
+  { id: 'alafasy', name: 'مشاري راشد العفاسي (الكويت)', desc: 'أذان هادئ وعذب — جودة عالية', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Mishary_Al_Afasy_-_HQ_%28%D9%85%D8%B4%D8%A7%D8%B1%D9%8A_%D8%A7%D9%84%D8%B9%D9%81%D8%A7%D8%B3%D9%8A%29.mp3' },
+  { id: 'alafasy_fajr', name: 'مشاري راشد العفاسي (أذان الفجر)', desc: 'أذان الفجر الندي — الكويت', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Mishary_Rashid_Alafasy_3_-_Fajr_Kuwait_%28%D9%85%D8%B4%D8%A7%D8%B1%D9%8A_%D8%B1%D8%A7%D8%B4%D8%AF_%D8%A7%D9%84%D8%B9%D9%81%D8%A7%D8%B3%D9%8A_-_%D9%81%D8%AC%D8%B1_%D8%A7%D9%84%D9%83%D9%88%D9%8A%D8%AA%29.mp3' },
+  { id: 'abdulbasit', name: 'عبد الباسط عبد الصمد (مصر)', desc: 'الأذان المصري الكلاسيكي الخاشع', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Abdulbasit_Abdusamad_1_-_Egypt_%28%D8%B9%D8%A8%D8%AF_%D8%A7%D9%84%D8%A8%D8%A7%D8%B3%D8%B7_%D8%B9%D8%A8%D8%AF_%D8%A7%D9%84%D8%B5%D9%85%D8%AF_-_%D9%85%D8%B5%D8%B1%29.mp3' },
+  { id: 'refaat', name: 'الشيخ محمد رفعت (القاهرة)', desc: 'الأذان المصري العريق بصوت القيثارة', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Muhammad_Refaat_-_Cairo_%28%D9%85%D8%AD%D9%85%D8%AF_%D8%B1%D9%81%D8%B9%D8%AA_-_%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9%29.mp3' },
+  { id: 'mustafa_ismail', name: 'الشيخ مصطفى إسماعيل (مصر)', desc: 'أذان مصري بمقام الصبا والحجاز', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Mustafa_Ismail_-_Egypt_%28%D9%85%D8%B5%D8%B7%D9%81%D9%89_%D8%A5%D8%B3%D9%85%D8%A7%D8%B9%D9%8A%D9%84_-_%D9%85%D8%B5%D8%B1%29.mp3' },
+  { id: 'bannaa', name: 'الشيخ محمود علي البناء (القاهرة)', desc: 'الأذان المصري الندي الخاشع', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Mahmoud_Ali_Al_Banna_-_Cairo_%28%D9%85%D8%AD%D9%85%D9%88%D8%AF_%D8%B9%D9%84%D9%8A_%D8%A7%D9%84%D8%A8%D9%86%D8%A7_-_%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9%29.mp3' },
+  { id: 'minshawi', name: 'الشيخ محمد صديق المنشاوي (مصر)', desc: 'أذان خاشع بصوت الشيخ المنشاوي', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Mohamed_Siddiq_El-Minshawi_-_Egypt_1_%28%D9%85%D8%AD%D9%85%D8%AF_%D8%B5%D8%AF%D9%8A%D9%82_%D8%A7%D9%84%D9%85%D9%86%D8%B4%D8%A7%D9%88%D9%8A_-_%D9%85%D8%B5%D8%B1%29.mp3' },
+  { id: 'hussary', name: 'الشيخ محمود خليل الحصري (القاهرة)', desc: 'أذان متقن رصين من مصر المحروسة', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Mahmoud_Khalil_Al_Hussary_-_Cairo_%28%D9%85%D8%AD%D9%85%D9%88%D8%AF_%D8%AE%D9%84%D9%8A%D9%84_%D8%A7%D9%84%D8%AD%D8%B5%D8%B1%D9%8A_-_%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9%29.mp3' },
+  { id: 'shuaisha', name: 'الشيخ أبو العينين شعيشع (القاهرة)', desc: 'أذان قاهري عريق من كبار القراء', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Abul_Ainain_Shuaisha_-_Cairo_%28%D8%A3%D8%A8%D9%88_%D8%A7%D9%84%D8%B9%D9%8A%D9%86%D9%8A%D9%86_%D8%B4%D8%B9%D9%8A%D8%B4%D8%B9_-_%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9%29.mp3' },
+  { id: 'naqshbandi', name: 'الشيخ سيد النقشبندي (مصر)', desc: 'أذان روحاني من إذاعة القاهرة', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Sheikh_Al_Naqshbandi_%28%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%A7%D9%84%D9%86%D9%82%D8%B4%D8%A8%D9%86%D8%AF%D9%89%29.mp3' },
+  { id: 'toubar', name: 'الشيخ نصر الدين طوبار (مصر)', desc: 'أذان مصري مؤثر بصوت خاشع', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Nasreddine_Toubar_%28%D9%86%D8%B5%D8%B1_%D8%A7%D9%84%D8%AF%D9%8A%D9%86_%D8%B7%D9%88%D8%A8%D8%A7%D8%B1%29.mp3' },
+  { id: 'tawakh', name: 'الشيخ محمود الطوخي (مسجد الرفاعي)', desc: 'أذان القاهرة التاريخي من مسجد الرفاعي', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Mahmud_Al_Tawakh_2_-_Masjid_Al_Rifai_Cairo_%28%D9%85%D8%AD%D9%85%D9%88%D8%AF_%D8%A7%D9%84%D8%B7%D9%88%D8%A7%D8%AE_-_%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B1%D9%81%D8%A7%D8%B9%D9%8A_%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9%29.mp3' },
+  { id: 'qatami', name: 'ناصر القطامي (الرياض)', desc: 'أذان جامع القاضي بالرياض — جودة عالية', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Nasser_Al_Qatami_-_HQ_%28%D9%86%D8%A7%D8%B5%D8%B1_%D8%A7%D9%84%D9%82%D8%B7%D8%A7%D9%85%D9%8A%29.mp3' },
+  { id: 'dosari', name: 'ياسر الدوسري (الحرم المكي)', desc: 'أذان مؤثر وخاشع من المملكة العربية السعودية', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Yasser_Al-Dosari_-_Saudi_Arabia_%28%D9%8A%D8%A7%D8%B3%D8%B1_%D8%A7%D9%84%D8%AF%D9%88%D8%B3%D8%B1%D9%8A_-_%D8%A7%D9%84%D9%85%D9%85%D9%84%D9%83%D8%A9_%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9_%D8%A7%D9%84%D8%B3%D8%B9%D9%88%D8%AF%D9%8A%D8%A9%29.mp3' },
+  { id: 'daghriri', name: 'حمد الدغريري (جدة)', desc: 'أذان شجي بصوت عذب — جودة عالية', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Hamad_Al_Daghriri_-_HQ_%28%D8%AD%D9%85%D8%AF_%D8%A7%D9%84%D8%AF%D8%BA%D8%B1%D9%8A%D8%B1%D9%8A%29.mp3' },
+  { id: 'kazabri', name: 'الشيخ عمر القزابري (المغرب)', desc: 'الأذان المغربي الهادئ والوقور', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Omar_Al_Kazabri_%28%D8%B9%D9%85%D8%B1_%D8%A7%D9%84%D9%82%D8%B2%D8%A7%D8%A8%D8%B1%D9%8A%29.mp3' },
+  { id: 'aqsa', name: 'الشيخ ناجي قزاز (المسجد الأقصى)', desc: 'القدس الشريف — أذان المسجد الأقصى المبارك', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Najee_Qazaz_-_Al_Aqsa_Jerusalem_%28%D9%86%D8%A7%D8%AC%D9%8A_%D9%82%D8%B2%D8%A7%D8%B2_-_%D8%A7%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%A3%D9%82%D8%B5%D9%89_%D8%A7%D9%84%D9%82%D8%AF%D8%B3%29.mp3' },
+  { id: 'short_takbir', name: 'التكبيرات', desc: '٤ تكبيرات (الله أكبر ٤ مرات — ٢١ ثانية)', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Ali_Ibn_Ahmad_Mala_1_-_Al_Haram_Al_Maki_%28%D8%B9%D9%84%D9%8A_%D8%A8%D9%86_%D8%A3%D8%AD%D8%AF_%D9%85%D9%84%D8%A7_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A%29.mp3' },
 ];
+
+const MUEZZIN_LEGACY_ID_MAP: Record<string, string> = {
+  azhar: 'shuaisha',
+  hussein: 'naqshbandi',
+  sayyida: 'tawakh',
+  sayegh: 'kazabri',
+};
+
+export function findMuezzinById(id: string | null | undefined): MuezzinVoice {
+  if (!id) return MUEZZINS[0];
+  const resolvedId = MUEZZIN_LEGACY_ID_MAP[id] ?? id;
+  return MUEZZINS.find((m) => m.id === resolvedId) ?? MUEZZINS[0];
+}
 
 export const DEFAULT_PRAYER_MUEZZIN_MAP: PrayerMuezzinMap = {
   fajr: 'makkah_mulla',
@@ -416,7 +432,7 @@ export function loadSavedPrayerPrefs(): SavedPrayerPrefs {
     const dhuhrOffset = Number.isFinite(dhuhrRaw) ? Math.max(-30, Math.min(30, dhuhrRaw)) : 0;
 
     const muezzinIdRaw = localStorage.getItem(ADHAN_STORAGE_KEYS.MUEZZIN_ID) || MUEZZINS[0].id;
-    const muezzinId = MUEZZINS.some((m) => m.id === muezzinIdRaw) ? muezzinIdRaw : MUEZZINS[0].id;
+    const muezzinId = findMuezzinById(muezzinIdRaw).id;
 
     let prayerMuezzinIds: PrayerMuezzinMap = { ...DEFAULT_PRAYER_MUEZZIN_MAP };
     const mapRaw = localStorage.getItem(ADHAN_STORAGE_KEYS.PRAYER_MUEZZIN_MAP);
@@ -424,8 +440,8 @@ export function loadSavedPrayerPrefs(): SavedPrayerPrefs {
       const parsed = JSON.parse(mapRaw) as Partial<PrayerMuezzinMap>;
       (['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as AdhanPrayerId[]).forEach((pid) => {
         const val = parsed[pid];
-        if (val && MUEZZINS.some((m) => m.id === val)) {
-          prayerMuezzinIds[pid] = val;
+        if (val) {
+          prayerMuezzinIds[pid] = findMuezzinById(val).id;
         }
       });
     }
@@ -462,11 +478,14 @@ export function loadSavedPrayerPrefs(): SavedPrayerPrefs {
       localStorage.getItem(ADHAN_STORAGE_KEYS.GOVERNORATE_NAME) || matchedGeo.governorateAr;
     const areaNameAr = localStorage.getItem(ADHAN_STORAGE_KEYS.AREA_NAME) || matchedGeo.areaAr;
 
-    const latRaw = Number(localStorage.getItem(ADHAN_STORAGE_KEYS.LAT));
-    const lngRaw = Number(localStorage.getItem(ADHAN_STORAGE_KEYS.LNG));
-    const tzRaw = Number(localStorage.getItem(ADHAN_STORAGE_KEYS.TZ_OFFSET));
-    const lat = Number.isFinite(latRaw) && latRaw !== 0 ? latRaw : matchedGeo.lat;
-    const lng = Number.isFinite(lngRaw) && lngRaw !== 0 ? lngRaw : matchedGeo.lng;
+    const latStr = localStorage.getItem(ADHAN_STORAGE_KEYS.LAT);
+    const lngStr = localStorage.getItem(ADHAN_STORAGE_KEYS.LNG);
+    const tzStr = localStorage.getItem(ADHAN_STORAGE_KEYS.TZ_OFFSET);
+    const latRaw = latStr !== null && latStr !== '' ? Number(latStr) : NaN;
+    const lngRaw = lngStr !== null && lngStr !== '' ? Number(lngStr) : NaN;
+    const tzRaw = tzStr !== null && tzStr !== '' ? Number(tzStr) : NaN;
+    const lat = Number.isFinite(latRaw) && latRaw >= -90 && latRaw <= 90 ? latRaw : matchedGeo.lat;
+    const lng = Number.isFinite(lngRaw) && lngRaw >= -180 && lngRaw <= 180 ? lngRaw : matchedGeo.lng;
     const tzOffsetHours = Number.isFinite(tzRaw)
       ? tzRaw
       : locationMode === 'gps'
@@ -552,7 +571,7 @@ export function resolveMuezzinForPrayer(
   }
   const key = prayerId as AdhanPrayerId;
   const assignedId = prefs.prayerMuezzinIds[key] || prefs.muezzinId;
-  return MUEZZINS.find((m) => m.id === assignedId) ?? MUEZZINS[0];
+  return findMuezzinById(assignedId);
 }
 
 function parseTimeToTodayEpoch(hm: string, baseDate = new Date(), dayOffset = 0): number {

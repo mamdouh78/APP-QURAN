@@ -21,8 +21,8 @@ export default function App() {
                 <h1 className="text-lg font-bold text-emerald-400">
                   رفيق القرآن الكريم الشامل
                 </h1>
-                <span className="text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-full font-semibold">
-                  v2.6.1 · الإصدار النهائي
+                <span className="text-[11px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full font-semibold">
+                  v2.6.2-beta · نسخة تجريبية غير رسمية
                 </span>
               </div>
               <p className="text-xs text-slate-400">

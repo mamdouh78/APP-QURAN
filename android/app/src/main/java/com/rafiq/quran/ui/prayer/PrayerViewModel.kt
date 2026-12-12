@@ -10,6 +10,8 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -129,6 +131,8 @@ class PrayerViewModel @Inject constructor(
     private val _isCompassAutoSweep = MutableStateFlow(false)
 
     private var previewPlayer: MediaPlayer? = null
+    private val previewHandler = Handler(Looper.getMainLooper())
+    private var previewCutoffRunnable: Runnable? = null
     private val previewAudioBoost = AudioBoostController(AudioBoostController.DEFAULT_MEDIA_GAIN_MB)
     private var locationSearchJob: Job? = null
 
@@ -280,6 +284,7 @@ class PrayerViewModel @Inject constructor(
                 }
                 .collect { settings ->
                     adhanScheduler.scheduleNextPrayer(settings)
+                    AdhanScheduler.enqueuePeriodicRescheduleWorker(context)
                     NextPrayerNotificationService.refresh(
                         context = context,
                         enabled = settings.showNextPrayerNotification,
@@ -306,7 +311,7 @@ class PrayerViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val urls = settings.prayerMuezzinIds.values
                 .distinct()
-                .mapNotNull { id -> PrayerCatalog.muezzinVoices.firstOrNull { it.id == id }?.audioUrl }
+                .map { id -> PrayerCatalog.findMuezzinById(id).audioUrl }
                 .distinct()
             urls.forEach { url ->
                 runCatching {
@@ -635,6 +640,11 @@ class PrayerViewModel @Inject constructor(
                 mp.setVolume(1.0f, 1.0f)
                 previewAudioBoost.attachToSession(mp.audioSessionId)
                 mp.start()
+                if (voice.isShortTakbirOnly) {
+                    val stopTask = Runnable { stopMuezzinPreview() }
+                    previewCutoffRunnable = stopTask
+                    previewHandler.postDelayed(stopTask, 21_200L)
+                }
             }
             player.setOnCompletionListener {
                 stopMuezzinPreview()
@@ -650,6 +660,8 @@ class PrayerViewModel @Inject constructor(
     }
 
     fun stopMuezzinPreview() {
+        previewCutoffRunnable?.let { previewHandler.removeCallbacks(it) }
+        previewCutoffRunnable = null
         previewAudioBoost.release()
         runCatching {
             previewPlayer?.let { mp ->
@@ -741,8 +753,7 @@ class PrayerViewModel @Inject constructor(
         } else {
             settings.prayerMuezzinIds[prayerType] ?: "alafasy_adhan"
         }
-        val muezzin = PrayerCatalog.muezzinVoices.firstOrNull { it.id == muezzinId }
-            ?: PrayerCatalog.muezzinVoices.first()
+        val muezzin = PrayerCatalog.findMuezzinById(muezzinId)
 
         adhanScheduler.scheduleTestPrayerAlarm(
             delaySeconds = 3L,
@@ -766,8 +777,7 @@ class PrayerViewModel @Inject constructor(
         } else {
             settings.prayerMuezzinIds[prayerType] ?: "alafasy_adhan"
         }
-        val muezzin = PrayerCatalog.muezzinVoices.firstOrNull { it.id == muezzinId }
-            ?: PrayerCatalog.muezzinVoices.first()
+        val muezzin = PrayerCatalog.findMuezzinById(muezzinId)
 
         val intent = Intent(context, AdhanPlaybackService::class.java).apply {
             action = AdhanPlaybackService.ACTION_START_ADHAN

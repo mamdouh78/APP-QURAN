@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.rafiq.quran.data.model.CalculationMethod
+import com.rafiq.quran.data.model.PrayerCatalog
 import com.rafiq.quran.data.model.PrayerSettings
 import com.rafiq.quran.data.model.PrayerType
 import com.rafiq.quran.data.model.QiblaCalibrationAlgorithm
@@ -57,7 +58,8 @@ class PrayerPreferencesDataStore @Inject constructor(
             ?: default.enabledPrayers
 
         val muezzins = PrayerType.entries.filter { it.isAdhanEligible }.associateWith { type ->
-            prefs[muezzinKey(type)] ?: default.prayerMuezzinIds[type] ?: "alafasy_adhan"
+            val rawId = prefs[muezzinKey(type)] ?: default.prayerMuezzinIds[type] ?: "alafasy_adhan"
+            PrayerCatalog.findMuezzinById(rawId).id
         }
 
         val offsets = PrayerType.entries.associateWith { type ->

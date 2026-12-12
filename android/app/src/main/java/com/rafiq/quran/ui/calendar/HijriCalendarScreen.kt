@@ -70,6 +70,10 @@ fun HijriCalendarScreen(
         IslamicCalendarCatalog.formatGregorianDateAr(gregToday, includeWeekday = false)
     }
 
+    val orderedEvents = remember(gregToday) {
+        IslamicCalendarCatalog.upcomingEventsSorted(gregToday)
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -162,26 +166,28 @@ fun HijriCalendarScreen(
 
         item {
             Text(
-                text = "أبرز المناسبات الهجرية وما يوافقها ميلادياً",
+                text = "المناسبات الهجرية القادمة حسب الترتيب الزمني",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
 
-        items(IslamicCalendarCatalog.importantEvents, key = { "${it.hijriDay}_${it.hijriMonth}" }) { event ->
-            val occurrence = remember(event) {
-                runCatching {
-                    IslamicCalendarCatalog.nextOccurrence(event.hijriDay, event.hijriMonth)
-                }.getOrNull()
-            }
-            val hijriBadgeText = occurrence?.first?.let {
+        items(orderedEvents, key = { "${it.event.hijriDay}_${it.event.hijriMonth}" }) { upcoming ->
+            val event = upcoming.event
+            val hijriBadgeText = upcoming.hijriDate?.let {
                 IslamicCalendarCatalog.formatHijriDate(it, includeYear = true)
             } ?: IslamicCalendarCatalog.formatHijriDayMonth(event.hijriDay, event.hijriMonth)
-            val gregorianMatchText = occurrence?.second?.let { gregDate ->
+            val gregorianMatchText = upcoming.gregorianDate?.let { gregDate ->
                 "${IslamicCalendarCatalog.formatWeekdayAr(gregDate)} · ${
                     IslamicCalendarCatalog.formatGregorianDateAr(gregDate, includeWeekday = false)
                 }"
+            }
+            val countdownText = when {
+                upcoming.daysUntil == 0L -> "اليوم"
+                upcoming.daysUntil == 1L -> "غداً"
+                upcoming.daysUntil < 400L -> "بعد ${upcoming.daysUntil} يوماً"
+                else -> null
             }
 
             Surface(
@@ -218,18 +224,37 @@ fun HijriCalendarScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier.padding(start = 10.dp)
                         ) {
-                            Text(
-                                text = hijriBadgeText,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            ) {
+                                Text(
+                                    text = hijriBadgeText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                            if (countdownText != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+                                ) {
+                                    Text(
+                                        text = countdownText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 

@@ -78,6 +78,9 @@ import audioBoostHelper from '../../android/app/src/main/java/com/rafiq/quran/au
 import appUpdateChecker from '../../android/app/src/main/java/com/rafiq/quran/update/AppUpdateChecker.kt?raw';
 import filePathsXml from '../../android/app/src/main/res/xml/file_paths.xml?raw';
 import versionJson from '../../android/version.json?raw';
+import mutashabihatCatalog from '../../android/app/src/main/java/com/rafiq/quran/data/model/MutashabihatCatalog.kt?raw';
+import mutashabihatSheetAndScreen from '../../android/app/src/main/java/com/rafiq/quran/ui/mushaf/MutashabihatSheetAndScreen.kt?raw';
+import adhanRescheduleWorker from '../../android/app/src/main/java/com/rafiq/quran/prayer/AdhanRescheduleWorker.kt?raw';
 
 export interface AndroidProjectFile {
   id: string;
@@ -410,7 +413,7 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     path: 'RafiqAlQuran/app/src/main/java/com/rafiq/quran/data/model/PrayerModels.kt',
     name: 'PrayerModels.kt',
     group: 'طبقة البيانات والصوتيات',
-    summaryAr: 'نماذج الصلوات، طرق الحساب، أصوات المؤذنين، وتخصيص كل صلاة و«تكبيرتين فقط»',
+    summaryAr: 'نماذج الصلوات، طرق الحساب، أصوات المؤذنين، وتخصيص كل صلاة وخيار «التكبيرات»',
     language: 'kotlin',
     content: prayerModels,
   },
@@ -764,5 +767,32 @@ export const ANDROID_PROJECT_FILES: AndroidProjectFile[] = [
     summaryAr: 'ملف بيانات الإصدار الحالي للتطبيق للتحقق من التحديثات التلقائية من GitHub',
     language: 'json',
     content: versionJson,
+  },
+  {
+    id: 'mutashabihat-catalog',
+    path: 'RafiqAlQuran/app/src/main/java/com/rafiq/quran/data/model/MutashabihatCatalog.kt',
+    name: 'MutashabihatCatalog.kt',
+    group: 'طبقة البيانات والصوتيات',
+    summaryAr: 'موسوعة متشابهات القرآن اللفظية المعتمدة بـ ٣٠ مجموعة و٨٨ موضعاً بالرسم العثماني',
+    language: 'kotlin',
+    content: mutashabihatCatalog,
+  },
+  {
+    id: 'mutashabihat-sheet-screen',
+    path: 'RafiqAlQuran/app/src/main/java/com/rafiq/quran/ui/mushaf/MutashabihatSheetAndScreen.kt',
+    name: 'MutashabihatSheetAndScreen.kt',
+    group: 'واجهات Jetpack Compose',
+    summaryAr: 'نافذة متشابهات الآية داخل المصحف وشاشة مستكشف المتشابهات الكامل مع الانتقال للصفحة',
+    language: 'kotlin',
+    content: mutashabihatSheetAndScreen,
+  },
+  {
+    id: 'adhan-reschedule-worker',
+    path: 'RafiqAlQuran/app/src/main/java/com/rafiq/quran/prayer/AdhanRescheduleWorker.kt',
+    name: 'AdhanRescheduleWorker.kt',
+    group: 'طبقة البيانات والصوتيات',
+    summaryAr: 'مجدول WorkManager الدوري كل ٤ ساعات لإعادة جدولة منبهات الأذان وتخزين ملفات المؤذنين مسبقاً',
+    language: 'kotlin',
+    content: adhanRescheduleWorker,
   },
 ];

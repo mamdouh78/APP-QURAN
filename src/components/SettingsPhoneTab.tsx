@@ -676,7 +676,7 @@ export function SettingsPhoneTab({
         </label>
 
         <label className="flex items-center justify-between text-[11px] cursor-pointer">
-          <span>أذان مختصر (تكبيرتين فقط)</span>
+          <span>التكبيرات (٤ تكبيرات فقط)</span>
           <input
             type="checkbox"
             checked={shortAdhan}
@@ -770,10 +770,24 @@ export function SettingsPhoneTab({
             <p className={palette.muted}>
               تطبيق أندرويد أصلي بـ Kotlin وJetpack Compose للمصحف الكامل بالصفحات والتقليب والتكبير، مكتبة الشيوخ، التسميع، المواقيت والأذان (١٥ مؤذناً)، إذاعات القرآن، وحصن المسلم والأدعية.
             </p>
-            <div className="bg-black/5 dark:bg-white/5 p-2.5 rounded-xl border border-[#C9A243]/25 space-y-1">
-              <div className={`font-bold ${palette.accent}`}>إعداد التطبيق:</div>
+            <div className="bg-black/5 dark:bg-white/5 p-2.5 rounded-xl border border-[#C9A243]/25 space-y-1.5">
+              <div className={`font-bold ${palette.accent}`}>إعداد التطبيق والتواصل:</div>
               <div className="font-bold font-amiri text-sm">الفقير إلى الله ممدوح إدريس صديق</div>
               <div dir="ltr" className="font-mono text-right">01021115587</div>
+              <a
+                href="https://facebook.com/Alidrisi.soft"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="برامج الإدريسي"
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-gradient-to-r from-[#1877F2] to-[#0D65D9] text-white text-xs font-bold hover:from-[#166FE5] hover:to-[#0B59C2] transition-all shadow-xs"
+              >
+                <span className="w-5 h-5 rounded-full bg-white text-[#1877F2] flex items-center justify-center shrink-0">
+                  <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current" aria-hidden="true">
+                    <path d="M13.5 22v-8h2.7l.4-3h-3.1V9.1c0-.9.3-1.5 1.6-1.5h1.6V4.9c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.4-4 4.1V11H7.7v3h2.6v8h3.2z" />
+                  </svg>
+                </span>
+                <span>برامج الإدريسي</span>
+              </a>
             </div>
             <div className="bg-black/5 dark:bg-white/5 p-2.5 rounded-xl border border-[#C9A243]/25 space-y-1">
               <div className={`font-bold ${palette.accent}`}>دعاء للمعد ولوالديه:</div>

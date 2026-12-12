@@ -4,6 +4,7 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  GitCompareArrows,
   Heart,
   Home,
   LayoutGrid,
@@ -20,6 +21,7 @@ import {
   Repeat1,
   Search,
   Settings,
+  Sparkles,
   Volume2,
   X,
   ZoomIn,
@@ -30,7 +32,9 @@ import {
   fetchPageByEdition,
   fetchSurahAyahs,
   FULL_SURAH_DIRECTORY,
+  getCachedPageByEditionSync,
   loadCachedMushafPages,
+  prefetchAdjacentPagesByEdition,
   fetchAndStoreFullMushaf,
   clearCachedMushafPages,
   parseTajweedSegments,
@@ -54,11 +58,15 @@ import {
 } from './RadioPhoneTab';
 import { PrayerPhoneTab } from './PrayerPhoneTab';
 import {
+  ADHAN_STORAGE_KEYS,
   calculatePrayerStatus,
   closeAdhanWebNotification,
   closeOngoingWebNotification,
+  findDueAdhanPrayer,
   formatCountdownSeconds,
+  formatTime12h,
   loadSavedPrayerPrefs,
+  resolveMuezzinForPrayer,
   syncOngoingWebNotification,
   triggerAdhanWebNotification,
 } from '../utils/prayerNotificationManager';
@@ -94,6 +102,11 @@ import {
   type PhonePalette,
 } from './MoreUsefulPanels';
 import { DeveloperDuaaModal } from './DeveloperDuaaModal';
+import { MutashabihatPhoneTab } from './MutashabihatPhoneTab';
+import {
+  countLinkedMutashabihatForAyah,
+  findMutashabihatForAyah,
+} from '../data/mutashabihatCatalog';
 
 type BottomNavTab = 'home' | 'mushaf' | 'radio' | 'favorites' | 'more';
 type ActiveScreen =
@@ -314,6 +327,7 @@ export function Phase1PhoneSimulator() {
     isPlaying: boolean;
   } | null>(null);
   const adhanAlertAudioRef = useRef<HTMLAudioElement | null>(null);
+  const adhanCutoffTimerRef = useRef<number | null>(null);
 
   // Mushaf state
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -360,6 +374,10 @@ export function Phase1PhoneSimulator() {
   // Mushaf View: page-only reading mode, tap to reveal controls, auto-hide after 4s
   const [mushafControlsVisible, setMushafControlsVisible] = useState(false);
   const [mushafControlsTick, setMushafControlsTick] = useState(0);
+  const [scrubberPage, setScrubberPage] = useState<number | null>(null);
+  const [showPageJumpInput, setShowPageJumpInput] = useState(false);
+  const [quickPageDraft, setQuickPageDraft] = useState('');
+  const mushafScrollRef = useRef<HTMLDivElement | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number; pointerId?: number } | null>(null);
   const pinchStartRef = useRef<{ dist: number; scale: number } | null>(null);
   const suppressAyahClickRef = useRef(false);
@@ -376,13 +394,28 @@ export function Phase1PhoneSimulator() {
   const [repeatCountTarget, setRepeatCountTarget] = useState<number>(3);
   const [currentRepeatCount, setCurrentRepeatCount] = useState<number>(0);
   const [continueAfterRepeat, setContinueAfterRepeat] = useState<boolean>(true);
-  const [autoPlayNextSurah, setAutoPlayNextSurah] = useState<boolean>(true);
+  const [autoPlayNextSurah, setAutoPlayNextSurah] = useState<boolean>(false);
   const [showRepeatSheet, setShowRepeatSheet] = useState<boolean>(false);
 
   const ayahAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioPlaybackTokenRef = useRef<number>(0);
   const isPlayingContinuationTailRef = useRef<boolean>(false);
   const downloadedPagesRef = useRef<Record<number, MushafPageItem>>({});
   downloadedPagesRef.current = downloadedMushafPages;
+
+  // Ayah Quick-Action Menu, Mutashabihat & Tafsir Sheet
+  const [selectedQuickAyah, setSelectedQuickAyah] = useState<MushafPageAyahItem | null>(null);
+  const [repeatTargetSurah, setRepeatTargetSurah] = useState<{
+    surahNumber: number;
+    surahNameAr: string;
+    ayahCount: number;
+  } | null>(null);
+  const [mutashabihatAyah, setMutashabihatAyah] = useState<MushafPageAyahItem | null>(null);
+  const [tafsirAyah, setTafsirAyah] = useState<MushafPageAyahItem | null>(null);
+  const [tafsirBookId, setTafsirBookId] = useState<TafsirBookId>('shaarawy');
+  const [liveTafsirText, setLiveTafsirText] = useState<string>('');
+  const [loadingTafsir, setLoadingTafsir] = useState<boolean>(false);
+
   const repeatConfigRef = useRef({
     repeatMode: 'off' as RepeatMode,
     repeatStartAyah: 1,
@@ -390,7 +423,8 @@ export function Phase1PhoneSimulator() {
     repeatCountTarget: 3,
     currentRepeatCount: 0,
     continueAfterRepeat: true,
-    autoPlayNextSurah: true,
+    autoPlayNextSurah: false,
+    repeatSurahNumber: null as number | null,
     selectedReciterId: MUSHAF_RECITERS[0].id as string,
     dataSaverAudio: false,
   });
@@ -402,23 +436,12 @@ export function Phase1PhoneSimulator() {
     currentRepeatCount,
     continueAfterRepeat,
     autoPlayNextSurah,
+    repeatSurahNumber: repeatTargetSurah?.surahNumber ?? repeatConfigRef.current.repeatSurahNumber,
     selectedReciterId,
     dataSaverAudio,
   };
   const pageAyahsRef = useRef<MushafPageAyahItem[]>([]);
   pageAyahsRef.current = pageAyahs;
-
-  // Ayah Quick-Action Menu & Tafsir Sheet
-  const [selectedQuickAyah, setSelectedQuickAyah] = useState<MushafPageAyahItem | null>(null);
-  const [repeatTargetSurah, setRepeatTargetSurah] = useState<{
-    surahNumber: number;
-    surahNameAr: string;
-    ayahCount: number;
-  } | null>(null);
-  const [tafsirAyah, setTafsirAyah] = useState<MushafPageAyahItem | null>(null);
-  const [tafsirBookId, setTafsirBookId] = useState<TafsirBookId>('shaarawy');
-  const [liveTafsirText, setLiveTafsirText] = useState<string>('');
-  const [loadingTafsir, setLoadingTafsir] = useState<boolean>(false);
 
   // Favorites
   const [favorites, setFavorites] = useState<FavoriteAyahItem[]>(() =>
@@ -539,7 +562,13 @@ export function Phase1PhoneSimulator() {
   }, []);
 
   const stopAdhanAlert = useCallback(() => {
+    if (adhanCutoffTimerRef.current !== null) {
+      window.clearTimeout(adhanCutoffTimerRef.current);
+      adhanCutoffTimerRef.current = null;
+    }
     if (adhanAlertAudioRef.current) {
+      adhanAlertAudioRef.current.onended = null;
+      adhanAlertAudioRef.current.onerror = null;
       adhanAlertAudioRef.current.pause();
       adhanAlertAudioRef.current.currentTime = 0;
     }
@@ -548,23 +577,129 @@ export function Phase1PhoneSimulator() {
   }, []);
 
   const pauseCompetingAudio = useCallback(() => {
+    audioPlaybackTokenRef.current += 1;
+    isPlayingContinuationTailRef.current = false;
     if (ayahAudioRef.current) {
+      ayahAudioRef.current.onended = null;
+      ayahAudioRef.current.onerror = null;
       ayahAudioRef.current.pause();
+      ayahAudioRef.current.currentTime = 0;
     }
     setIsAyahAudioPlaying(false);
     if (radioAudioRef.current) {
       radioAudioRef.current.pause();
     }
     setIsPlayingLive(false);
+    if (adhanCutoffTimerRef.current !== null) {
+      window.clearTimeout(adhanCutoffTimerRef.current);
+      adhanCutoffTimerRef.current = null;
+    }
     if (adhanAlertAudioRef.current) {
+      adhanAlertAudioRef.current.onended = null;
+      adhanAlertAudioRef.current.onerror = null;
       adhanAlertAudioRef.current.pause();
     }
   }, []);
 
   const tafsirSpeech = useArabicTafsirSpeech(pauseCompetingAudio);
 
+  const playAdhanAlert = useCallback(
+    (prayer: string, time: string, muezzin: string, audioUrl?: string, enforceShortCutoff = false) => {
+      pauseCompetingAudio();
+      tafsirSpeech.stop();
+      triggerAdhanWebNotification(prayer, time, muezzin);
+      if (audioUrl) {
+        const audio = adhanAlertAudioRef.current ?? new Audio();
+        adhanAlertAudioRef.current = audio;
+        audio.onended = null;
+        audio.onerror = null;
+        audio.pause();
+        audio.src = audioUrl;
+        audio.currentTime = 0;
+        audio.onended = () => {
+          if (adhanCutoffTimerRef.current !== null) {
+            window.clearTimeout(adhanCutoffTimerRef.current);
+            adhanCutoffTimerRef.current = null;
+          }
+          setActiveAdhanBanner((curr) =>
+            curr ? { ...curr, isPlaying: false } : null
+          );
+        };
+        audio.onerror = () => {
+          if (adhanCutoffTimerRef.current !== null) {
+            window.clearTimeout(adhanCutoffTimerRef.current);
+            adhanCutoffTimerRef.current = null;
+          }
+          setActiveAdhanBanner((curr) =>
+            curr ? { ...curr, isPlaying: false } : null
+          );
+        };
+        setActiveAdhanBanner({
+          prayerName: prayer,
+          timeText: time,
+          muezzinName: muezzin,
+          isPlaying: true,
+        });
+        let shortFromStorage = false;
+        try {
+          shortFromStorage = localStorage.getItem(ADHAN_STORAGE_KEYS.SHORT_TAKBIRS) === 'true';
+        } catch {
+          shortFromStorage = false;
+        }
+        if (
+          enforceShortCutoff ||
+          shortAdhan ||
+          shortFromStorage ||
+          muezzin.includes('التكبيرات') ||
+          muezzin.includes('مختصر')
+        ) {
+          audio.ontimeupdate = () => {
+            if (audio.currentTime >= 21.15) {
+              audio.ontimeupdate = null;
+              audio.pause();
+              audio.currentTime = 0;
+              setActiveAdhanBanner((curr) =>
+                curr ? { ...curr, isPlaying: false } : null
+              );
+            }
+          };
+          adhanCutoffTimerRef.current = window.setTimeout(() => {
+            if (adhanAlertAudioRef.current) {
+              adhanAlertAudioRef.current.ontimeupdate = null;
+              adhanAlertAudioRef.current.pause();
+              adhanAlertAudioRef.current.currentTime = 0;
+            }
+            setActiveAdhanBanner((curr) =>
+              curr ? { ...curr, isPlaying: false } : null
+            );
+          }, 24000);
+        } else {
+          audio.ontimeupdate = null;
+        }
+        audio.play().catch(() =>
+          setActiveAdhanBanner((curr) =>
+            curr ? { ...curr, isPlaying: false } : null
+          )
+        );
+      } else {
+        setActiveAdhanBanner({
+          prayerName: prayer,
+          timeText: time,
+          muezzinName: muezzin,
+          isPlaying: false,
+        });
+      }
+    },
+    [pauseCompetingAudio, shortAdhan, tafsirSpeech]
+  );
+
   useEffect(() => {
     return () => {
+      if (adhanCutoffTimerRef.current !== null) {
+        window.clearTimeout(adhanCutoffTimerRef.current);
+      }
+      ayahAudioRef.current?.pause();
+      radioAudioRef.current?.pause();
       adhanAlertAudioRef.current?.pause();
     };
   }, []);
@@ -631,6 +766,32 @@ export function Phase1PhoneSimulator() {
     Math.floor(homePrayerStatus.secondsLeft / 60),
   ]);
 
+  // تشغيل الأذان تلقائياً في المقدمة عندما يحين موعد الصلاة المفعّلة في هذا اليوم
+  useEffect(() => {
+    const saved = loadSavedPrayerPrefs();
+    let lastFired = 0;
+    try {
+      lastFired = Number(localStorage.getItem(ADHAN_STORAGE_KEYS.LAST_FIRED_EPOCH) || '0') || 0;
+    } catch {
+      lastFired = 0;
+    }
+    const due = findDueAdhanPrayer(saved, saved.manualOffsets.dhuhr, lastFired, new Date(prayerNowMs), 90);
+    if (!due) return;
+    try {
+      localStorage.setItem(ADHAN_STORAGE_KEYS.LAST_FIRED_EPOCH, String(due.timeEpochMs));
+    } catch {
+      // ignore storage error
+    }
+    const voice = resolveMuezzinForPrayer(due.id, saved, shortAdhan);
+    playAdhanAlert(
+      due.nameAr,
+      formatTime12h(due.timeHm),
+      voice.name,
+      voice.audioUrl,
+      voice.id === 'short_takbir'
+    );
+  }, [Math.floor(prayerNowMs / 5000), prayerPrefsVersion, shortAdhan, playAdhanAlert]);
+
   const homeFivePrayers = useMemo(
     () =>
       homePrayerStatus.dailyTimes
@@ -677,8 +838,24 @@ export function Phase1PhoneSimulator() {
     [showNotice]
   );
 
-  // Fetch current page ayahs & layout for the active Mushaf edition
+  // Fetch current page ayahs & layout for the active Mushaf edition (0ms on cache hit + adjacent prefetch)
   useEffect(() => {
+    if (mushafScrollRef.current) {
+      mushafScrollRef.current.scrollTop = 0;
+    }
+    const syncHit = getCachedPageByEditionSync(
+      currentPage,
+      mushafEdition,
+      downloadedMushafPages
+    );
+    if (syncHit) {
+      setPageAyahs(syncHit.ayahs);
+      setMadinahLines(syncHit.madinahLines);
+      setLoadingPage(false);
+      prefetchAdjacentPagesByEdition(currentPage, mushafEdition, downloadedMushafPages);
+      return;
+    }
+
     let cancelled = false;
     setLoadingPage(true);
     fetchPageByEdition(currentPage, mushafEdition, downloadedMushafPages)
@@ -686,6 +863,7 @@ export function Phase1PhoneSimulator() {
         if (!cancelled) {
           setPageAyahs(res.ayahs);
           setMadinahLines(res.madinahLines);
+          prefetchAdjacentPagesByEdition(currentPage, mushafEdition, downloadedMushafPages);
         }
       })
       .catch(() => {
@@ -743,6 +921,7 @@ export function Phase1PhoneSimulator() {
       reciterIdOverride?: string,
       targetPageHint?: number
     ) => {
+      const myToken = ++audioPlaybackTokenRef.current;
       tafsirSpeech.stop();
       if (radioAudioRef.current) {
         radioAudioRef.current.pause();
@@ -762,13 +941,21 @@ export function Phase1PhoneSimulator() {
         ayahAudioRef.current = new Audio();
       }
       const audio = ayahAudioRef.current;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+      audio.currentTime = 0;
+
       let triedFallback = false;
       audio.onerror = () => {
+        if (audioPlaybackTokenRef.current !== myToken) return;
         if (!triedFallback && url !== fallbackUrl) {
           triedFallback = true;
           audio.src = fallbackUrl;
           audio.play().catch(() => {
-            setIsAyahAudioPlaying(false);
+            if (audioPlaybackTokenRef.current === myToken) {
+              setIsAyahAudioPlaying(false);
+            }
           });
         } else {
           setIsAyahAudioPlaying(false);
@@ -783,6 +970,7 @@ export function Phase1PhoneSimulator() {
       } else {
         fetchSurahAyahs(surahNumber, downloadedPagesRef.current)
           .then((ayahList) => {
+            if (audioPlaybackTokenRef.current !== myToken) return;
             const match = ayahList.find((a) => a.numberInSurah === safeAyah);
             if (match && match.page >= 1 && match.page <= 604) {
               setCurrentPage(match.page);
@@ -792,6 +980,7 @@ export function Phase1PhoneSimulator() {
       }
 
       audio.onended = () => {
+        if (audioPlaybackTokenRef.current !== myToken) return;
         const cfg = repeatConfigRef.current;
 
         if (isPlayingContinuationTailRef.current) {
@@ -812,7 +1001,10 @@ export function Phase1PhoneSimulator() {
           return;
         }
 
-        if (cfg.repeatMode === 'ayah') {
+        const isSameRepeatSurah =
+          cfg.repeatSurahNumber == null || surahNumber === cfg.repeatSurahNumber;
+
+        if (cfg.repeatMode === 'ayah' && isSameRepeatSurah) {
           const safeStart = Math.max(1, Math.min(maxAyahs, cfg.repeatStartAyah));
           const safeEnd = Math.max(safeStart, Math.min(maxAyahs, cfg.repeatEndAyah));
 
@@ -843,7 +1035,7 @@ export function Phase1PhoneSimulator() {
 
           if (safeEnd < maxAyahs) {
             isPlayingContinuationTailRef.current = true;
-            showNotice(`اكتمل التكرار — جاري إكمال باقي سورة ${surahEntry?.nameAr ?? ''}`);
+            showNotice(`اكتمل التكرار — متابعة باقي آيات سورة ${surahEntry?.nameAr ?? ''}`);
             void playSurahAyah(surahNumber, safeEnd + 1, reciter);
             return;
           }
@@ -861,7 +1053,7 @@ export function Phase1PhoneSimulator() {
           return;
         }
 
-        if (cfg.repeatMode === 'surah') {
+        if (cfg.repeatMode === 'surah' && isSameRepeatSurah) {
           if (safeAyah < maxAyahs) {
             void playSurahAyah(surahNumber, safeAyah + 1, reciter);
             return;
@@ -894,7 +1086,7 @@ export function Phase1PhoneSimulator() {
           return;
         }
 
-        // Repeat OFF: sequential playback across ayahs, pages, and surahs
+        // Repeat OFF: sequential playback within current surah (next surah only if explicitly enabled)
         if (safeAyah < maxAyahs) {
           void playSurahAyah(surahNumber, safeAyah + 1, reciter);
         } else if (cfg.autoPlayNextSurah && surahNumber < 114) {
@@ -908,7 +1100,9 @@ export function Phase1PhoneSimulator() {
       };
 
       audio.play().catch(() => {
-        setIsAyahAudioPlaying(false);
+        if (audioPlaybackTokenRef.current === myToken) {
+          setIsAyahAudioPlaying(false);
+        }
       });
     },
     [showNotice, tafsirSpeech]
@@ -919,6 +1113,9 @@ export function Phase1PhoneSimulator() {
       isPlayingContinuationTailRef.current = false;
       repeatConfigRef.current.currentRepeatCount = 0;
       setCurrentRepeatCount(0);
+      if (repeatConfigRef.current.repeatMode === 'off') {
+        repeatConfigRef.current.repeatSurahNumber = null;
+      }
       void playSurahAyah(
         ayah.surahNumber,
         ayah.numberInSurah,
@@ -930,9 +1127,13 @@ export function Phase1PhoneSimulator() {
   );
 
   const stopAyahAudio = useCallback(() => {
+    audioPlaybackTokenRef.current += 1;
     isPlayingContinuationTailRef.current = false;
     if (ayahAudioRef.current) {
+      ayahAudioRef.current.onended = null;
+      ayahAudioRef.current.onerror = null;
       ayahAudioRef.current.pause();
+      ayahAudioRef.current.currentTime = 0;
     }
     setIsAyahAudioPlaying(false);
     setPlayingAyahKey(null);
@@ -1088,6 +1289,7 @@ export function Phase1PhoneSimulator() {
     prayer: 'مواقيت الصلاة والأذان والقبلة',
     calendar: 'التقويم الهجري والمناسبات',
     stats: 'إحصائيات القراءة والختمة',
+    mutashabihat: 'متشابهات القرآن وضوابط الحفظ',
     asma: 'أسماء الله الحسنى',
     'wird-reminder': 'إعدادات تذكير الورد',
     settings: 'المظهر والإعدادات',
@@ -1136,8 +1338,10 @@ export function Phase1PhoneSimulator() {
 
   useEffect(() => {
     setSelectedQuickAyah(null);
+    setMutashabihatAyah(null);
     if (repeatMode === 'off') {
       setRepeatTargetSurah(null);
+      repeatConfigRef.current.repeatSurahNumber = null;
     }
   }, [currentPage, activeScreen, repeatMode]);
 
@@ -1155,13 +1359,28 @@ export function Phase1PhoneSimulator() {
     setMushafControlsTick((t) => t + 1);
   }, []);
 
-  // Auto-hide Mushaf controls after 4 seconds of inactivity (paused when modals or search input are active)
+  const getSurahMetaForPage = useCallback((pageNum: number) => {
+    let match = FULL_SURAH_DIRECTORY[0];
+    for (const entry of FULL_SURAH_DIRECTORY) {
+      if (entry.startPage <= pageNum) {
+        match = entry;
+      } else {
+        break;
+      }
+    }
+    return match;
+  }, []);
+
+  // Auto-hide Mushaf controls after 4 seconds of inactivity (paused when modals, scrubber, or search input are active)
   useEffect(() => {
     if (
       activeScreen !== 'mushaf' ||
       !mushafControlsVisible ||
       showRepeatSheet ||
+      showPageJumpInput ||
+      scrubberPage !== null ||
       Boolean(selectedQuickAyah) ||
+      Boolean(mutashabihatAyah) ||
       Boolean(tafsirAyah) ||
       digitalSearchQuery.trim().length > 0
     ) {
@@ -1176,9 +1395,46 @@ export function Phase1PhoneSimulator() {
     mushafControlsVisible,
     mushafControlsTick,
     showRepeatSheet,
+    showPageJumpInput,
+    scrubberPage,
     selectedQuickAyah,
+    mutashabihatAyah,
     tafsirAyah,
     digitalSearchQuery,
+  ]);
+
+  // Keyboard Arrow Navigation in Mushaf screen (RTL: ArrowLeft -> next page, ArrowRight -> previous page)
+  useEffect(() => {
+    if (
+      activeScreen !== 'mushaf' ||
+      showRepeatSheet ||
+      showPageJumpInput ||
+      Boolean(selectedQuickAyah) ||
+      Boolean(mutashabihatAyah) ||
+      Boolean(tafsirAyah)
+    ) {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setCurrentPage((p) => (p < 604 ? p + 1 : p));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setCurrentPage((p) => (p > 1 ? p - 1 : p));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeScreen,
+    showRepeatSheet,
+    showPageJumpInput,
+    selectedQuickAyah,
+    mutashabihatAyah,
+    tafsirAyah,
   ]);
 
   const setSafeRepeatRange = useCallback(
@@ -1375,10 +1631,59 @@ export function Phase1PhoneSimulator() {
                         ))}
                       </select>
 
-                      <span className="text-[10px] font-bold tabular-nums shrink-0 px-1">
-                        ج{toArabicIndic(currentJuz)} · ص {toArabicIndic(currentPage)}
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          bumpMushafControlsTimer();
+                          setQuickPageDraft(String(currentPage));
+                          setShowPageJumpInput((prev) => !prev);
+                        }}
+                        className={`text-[10px] font-bold tabular-nums shrink-0 px-2 py-1 rounded-lg border border-amber-500/30 ${
+                          showPageJumpInput ? palette.chipActive : palette.chipIdle
+                        }`}
+                        title="انتقال سريع برقم الصفحة"
+                      >
+                        ج{toArabicIndic(currentJuz)} · ص {toArabicIndic(currentPage)} ▾
+                      </button>
                     </div>
+
+                    {showPageJumpInput && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const target = Number(quickPageDraft);
+                          if (Number.isFinite(target) && target >= 1 && target <= 604) {
+                            setCurrentPage(Math.round(target));
+                            setShowPageJumpInput(false);
+                            bumpMushafControlsTimer();
+                          }
+                        }}
+                        className="flex items-center gap-1.5 pt-0.5"
+                      >
+                        <input
+                          type="number"
+                          min={1}
+                          max={604}
+                          value={quickPageDraft}
+                          onChange={(e) => setQuickPageDraft(e.target.value)}
+                          placeholder="رقم الصفحة (١ - ٦٠٤)"
+                          className={`flex-1 min-w-0 text-[11px] font-bold rounded-lg px-2 py-1 border border-amber-500/40 ${palette.card} ${palette.text}`}
+                        />
+                        <button
+                          type="submit"
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${palette.chipActive}`}
+                        >
+                          انتقال
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowPageJumpInput(false)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold ${palette.chipIdle}`}
+                        >
+                          إغلاق
+                        </button>
+                      </form>
+                    )}
 
                     <div className="flex items-center justify-between gap-1.5">
                       <select
@@ -1435,6 +1740,14 @@ export function Phase1PhoneSimulator() {
                           type="button"
                           onClick={() => {
                             bumpMushafControlsTimer();
+                            if (!repeatTargetSurah) {
+                              setRepeatTargetSurah({
+                                surahNumber: currentPrimarySurahNum,
+                                surahNameAr: currentPrimarySurah,
+                                ayahCount: currentSurahAyahCount,
+                              });
+                              repeatConfigRef.current.repeatSurahNumber = currentPrimarySurahNum;
+                            }
                             setShowRepeatSheet(true);
                           }}
                           className={`p-1 rounded-lg ${
@@ -1456,10 +1769,14 @@ export function Phase1PhoneSimulator() {
                               stopAyahAudio();
                             } else if (repeatMode === 'ayah') {
                               isPlayingContinuationTailRef.current = false;
+                              repeatConfigRef.current.currentRepeatCount = 0;
+                              repeatConfigRef.current.repeatSurahNumber = activeRepeatSurahNum;
                               setCurrentRepeatCount(0);
                               void playSurahAyah(activeRepeatSurahNum, repeatStartAyah);
                             } else if (repeatMode === 'surah') {
                               isPlayingContinuationTailRef.current = false;
+                              repeatConfigRef.current.currentRepeatCount = 0;
+                              repeatConfigRef.current.repeatSurahNumber = activeRepeatSurahNum;
                               setCurrentRepeatCount(0);
                               void playSurahAyah(activeRepeatSurahNum, 1);
                             } else if (pageAyahs.length > 0) {
@@ -1496,6 +1813,7 @@ export function Phase1PhoneSimulator() {
 
                 {/* Mushaf Page Content with Finger Swipe + Two-Finger Pinch Zoom + Pointer Swipe */}
                 <div
+                  ref={mushafScrollRef}
                   onClick={() => {
                     if (suppressAyahClickRef.current) return;
                     if (!mushafControlsVisible) {
@@ -1546,11 +1864,11 @@ export function Phase1PhoneSimulator() {
                     if (!start || e.changedTouches.length === 0) return;
                     const dx = e.changedTouches[0].clientX - start.x;
                     const dy = e.changedTouches[0].clientY - start.y;
-                    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+                    if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.15) {
                       suppressAyahClickRef.current = true;
                       setTimeout(() => {
                         suppressAyahClickRef.current = false;
-                      }, 150);
+                      }, 120);
                       turnPageBySwipe(dx);
                     }
                   }}
@@ -1569,11 +1887,11 @@ export function Phase1PhoneSimulator() {
                     if (!start) return;
                     const dx = e.clientX - start.x;
                     const dy = e.clientY - start.y;
-                    if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+                    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
                       suppressAyahClickRef.current = true;
                       setTimeout(() => {
                         suppressAyahClickRef.current = false;
-                      }, 150);
+                      }, 120);
                       turnPageBySwipe(dx);
                     }
                   }}
@@ -1956,50 +2274,130 @@ export function Phase1PhoneSimulator() {
                       )}
                     </div>
 
-                    {/* Bottom Page Medallion inside Ornate Frame */}
-                    <div className="flex items-center justify-center gap-3 pt-2 mt-2 border-t border-[#9E7B3A]/35 shrink-0">
-                      <span className="h-px w-8 bg-[#9E7B3A]/40" />
-                      <span className="px-2.5 py-0.5 rounded-full border border-[#9E7B3A]/55 bg-[#9E7B3A]/10 text-[11px] font-amiri font-bold text-[#8B6A2B] dark:text-amber-300 tabular-nums">
-                        {toArabicIndic(currentPage)}
-                      </span>
-                      <span className="h-px w-8 bg-[#9E7B3A]/40" />
+                    {/* Bottom Quick Page Navigation Medallion inside Ornate Frame */}
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-[#9E7B3A]/35 shrink-0"
+                    >
+                      <button
+                        type="button"
+                        disabled={currentPage <= 1}
+                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                        className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full border border-[#9E7B3A]/35 bg-[#9E7B3A]/10 text-[10px] font-bold text-[#8B6A2B] dark:text-amber-300 disabled:opacity-35 hover:bg-[#9E7B3A]/20"
+                        title="الصفحة السابقة"
+                      >
+                        <ChevronRight className="w-3 h-3" />
+                        <span>السابقة</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          revealMushafControls();
+                          setQuickPageDraft(String(currentPage));
+                          setShowPageJumpInput(true);
+                        }}
+                        className="px-3 py-0.5 rounded-full border border-[#9E7B3A]/55 bg-[#9E7B3A]/15 text-[11px] font-amiri font-bold text-[#8B6A2B] dark:text-amber-300 tabular-nums hover:bg-[#9E7B3A]/25"
+                        title="انتقال سريع إلى صفحة"
+                      >
+                        {toArabicIndic(currentPage)} / ٦٠٤
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={currentPage >= 604}
+                        onClick={() => setCurrentPage((p) => Math.min(604, p + 1))}
+                        className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full border border-[#9E7B3A]/35 bg-[#9E7B3A]/10 text-[10px] font-bold text-[#8B6A2B] dark:text-amber-300 disabled:opacity-35 hover:bg-[#9E7B3A]/20"
+                        title="الصفحة التالية"
+                      >
+                        <span>التالية</span>
+                        <ChevronLeft className="w-3 h-3" />
+                      </button>
                     </div>
                   </div>
                 </div>
 
-                {/* Floating Page Navigation Footer (appears only when controls are revealed, auto-hides after 4s) */}
+                {/* Floating Page Scrubber & Quick Navigation Footer */}
                 {mushafControlsVisible && (
                   <div
                     onPointerDown={bumpMushafControlsTimer}
-                    className={`absolute bottom-14 inset-x-2 z-20 px-3 py-1.5 rounded-xl border border-amber-500/30 shadow-lg flex items-center justify-between text-xs ${palette.surface}`}
+                    className={`absolute bottom-14 inset-x-2 z-20 px-3 py-2 rounded-2xl border border-amber-500/35 shadow-xl space-y-1.5 text-xs ${palette.surface}`}
                   >
-                    <button
-                      type="button"
-                      disabled={currentPage <= 1}
-                      onClick={() => {
-                        bumpMushafControlsTimer();
-                        setCurrentPage((p) => Math.max(1, p - 1));
-                      }}
-                      className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 disabled:opacity-40 ${palette.chipIdle}`}
-                    >
-                      <ChevronRight className="w-3.5 h-3.5" />
-                      <span>السابقة</span>
-                    </button>
-                    <span className="text-[10px] font-medium opacity-80 text-center">
-                      اضغط على الآية للتشغيل أو التكرار أو التفسير
-                    </span>
-                    <button
-                      type="button"
-                      disabled={currentPage >= 604}
-                      onClick={() => {
-                        bumpMushafControlsTimer();
-                        setCurrentPage((p) => Math.min(604, p + 1));
-                      }}
-                      className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 disabled:opacity-40 ${palette.chipIdle}`}
-                    >
-                      <span>التالية</span>
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </button>
+                    {(() => {
+                      const previewNum = scrubberPage ?? currentPage;
+                      const previewSurah = getSurahMetaForPage(previewNum);
+                      return (
+                        <>
+                          <div className="flex items-center justify-between text-[10px] font-bold px-0.5">
+                            <span className={palette.accent}>
+                              سورة {previewSurah.nameAr}
+                            </span>
+                            <span className="opacity-75 tabular-nums">
+                              صفحة {toArabicIndic(previewNum)} من ٦٠٤
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={currentPage <= 1}
+                              onClick={() => {
+                                bumpMushafControlsTimer();
+                                setCurrentPage((p) => Math.max(1, p - 1));
+                              }}
+                              className={`px-2 py-1 rounded-lg inline-flex items-center gap-0.5 disabled:opacity-40 shrink-0 text-[11px] font-bold ${palette.chipIdle}`}
+                            >
+                              <ChevronRight className="w-3.5 h-3.5" />
+                              <span>السابقة</span>
+                            </button>
+
+                            <input
+                              type="range"
+                              dir="rtl"
+                              min={1}
+                              max={604}
+                              value={previewNum}
+                              onChange={(e) => {
+                                bumpMushafControlsTimer();
+                                setScrubberPage(Number(e.target.value));
+                              }}
+                              onMouseUp={() => {
+                                if (scrubberPage !== null) {
+                                  setCurrentPage(scrubberPage);
+                                  setScrubberPage(null);
+                                }
+                              }}
+                              onTouchEnd={() => {
+                                if (scrubberPage !== null) {
+                                  setCurrentPage(scrubberPage);
+                                  setScrubberPage(null);
+                                }
+                              }}
+                              onKeyUp={() => {
+                                if (scrubberPage !== null) {
+                                  setCurrentPage(scrubberPage);
+                                  setScrubberPage(null);
+                                }
+                              }}
+                              aria-label="شريط التنقل السريع بين صفحات المصحف"
+                              className="flex-1 min-w-0 accent-emerald-700 cursor-pointer"
+                            />
+
+                            <button
+                              type="button"
+                              disabled={currentPage >= 604}
+                              onClick={() => {
+                                bumpMushafControlsTimer();
+                                setCurrentPage((p) => Math.min(604, p + 1));
+                              }}
+                              className={`px-2 py-1 rounded-lg inline-flex items-center gap-0.5 disabled:opacity-40 shrink-0 text-[11px] font-bold ${palette.chipIdle}`}
+                            >
+                              <span>التالية</span>
+                              <ChevronLeft className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </>
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -2065,6 +2463,7 @@ export function Phase1PhoneSimulator() {
                             setRepeatEndAyah(target.numberInSurah);
                             setCurrentRepeatCount(0);
                             repeatConfigRef.current.repeatMode = 'ayah';
+                            repeatConfigRef.current.repeatSurahNumber = target.surahNumber;
                             repeatConfigRef.current.repeatStartAyah = target.numberInSurah;
                             repeatConfigRef.current.repeatEndAyah = target.numberInSurah;
                             repeatConfigRef.current.currentRepeatCount = 0;
@@ -2089,6 +2488,39 @@ export function Phase1PhoneSimulator() {
                           <span>تفسير</span>
                         </button>
                       </div>
+
+                      {(() => {
+                        const matchCount = countLinkedMutashabihatForAyah(
+                          selectedQuickAyah.surahNumber,
+                          selectedQuickAyah.numberInSurah
+                        );
+                        return matchCount > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const target = selectedQuickAyah;
+                              setSelectedQuickAyah(null);
+                              setMutashabihatAyah(target);
+                            }}
+                            className="w-full py-2 px-3 rounded-xl border border-amber-500/45 bg-amber-500/12 text-[11px] font-bold flex items-center justify-center gap-1.5 text-amber-800 dark:text-amber-300"
+                          >
+                            <GitCompareArrows className="w-3.5 h-3.5" />
+                            <span>متشابهات هذه الآية ({toArabicIndic(matchCount)})</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedQuickAyah(null);
+                              setActiveScreen('mutashabihat');
+                            }}
+                            className={`w-full py-2 px-3 rounded-xl border border-[#9E7B3A]/25 text-[10px] font-semibold flex items-center justify-center gap-1.5 ${palette.chipIdle}`}
+                          >
+                            <GitCompareArrows className="w-3.5 h-3.5 opacity-80" />
+                            <span>استعراض فهرس المتشابهات القرآنية</span>
+                          </button>
+                        );
+                      })()}
                     </div>
                   </div>
                 )}
@@ -2129,6 +2561,18 @@ export function Phase1PhoneSimulator() {
                               isPlayingContinuationTailRef.current = false;
                               setRepeatMode(m.id);
                               setCurrentRepeatCount(0);
+                              repeatConfigRef.current.currentRepeatCount = 0;
+                              if (m.id === 'off') {
+                                setRepeatTargetSurah(null);
+                                repeatConfigRef.current.repeatSurahNumber = null;
+                              } else if (!repeatTargetSurah) {
+                                setRepeatTargetSurah({
+                                  surahNumber: currentPrimarySurahNum,
+                                  surahNameAr: currentPrimarySurah,
+                                  ayahCount: currentSurahAyahCount,
+                                });
+                                repeatConfigRef.current.repeatSurahNumber = currentPrimarySurahNum;
+                              }
                             }}
                             className={`py-2 px-2 rounded-xl text-[11px] font-bold transition ${
                               repeatMode === m.id ? palette.chipActive : palette.chipIdle
@@ -2266,7 +2710,7 @@ export function Phase1PhoneSimulator() {
                                 التكملة بعد انتهاء عدد التكرار
                               </div>
                               <div className="text-[10px] opacity-75">
-                                مواصلة التلاوة للآيات المتبقية أو السورة التالية تلقائياً
+                                مواصلة تلاوة باقي آيات نفس السورة تلقائياً بعد انتهاء التكرار
                               </div>
                             </div>
                             <input
@@ -2286,7 +2730,7 @@ export function Phase1PhoneSimulator() {
                                 الانتقال التلقائي للسورة التالية
                               </div>
                               <div className="text-[10px] opacity-75">
-                                بدء تلاوة السورة التالية في المصحف عند انتهاء السورة
+                                بدء تلاوة السورة التالية بعد خاتمة السورة الحالية (اختياري)
                               </div>
                             </div>
                             <input
@@ -2312,6 +2756,14 @@ export function Phase1PhoneSimulator() {
                               setShowRepeatSheet(false);
                               isPlayingContinuationTailRef.current = false;
                               repeatConfigRef.current.currentRepeatCount = 0;
+                              repeatConfigRef.current.repeatSurahNumber = activeRepeatSurahNum;
+                              if (!repeatTargetSurah) {
+                                setRepeatTargetSurah({
+                                  surahNumber: activeRepeatSurahNum,
+                                  surahNameAr: activeRepeatSurahName,
+                                  ayahCount: activeRepeatSurahAyahCount,
+                                });
+                              }
                               setCurrentRepeatCount(0);
                               if (repeatMode === 'ayah') {
                                 void playSurahAyah(activeRepeatSurahNum, repeatStartAyah);
@@ -2557,6 +3009,116 @@ export function Phase1PhoneSimulator() {
                     </div>
                   </div>
                 )}
+
+                {/* Mutashabihat In-Mushaf Comparison Bottom Sheet */}
+                {mutashabihatAyah && (() => {
+                  const matchedGroups = findMutashabihatForAyah(
+                    mutashabihatAyah.surahNumber,
+                    mutashabihatAyah.numberInSurah
+                  );
+                  return (
+                    <div
+                      onClick={() => setMutashabihatAyah(null)}
+                      className="absolute inset-0 z-30 bg-black/55 flex flex-col justify-end"
+                    >
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className={`rounded-t-3xl p-4 border-t border-amber-500/35 max-h-[84%] flex flex-col space-y-3 ${palette.surface} ${palette.text}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-bold">
+                            <GitCompareArrows className={`w-4 h-4 ${palette.accent}`} />
+                            <span>
+                              متشابهات سورة {mutashabihatAyah.surahNameAr} — آية{' '}
+                              {toArabicIndic(mutashabihatAyah.numberInSurah)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setMutashabihatAyah(null)}
+                            className="p-1.5 rounded-lg bg-black/5"
+                            aria-label="إغلاق"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5">
+                          {matchedGroups.map((grp) => (
+                            <div
+                              key={grp.id}
+                              className={`rounded-2xl border p-3 space-y-2 ${palette.card}`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md bg-teal-700/10 ${palette.accent}`}>
+                                  {grp.categoryAr}
+                                </span>
+                                <span className={`text-[10px] ${palette.muted}`}>
+                                  {toArabicIndic(grp.verses.length)} مواضع
+                                </span>
+                              </div>
+                              <div className="rounded-xl bg-[#C9A243]/12 border border-[#C9A243]/30 p-2 text-[11px] leading-5">
+                                <span className={`font-bold ${palette.accent} inline-flex items-center gap-1 ml-1`}>
+                                  <Sparkles className="w-3 h-3" />
+                                  ضابط الحفظ:
+                                </span>
+                                {grp.hintAr}
+                              </div>
+                              <div className="space-y-1.5">
+                                {grp.verses.map((v) => {
+                                  const isCurrent =
+                                    v.surahNumber === mutashabihatAyah.surahNumber &&
+                                    v.ayahNumber === mutashabihatAyah.numberInSurah;
+                                  return (
+                                    <div
+                                      key={`${grp.id}_${v.surahNumber}_${v.ayahNumber}`}
+                                      className={`rounded-xl border p-2.5 space-y-1.5 ${
+                                        isCurrent
+                                          ? 'border-emerald-600/50 bg-emerald-600/8'
+                                          : 'border-black/10 dark:border-white/10'
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className={`text-[10px] font-bold ${palette.accent}`}>
+                                          سورة {v.surahNameAr} · آية {toArabicIndic(v.ayahNumber)}
+                                          {isCurrent ? ' (الآية الحالية)' : ''}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setMutashabihatAyah(null);
+                                            setCurrentPage(v.page);
+                                          }}
+                                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold text-white ${palette.primaryBg}`}
+                                        >
+                                          صفحة {toArabicIndic(v.page)}
+                                        </button>
+                                      </div>
+                                      <p className="font-uthmani text-sm leading-6 text-right">
+                                        {v.textUthmani}
+                                      </p>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMutashabihatAyah(null);
+                            setActiveScreen('mutashabihat');
+                          }}
+                          className={`w-full py-2 rounded-xl text-xs font-bold ${palette.chipIdle}`}
+                        >
+                          فتح فهرس جميع المتشابهات ({toArabicIndic(30)} موضوعاً)
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -2672,42 +3234,7 @@ export function Phase1PhoneSimulator() {
                 onToggleNextPrayerNotif={setShowNextPrayerNotif}
                 onPrayerPrefsChange={() => setPrayerPrefsVersion((v) => v + 1)}
                 onTriggerAdhanHeadsUp={(prayer, time, muezzin, audioUrl) => {
-                  pauseCompetingAudio();
-                  tafsirSpeech.stop();
-                  triggerAdhanWebNotification(prayer, time, muezzin);
-                  if (audioUrl) {
-                    const audio = adhanAlertAudioRef.current ?? new Audio();
-                    adhanAlertAudioRef.current = audio;
-                    audio.pause();
-                    audio.src = audioUrl;
-                    audio.currentTime = 0;
-                    audio.onended = () =>
-                      setActiveAdhanBanner((curr) =>
-                        curr ? { ...curr, isPlaying: false } : null
-                      );
-                    audio.onerror = () =>
-                      setActiveAdhanBanner((curr) =>
-                        curr ? { ...curr, isPlaying: false } : null
-                      );
-                    setActiveAdhanBanner({
-                      prayerName: prayer,
-                      timeText: time,
-                      muezzinName: muezzin,
-                      isPlaying: true,
-                    });
-                    audio.play().catch(() =>
-                      setActiveAdhanBanner((curr) =>
-                        curr ? { ...curr, isPlaying: false } : null
-                      )
-                    );
-                  } else {
-                    setActiveAdhanBanner({
-                      prayerName: prayer,
-                      timeText: time,
-                      muezzinName: muezzin,
-                      isPlaying: false,
-                    });
-                  }
+                  playAdhanAlert(prayer, time, muezzin, audioUrl, false);
                 }}
               />
             )}
@@ -2729,6 +3256,16 @@ export function Phase1PhoneSimulator() {
                 suggestedDailyPages={4}
                 completedToday={2}
                 onOpenMushaf={() => setActiveScreen('mushaf')}
+              />
+            )}
+
+            {activeScreen === 'mutashabihat' && (
+              <MutashabihatPhoneTab
+                palette={palette}
+                onOpenVersePage={(pageNum) => {
+                  setCurrentPage(pageNum);
+                  setActiveScreen('mushaf');
+                }}
               />
             )}
 
@@ -2874,14 +3411,14 @@ export function Phase1PhoneSimulator() {
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <h2 className="text-base font-bold text-emerald-400">
-                التنقل السريع داخل محاكي رفيق القرآن (الإصدار النهائي v2.6.1)
+                التنقل السريع داخل محاكي رفيق القرآن (نسخة تجريبية غير رسمية v2.6.2-beta)
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                انتقل مباشرة إلى أي شاشة في التطبيق واختبر جميع المزايا المضافة
+                انتقل مباشرة إلى أي شاشة في التطبيق واختبر التكرار والأذان والمتشابهات
               </p>
             </div>
-            <span className="text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-3 py-1 rounded-full font-semibold">
-              منهج أهل السنة والجماعة والأزهر الشريف
+            <span className="text-[11px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-3 py-1 rounded-full font-semibold">
+              نسخة تجريبية للمراجعة · منهج أهل السنة والأزهر
             </span>
           </div>
 
@@ -2890,12 +3427,12 @@ export function Phase1PhoneSimulator() {
               [
                 { id: 'home', label: 'الشاشة الرئيسية', icon: Home },
                 { id: 'mushaf', label: 'المصحف والتكرار', icon: BookOpen },
+                { id: 'mutashabihat', label: 'متشابهات القرآن', icon: GitCompareArrows },
                 { id: 'favorites', label: 'المكتبة (الكتب والتفسير)', icon: Library },
                 { id: 'radio', label: 'راديو المصحف الكلاسيكي', icon: Radio },
                 { id: 'recitation', label: 'التسميع الصوتي الذكي', icon: Mic },
                 { id: 'prayer', label: 'الصلاة والأذان والقبلة', icon: Settings },
                 { id: 'adhkar', label: 'الأذكار والتسبيح', icon: Volume2 },
-                { id: 'calendar', label: 'التقويم الهجري العربي', icon: LayoutGrid },
                 { id: 'settings', label: 'المظهر والإعدادات', icon: Settings },
               ] as const
             ).map((shortcut) => {
@@ -2922,14 +3459,17 @@ export function Phase1PhoneSimulator() {
 
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
           <h3 className="text-sm font-bold text-amber-300">
-            ملخص الإصدار النهائي 2.6.1 — جميع المزايا مكتملة وجاهزة للبناء والنشر
+            تحديثات النسخة التجريبية غير الرسمية (v2.6.2-beta) — قبل النشر العام
           </h3>
           <ul className="space-y-2 text-xs text-slate-300 leading-6 list-disc list-inside">
             <li>
-              تفعيل <strong className="text-white">الضغط الذكي والجودة الموفّرة لتلاوات الشيوخ</strong> لتقليل حجم السور المحفوظة بنسبة تصل إلى ٦٠٪ بجودة واضحة مع زر ضغط السور المحفوظة مسبقاً.
+              <strong className="text-white">إصلاح التكرار ومنع تداخل الآيات:</strong> قفل الجلسة برمز متابعة لمنع تداخل الأصوات، ومواصلة التلاوة لباقي آيات <strong className="text-white">نفس السورة</strong> بعد التكرار دون قفز مفاجئ لسورة جديدة.
             </li>
             <li>
-              تحسين <strong className="text-white">أداء التسميع الصوتي والأذان ومواعيد الصلاة</strong> ودقة إطلاق التنبيهات في الخلفية، مع تثبيت اختيار نوع المصحف عند التنقل.
+              <strong className="text-white">مراجعة وتحديث المؤذنين (٢٢ مؤذناً فريداً):</strong> استبدال الروابط المكررة بتسجيلات فريدة عالية الجودة، وضبط الأذان المختصر (٧.٥ ثوانٍ)، وتحسين جدولة الصلوات الخمس والعمل في الخلفية.
+            </li>
+            <li>
+              <strong className="text-white">إضافة متشابهات القرآن الكريم:</strong> ٣٠ موضوعاً موثقاً بالرسم العثماني وضوابط الحفظ مع المقارنة السريعة من داخل الآية والانتقال المباشر لصفحة المصحف.
             </li>
             <li>
               ظهور <strong className="text-white">قائمة اختيارات سريعة عند لمس أي آية</strong> (تشغيل، تكرار، تفسير، حفظ) مع الانتقال المباشر لصفحة الآية في المصحف.

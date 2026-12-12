@@ -13,6 +13,25 @@
       href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700&family=Amiri+Quran&family=Amiri:wght@400;700&family=Aref+Ruqaa:wght@400;700&family=Cairo:wght@400;600;700&family=El+Messiri:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&family=Lateef:wght@400;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Reem+Kufi:wght@400;600;700&family=Scheherazade+New:wght@400;700&family=Tajawal:wght@400;500;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var hook = window.__REACT_DEVTOOLS_GLOBAL_HOOK__;
+          if (!hook || typeof hook !== 'object') return;
+          var nextId = 0;
+          if (!hook.renderers || typeof hook.renderers.forEach !== 'function') {
+            hook.renderers = new Map();
+          }
+          if (hook.supportsFiber === undefined) hook.supportsFiber = true;
+          if (typeof hook.inject !== 'function') hook.inject = function () { return nextId++; };
+          if (typeof hook.onScheduleFiberRoot !== 'function') hook.onScheduleFiberRoot = function () {};
+          if (typeof hook.onCommitFiberRoot !== 'function') hook.onCommitFiberRoot = function () {};
+          if (typeof hook.onPostCommitFiberRoot !== 'function') hook.onPostCommitFiberRoot = function () {};
+          if (typeof hook.onCommitFiberUnmount !== 'function') hook.onCommitFiberUnmount = function () {};
+          if (typeof hook.setStrictMode !== 'function') hook.setStrictMode = function () {};
+        } catch (_) {}
+      })();
+    </script>
   </head>
   <body class="bg-slate-950 text-slate-100 font-cairo antialiased">
     <div id="root"></div>

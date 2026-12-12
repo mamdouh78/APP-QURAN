@@ -5,6 +5,7 @@ import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -46,11 +47,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Brightness4
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -87,6 +91,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -108,12 +113,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -121,7 +123,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -132,7 +133,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -149,6 +149,7 @@ import com.rafiq.quran.data.model.MadinahPageLine
 import com.rafiq.quran.data.model.MushafEdition
 import com.rafiq.quran.data.model.MushafPageAyah
 import com.rafiq.quran.data.model.MushafPageData
+import com.rafiq.quran.data.model.MutashabihatCatalog
 import com.rafiq.quran.data.model.QuranFontChoice
 import com.rafiq.quran.data.model.Riwayah
 import com.rafiq.quran.ui.theme.LocalHomePalette
@@ -161,10 +162,8 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
-import kotlin.math.PI
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -172,6 +171,7 @@ fun MushafScreen(
     targetPageToOpen: Int? = null,
     onTargetPageConsumed: () -> Unit = {},
     onFullScreenChanged: (Boolean) -> Unit = {},
+    onOpenAllMutashabihat: () -> Unit = {},
     overlayBottomNavPadding: Dp = 0.dp,
     viewModel: MushafViewModel = hiltViewModel()
 ) {
@@ -210,7 +210,9 @@ fun MushafScreen(
     var showKhatmahSheet by remember { mutableStateOf(false) }
     var pageActionTarget by remember { mutableStateOf<MushafPageData?>(null) }
     var quickActionAyah by remember { mutableStateOf<MushafPageAyah?>(null) }
+    var mutashabihatTargetAyah by remember { mutableStateOf<MushafPageAyah?>(null) }
     var controlsInteractionTick by remember { mutableIntStateOf(0) }
+    var scrubberDragPage by remember { mutableStateOf<Float?>(null) }
     val activeEdition = state.preferences.mushafEdition
     val controlsVisible = !state.isFullScreen
 
@@ -235,7 +237,9 @@ fun MushafScreen(
         showKhatmahSheet ||
         pageActionTarget != null ||
         quickActionAyah != null ||
-        state.selectedAyahForSheet != null
+        mutashabihatTargetAyah != null ||
+        state.selectedAyahForSheet != null ||
+        scrubberDragPage != null
 
     LaunchedEffect(controlsVisible, controlsInteractionTick, anyModalOpen) {
         if (controlsVisible && !anyModalOpen) {
@@ -289,12 +293,15 @@ fun MushafScreen(
         }
     }
 
-    // الانتقال إلى الصفحة المستعادة من DataStore أو عند اختيار سورة
+    // الانتقال إلى الصفحة المستعادة من DataStore أو عند اختيار سورة أو شريط التمرير
     LaunchedEffect(state.scrollToPageRequest) {
         val req = state.scrollToPageRequest ?: return@LaunchedEffect
         val targetIndex = (req.pageNumber - 1).coerceIn(0, 603)
-        if (pagerState.currentPage != targetIndex) {
-            pagerState.animateScrollToPage(targetIndex)
+        val distance = (pagerState.currentPage - targetIndex).absoluteValue
+        if (distance > 3) {
+            pagerState.scrollToPage(targetIndex)
+        } else if (distance > 0) {
+            pagerState.animateScrollToPage(targetIndex, animationSpec = tween(durationMillis = 220))
         }
         viewModel.consumeScrollRequest(req.requestId)
     }
@@ -333,15 +340,14 @@ fun MushafScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // عرض صفحة المصحف فقط بملء الشاشة دائماً؛ وتطفو الأشرطة فوقها بالضغط ثم تختفي تلقائياً
-        val layoutDirection = LocalLayoutDirection.current
+        // عرض صفحة المصحف بملء الشاشة مع تقليب سريع وسلس عبر الصفحات المجلوبة مسبقاً
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = 1,
+            beyondViewportPageCount = 2,
             flingBehavior = PagerDefaults.flingBehavior(
                 state = pagerState,
                 pagerSnapDistance = PagerSnapDistance.atMost(1),
-                snapAnimationSpec = spring(dampingRatio = 0.86f, stiffness = 360f)
+                snapAnimationSpec = spring(dampingRatio = 0.92f, stiffness = 620f)
             ),
             userScrollEnabled = true,
             modifier = Modifier
@@ -354,13 +360,6 @@ fun MushafScreen(
                                 revealControls()
                             } else {
                                 viewModel.hideControls()
-                            }
-                        },
-                        onDoubleTap = {
-                            if (currentZoomScale > 1.05f) {
-                                viewModel.resetZoom()
-                            } else {
-                                viewModel.setZoomScale(1.45f)
                             }
                         }
                     )
@@ -392,98 +391,64 @@ fun MushafScreen(
                 }
         ) { pageIndex ->
             val pageNumber = pageIndex + 1
-            var pageData by remember(pageNumber, state.mushafDownloadState.isFullMushafDownloaded) {
-                mutableStateOf(viewModel.getPageData(pageNumber))
+            var pageData by remember(pageNumber, activeEdition, state.mushafDownloadState.isFullMushafDownloaded) {
+                mutableStateOf(
+                    viewModel.getCachedPageForEditionSync(pageNumber, activeEdition)
+                        ?: viewModel.getPageData(pageNumber)
+                )
             }
             var madinahLines by remember(pageNumber, activeEdition) {
-                mutableStateOf<List<MadinahPageLine>?>(null)
+                mutableStateOf(
+                    if (activeEdition == MushafEdition.MADINAH_SCANNED) {
+                        viewModel.getCachedMadinahLinesSync(pageNumber)
+                    } else {
+                        null
+                    }
+                )
             }
             var isEditionLoading by remember(pageNumber, activeEdition) {
-                mutableStateOf(false)
+                val hasCachedPage = viewModel.getCachedPageForEditionSync(pageNumber, activeEdition) != null
+                val hasCachedLines = activeEdition != MushafEdition.MADINAH_SCANNED ||
+                    viewModel.getCachedMadinahLinesSync(pageNumber) != null
+                mutableStateOf(!(hasCachedPage && hasCachedLines))
             }
 
             LaunchedEffect(pageNumber, activeEdition, state.mushafDownloadState.isFullMushafDownloaded) {
-                isEditionLoading = true
-                pageData = viewModel.loadPageDataForEdition(pageNumber, activeEdition)
-                madinahLines = if (activeEdition == MushafEdition.MADINAH_SCANNED) {
-                    viewModel.loadMadinah15Lines(pageNumber)
+                val cachedPage = viewModel.getCachedPageForEditionSync(pageNumber, activeEdition)
+                val cachedLines = if (activeEdition == MushafEdition.MADINAH_SCANNED) {
+                    viewModel.getCachedMadinahLinesSync(pageNumber)
                 } else {
                     null
                 }
-                isEditionLoading = false
+                if (cachedPage != null && (activeEdition != MushafEdition.MADINAH_SCANNED || cachedLines != null)) {
+                    pageData = cachedPage
+                    madinahLines = cachedLines
+                    isEditionLoading = false
+                } else {
+                    isEditionLoading = true
+                    pageData = viewModel.loadPageDataForEdition(pageNumber, activeEdition)
+                    madinahLines = if (activeEdition == MushafEdition.MADINAH_SCANNED) {
+                        viewModel.loadMadinah15Lines(pageNumber)
+                    } else {
+                        null
+                    }
+                    isEditionLoading = false
+                }
             }
 
             val pageOffset = ((pagerState.currentPage - pageIndex) +
                 pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
             val absOffset = pageOffset.absoluteValue
-            val isCurlingOut = pageOffset >= 0f
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    // تثبيت الورقة المطوية أعلى الورقة التالية المستقرة أسفلها
-                    .zIndex(if (isCurlingOut) 1f else 0f)
                     .graphicsLayer {
-                        val dirSign = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
-                        val anchoredShiftX = dirSign * pageOffset * size.width
-                        val curlFactor = sin((absOffset * PI).toFloat()).coerceIn(0f, 1f)
-                        val flipScale = if (isCurlingOut) {
-                            lerp(1f, 0.94f, absOffset)
-                        } else {
-                            lerp(0.965f, 1f, 1f - absOffset)
-                        }
-
-                        translationX = if (absOffset > 0.001f) anchoredShiftX else 0f
-                        translationY = if (isCurlingOut && absOffset > 0.001f) -curlFactor * 10f else 0f
-                        scaleX = flipScale
-                        scaleY = flipScale
-                        cameraDistance = 24f * density
-
-                        if (isCurlingOut) {
-                            val spinePivotX = if (layoutDirection == LayoutDirection.Rtl) 1f else 0f
-                            transformOrigin = TransformOrigin(pivotFractionX = spinePivotX, pivotFractionY = 0.5f)
-                            rotationY = (-dirSign * pageOffset * 104f).coerceIn(-106f, 106f)
-                            alpha = if (absOffset > 0.80f) {
-                                lerp(1f, 0.08f, (absOffset - 0.80f) / 0.20f)
-                            } else {
-                                1f
-                            }
-                        } else {
-                            transformOrigin = TransformOrigin.Center
-                            rotationY = 0f
+                        if (absOffset > 0.002f) {
+                            val subtleScale = lerp(0.975f, 1f, 1f - absOffset)
+                            scaleX = subtleScale
+                            scaleY = subtleScale
                             alpha = lerp(0.88f, 1f, 1f - absOffset)
-                        }
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        if (absOffset > 0.01f) {
-                            val curlWave = sin((absOffset * PI).toFloat()).coerceIn(0f, 1f)
-                            if (!isCurlingOut) {
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.Black.copy(alpha = 0.34f * absOffset),
-                                            Color.Black.copy(alpha = 0.14f * absOffset),
-                                            Color.Transparent
-                                        )
-                                    )
-                                )
-                            } else {
-                                val highlightX = size.width * (1f - absOffset * 0.65f)
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            Color.White.copy(alpha = 0.22f * curlWave),
-                                            Color.Black.copy(alpha = 0.20f * curlWave)
-                                        ),
-                                        startX = (highlightX - size.width * 0.25f).coerceAtLeast(0f),
-                                        endX = (highlightX + size.width * 0.25f).coerceAtMost(size.width)
-                                    ),
-                                    topLeft = Offset.Zero,
-                                    size = Size(size.width, size.height)
-                                )
-                            }
                         }
                     }
                     .padding(horizontal = 4.dp, vertical = 10.dp)
@@ -580,10 +545,18 @@ fun MushafScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        bumpControlsTimer()
+                                        indexSheetTab = 0
+                                        showIndexSheet = true
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = "سورة ${currentPageData.primarySurahNameAr} · ص ${state.currentPage}",
+                                    text = "سورة ${currentPageData.primarySurahNameAr} · ص ${state.currentPage} ▾",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -854,6 +827,110 @@ fun MushafScreen(
                         )
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                    // شريط التنقل السريع بين صفحات المصحف (السابقة / شريط ١–٦٠٤ / التالية)
+                    val previewPageNum = (scrubberDragPage ?: state.currentPage.toFloat()).roundToInt().coerceIn(1, 604)
+                    val previewPageMeta = remember(previewPageNum) { viewModel.getPageData(previewPageNum) }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "سورة ${previewPageMeta.primarySurahNameAr}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        bumpControlsTimer()
+                                        indexSheetTab = 0
+                                        showIndexSheet = true
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        bumpControlsTimer()
+                                        indexSheetTab = 0
+                                        showIndexSheet = true
+                                    }
+                            ) {
+                                Text(
+                                    text = "صفحة $previewPageNum / ٦٠٤",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            IconButton(
+                                enabled = state.currentPage > 1,
+                                onClick = {
+                                    bumpControlsTimer()
+                                    viewModel.jumpToPage((state.currentPage - 1).coerceAtLeast(1))
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = "الصفحة السابقة",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            Slider(
+                                value = scrubberDragPage ?: state.currentPage.toFloat(),
+                                onValueChange = { raw ->
+                                    bumpControlsTimer()
+                                    scrubberDragPage = raw
+                                },
+                                onValueChangeFinished = {
+                                    val target = (scrubberDragPage ?: state.currentPage.toFloat())
+                                        .roundToInt()
+                                        .coerceIn(1, 604)
+                                    scrubberDragPage = null
+                                    viewModel.jumpToPage(target)
+                                },
+                                valueRange = 1f..604f,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(28.dp)
+                            )
+
+                            IconButton(
+                                enabled = state.currentPage < 604,
+                                onClick = {
+                                    bumpControlsTimer()
+                                    viewModel.jumpToPage((state.currentPage + 1).coerceAtMost(604))
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronLeft,
+                                    contentDescription = "الصفحة التالية",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -981,7 +1058,7 @@ fun MushafScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = if (controlsVisible) overlayBottomNavPadding + 72.dp else 16.dp)
+                .padding(bottom = if (controlsVisible) overlayBottomNavPadding + 132.dp else 16.dp)
                 .zIndex(12f)
         )
 
@@ -1143,6 +1220,37 @@ fun MushafScreen(
                                         )
                                     }
                                 }
+                            }
+
+                            val linkedMutashabihatCount = remember(tappedAyah.surahNumber, tappedAyah.numberInSurah) {
+                                MutashabihatCatalog.countLinkedVersesForAyah(
+                                    tappedAyah.surahNumber,
+                                    tappedAyah.numberInSurah
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    quickActionAyah = null
+                                    mutashabihatTargetAyah = tappedAyah
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (linkedMutashabihatCount > 0) {
+                                        "متشابهات هذه الآية ($linkedMutashabihatCount مواضع)"
+                                    } else {
+                                        "متشابهات هذه الآية"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -1356,17 +1464,7 @@ fun MushafScreen(
                         Button(
                             onClick = {
                                 showRepeatSheet = false
-                                if (!state.isPlaying) {
-                                    viewModel.togglePlayPause()
-                                } else if (state.repeatMode == RepeatMode.REPEAT_AYAH) {
-                                    viewModel.playAyahRange(
-                                        activeRepeatSurahNumber,
-                                        state.repeatStartAyah,
-                                        state.repeatEndAyah
-                                    )
-                                } else if (state.repeatMode == RepeatMode.REPEAT_SURAH) {
-                                    viewModel.playSurah(activeRepeatSurahNumber, 1)
-                                }
+                                viewModel.startRepeatPlayback()
                             },
                             modifier = Modifier.weight(1f)
                         ) {
@@ -2000,12 +2098,30 @@ fun MushafScreen(
                                 }) {
                                     Icon(Icons.Rounded.MenuBook, contentDescription = "تفسير")
                                 }
+                                IconButton(onClick = {
+                                    mutashabihatTargetAyah = ayah
+                                    pageActionTarget = null
+                                }) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = "متشابهات الآية")
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    mutashabihatTargetAyah?.let { targetAyah ->
+        MutashabihatAyahModalSheet(
+            ayah = targetAyah,
+            onDismiss = { mutashabihatTargetAyah = null },
+            onNavigateToPage = { page ->
+                mutashabihatTargetAyah = null
+                viewModel.jumpToPage(page)
+            },
+            onOpenAllMutashabihat = onOpenAllMutashabihat
+        )
     }
 
     if (state.selectedAyahForSheet != null && state.activeTafsir != null) {

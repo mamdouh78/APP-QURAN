@@ -50,6 +50,30 @@ object AppUpdateChecker {
             .build()
     }
 
+    private val allowedUpdateHosts = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "raw.githubusercontent.com"
+    )
+
+    private fun isTrustedUpdateUrl(rawUrl: String, requireApkExtension: Boolean = false): Boolean {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return false
+        val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
+        val hostAllowed = host in allowedUpdateHosts ||
+            host.endsWith(".githubusercontent.com") ||
+            host.endsWith(".github.com")
+        if (!hostAllowed) return false
+        if (requireApkExtension) {
+            val path = uri.path.orEmpty()
+            if (!path.endsWith(".apk", ignoreCase = true)) return false
+        }
+        return true
+    }
+
     fun repoSlug(): String = BuildConfig.GITHUB_REPOSITORY.ifBlank { "mamdouh78/APP-QURAN" }
 
     suspend fun checkForUpdates(currentVersionCode: Int = BuildConfig.VERSION_CODE): UpdateInfo? {
@@ -94,7 +118,8 @@ object AppUpdateChecker {
                         val rawDownloadUrl = json.optString("downloadUrl", "").trim()
                         val resolvedUrl = if (
                             rawDownloadUrl.isBlank() ||
-                            rawDownloadUrl.contains("mamdouhidris78/RafiqAlQuran")
+                            rawDownloadUrl.contains("mamdouhidris78/RafiqAlQuran") ||
+                            !isTrustedUpdateUrl(rawDownloadUrl)
                         ) {
                             fetchLatestReleaseApkUrl(slug)
                                 ?: "https://github.com/$slug/releases/download/latest/RafiqAlQuran-latest.apk"
@@ -133,8 +158,13 @@ object AppUpdateChecker {
                     val parsedCode = parseVersionCode(tagName)
                     if (parsedCode <= currentVersionCode) return@use null
 
-                    val apkUrl = extractApkUrl(json)
-                    val htmlUrl = json.optString("html_url", "https://github.com/$slug/releases/latest")
+                    val apkUrl = extractApkUrl(json)?.takeIf { isTrustedUpdateUrl(it, requireApkExtension = true) }
+                    val rawHtmlUrl = json.optString("html_url", "https://github.com/$slug/releases/latest")
+                    val htmlUrl = if (isTrustedUpdateUrl(rawHtmlUrl)) {
+                        rawHtmlUrl
+                    } else {
+                        "https://github.com/$slug/releases/latest"
+                    }
                     val notes = json.optString("body", "").ifBlank {
                         "يتوفر إصدار جديد ($tagName) جاهز للتثبيت فوق النسخة الحالية."
                     }
@@ -142,7 +172,7 @@ object AppUpdateChecker {
                         latestVersionName = tagName.ifBlank { "الأحدث" },
                         latestVersionCode = parsedCode,
                         releaseNotes = notes,
-                        downloadUrl = apkUrl?.takeIf { it.isNotBlank() } ?: htmlUrl
+                        downloadUrl = apkUrl ?: htmlUrl
                     )
                 }
             }.getOrNull()
@@ -204,7 +234,7 @@ object AppUpdateChecker {
         expectedVersionCode: Int = 0,
         onProgress: (Int) -> Unit
     ): UpdateInstallResult {
-        if (!downloadUrl.endsWith(".apk", ignoreCase = true)) {
+        if (!isTrustedUpdateUrl(downloadUrl, requireApkExtension = true)) {
             openDownloadLink(context, downloadUrl)
             return UpdateInstallResult.OpenedInBrowser
         }
@@ -229,7 +259,12 @@ object AppUpdateChecker {
                 val targetFile = File(updatesDir, "rafiq-update.apk")
                 if (targetFile.exists()) targetFile.delete()
 
-                val resolvedUrl = fetchLatestReleaseApkUrl(repoSlug()) ?: downloadUrl
+                val latestAssetUrl = fetchLatestReleaseApkUrl(repoSlug())
+                    ?.takeIf { isTrustedUpdateUrl(it, requireApkExtension = true) }
+                val resolvedUrl = latestAssetUrl ?: downloadUrl
+                if (!isTrustedUpdateUrl(resolvedUrl, requireApkExtension = true)) {
+                    return@runCatching null
+                }
                 val req = Request.Builder()
                     .url(resolvedUrl)
                     .header("Accept", "application/octet-stream")
@@ -363,8 +398,13 @@ object AppUpdateChecker {
     }
 
     fun openDownloadLink(context: Context, url: String) {
+        val safeUrl = if (isTrustedUpdateUrl(url)) {
+            url.trim()
+        } else {
+            "https://github.com/${repoSlug()}/releases/latest"
+        }
         runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)

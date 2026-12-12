@@ -1,7 +1,13 @@
 package com.rafiq.quran.ui.prayer
 
 import android.Manifest
+import android.app.AlarmManager
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -33,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LocationOn
@@ -44,6 +51,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,9 +75,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,9 +104,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rafiq.quran.data.model.CalculationMethod
 import com.rafiq.quran.data.model.GeoLocationDirectory
+import com.rafiq.quran.data.model.PrayerCatalog
 import com.rafiq.quran.data.model.PrayerType
 import com.rafiq.quran.data.model.QiblaCalibrationAlgorithm
 import kotlin.math.abs
@@ -276,8 +290,7 @@ fun PrayerScreen(
                     } else {
                         state.settings.prayerMuezzinIds[item.type] ?: "alafasy_adhan"
                     }
-                    val assignedMuezzin = state.muezzins.firstOrNull { it.id == assignedMuezzinId }
-                        ?: state.muezzins.first()
+                    val assignedMuezzin = PrayerCatalog.findMuezzinById(assignedMuezzinId)
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -471,6 +484,189 @@ fun PrayerScreen(
             }
 
             PrayerSubTab.ADHAN_SETTINGS -> {
+                // بطاقة فحص موثوقية الأذان في الخلفية (المنبهات الدقيقة، الإشعارات، استثناء البطارية)
+                item {
+                    val lifecycleOwner = LocalLifecycleOwner.current
+                    var resumeTick by remember { mutableIntStateOf(0) }
+                    DisposableEffect(lifecycleOwner) {
+                        val observer = LifecycleEventObserver { _, event ->
+                            if (event == Lifecycle.Event.ON_RESUME) {
+                                resumeTick++
+                            }
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                    }
+
+                    val canExactAlarm = remember(resumeTick) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val am = context.getSystemService(AlarmManager::class.java)
+                            am?.canScheduleExactAlarms() == true
+                        } else {
+                            true
+                        }
+                    }
+                    val hasPostNotifications = remember(resumeTick) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) == PackageManager.PERMISSION_GRANTED
+                        } else {
+                            true
+                        }
+                    }
+                    val isBatteryExempt = remember(resumeTick) {
+                        val pm = context.getSystemService(PowerManager::class.java)
+                        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (canExactAlarm && hasPostNotifications && isBatteryExempt) {
+                            Color(0xFF10A349).copy(alpha = 0.08f)
+                        } else {
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                if (canExactAlarm && hasPostNotifications && isBatteryExempt) {
+                                    Color(0xFF10A349).copy(alpha = 0.4f)
+                                } else {
+                                    Color(0xFFD97706).copy(alpha = 0.5f)
+                                },
+                                RoundedCornerShape(14.dp)
+                            )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "موثوقية الأذان في الخلفية",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "تأكد من تفعيل الأذونات التالية ليصدح الأذان في وقته حتى عند قفل الشاشة:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = if (canExactAlarm) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
+                                        contentDescription = null,
+                                        tint = if (canExactAlarm) Color(0xFF10A349) else Color(0xFFD97706),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text("المنبهات الدقيقة (Exact Alarms)", style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (!canExactAlarm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    TextButton(onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(
+                                                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                                    Uri.parse("package:${context.packageName}")
+                                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }
+                                    }) {
+                                        Text("تفعيل", fontSize = 12.sp)
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = if (hasPostNotifications) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
+                                        contentDescription = null,
+                                        tint = if (hasPostNotifications) Color(0xFF10A349) else Color(0xFFD97706),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text("إشعارات الأذان والتنبيهات", style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (!hasPostNotifications) {
+                                    TextButton(onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                            )
+                                        }
+                                    }) {
+                                        Text("تفعيل", fontSize = 12.sp)
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isBatteryExempt) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
+                                        contentDescription = null,
+                                        tint = if (isBatteryExempt) Color(0xFF10A349) else Color(0xFFD97706),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text("استثناء توفير البطارية", style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (!isBatteryExempt) {
+                                    TextButton(onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(
+                                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                                    Uri.parse("package:${context.packageName}")
+                                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }.onFailure {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }
+                                        }
+                                    }) {
+                                        Text("استثناء", fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // تحديد الموقع الجغرافي: تلقائي عبر GPS أو اختيار البلد / المحافظة / المنطقة أو البحث بالاسم
                 item {
                     val countries = remember { GeoLocationDirectory.countries() }
@@ -790,9 +986,9 @@ fun PrayerScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("أذان مختصر (تكبيرتين فقط)", style = MaterialTheme.typography.bodyMedium)
+                                    Text("التكبيرات", style = MaterialTheme.typography.bodyMedium)
                                     Text(
-                                        text = "يقتصر التنبيه الصوتي على تكبيرتين فقط",
+                                        text = "يقتصر التنبيه الصوتي على ٤ تكبيرات فقط",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -912,8 +1108,7 @@ fun PrayerScreen(
                 // تخصيص صوت المؤذن والضبط اليدوي بالدقائق لكل صلاة
                 items(PrayerType.entries.filter { it.isAdhanEligible }, key = { it.name }) { prayer ->
                     val selectedMuezzinId = state.settings.prayerMuezzinIds[prayer] ?: "alafasy_adhan"
-                    val selectedVoice = state.muezzins.firstOrNull { it.id == selectedMuezzinId }
-                        ?: state.muezzins.first()
+                    val selectedVoice = PrayerCatalog.findMuezzinById(selectedMuezzinId)
                     val offset = state.settings.manualOffsetsMinutes[prayer] ?: 0
                     val isPreviewing = state.previewingMuezzinId == selectedVoice.id
 
@@ -1294,7 +1489,7 @@ fun PrayerScreen(
         } else {
             state.settings.prayerMuezzinIds[activePrayer] ?: "alafasy_adhan"
         }
-        val currentTargetVoice = state.muezzins.firstOrNull { it.id == currentAssignedId } ?: state.muezzins.first()
+        val currentTargetVoice = PrayerCatalog.findMuezzinById(currentAssignedId)
 
         ModalBottomSheet(
             onDismissRequest = closeMuezzinPicker,

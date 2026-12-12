@@ -17,6 +17,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -38,7 +39,11 @@ class OfflineAudioManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: QuranRepository
 ) {
-    private val httpClient = OkHttpClient()
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
     private val audioRootDir: File
         get() = File(context.filesDir, "offline_audio").apply { if (!exists()) mkdirs() }
 
@@ -61,15 +66,22 @@ class OfflineAudioManager @Inject constructor(
         refreshDownloadedFiles()
     }
 
+    private fun safeQariDir(qariId: String, createIfMissing: Boolean = false): File {
+        val cleanId = qariId.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "default_qari" }
+        return File(audioRootDir, cleanId).apply {
+            if (createIfMissing && !exists()) mkdirs()
+        }
+    }
+
     private fun getMp3File(qariId: String, surahNumber: Int): File {
-        val qariDir = File(audioRootDir, qariId).apply { if (!exists()) mkdirs() }
-        val fileName = "${surahNumber.toString().padStart(3, '0')}.mp3"
+        val qariDir = safeQariDir(qariId, createIfMissing = true)
+        val fileName = "${surahNumber.coerceIn(1, 114).toString().padStart(3, '0')}.mp3"
         return File(qariDir, fileName)
     }
 
     private fun getM4aFile(qariId: String, surahNumber: Int): File {
-        val qariDir = File(audioRootDir, qariId).apply { if (!exists()) mkdirs() }
-        val fileName = "${surahNumber.toString().padStart(3, '0')}.m4a"
+        val qariDir = safeQariDir(qariId, createIfMissing = true)
+        val fileName = "${surahNumber.coerceIn(1, 114).toString().padStart(3, '0')}.m4a"
         return File(qariDir, fileName)
     }
 
@@ -87,7 +99,7 @@ class OfflineAudioManager @Inject constructor(
     }
 
     fun getCachedCountForQari(qariId: String): Int {
-        val qariDir = File(audioRootDir, qariId)
+        val qariDir = safeQariDir(qariId)
         if (!qariDir.exists()) return 0
         return qariDir.listFiles()
             ?.filter { it.isFile && (it.extension == "mp3" || it.extension == "m4a") && it.length() > 1024L }
@@ -262,7 +274,7 @@ class OfflineAudioManager @Inject constructor(
     }
 
     fun deleteQariDownloads(qariId: String) {
-        val dir = File(audioRootDir, qariId)
+        val dir = safeQariDir(qariId)
         if (dir.exists()) {
             dir.deleteRecursively()
             refreshDownloadedFiles()

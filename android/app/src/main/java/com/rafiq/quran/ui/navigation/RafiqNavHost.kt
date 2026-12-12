@@ -173,6 +173,10 @@ fun RafiqNavHost() {
                         targetPageToOpen = pendingMushafPage,
                         onTargetPageConsumed = { pendingMushafPage = null },
                         onFullScreenChanged = { isMushafFullScreen = it },
+                        onOpenAllMutashabihat = {
+                            moreSubTab = MoreSubTab.MUTASHABIHAT
+                            navigateToTab(RafiqRoute.MORE)
+                        },
                         overlayBottomNavPadding = overlayBottomNavPadding
                     )
                 }
@@ -194,6 +198,10 @@ fun RafiqNavHost() {
                         onOpenLibraryTab = { tab ->
                             librarySubTab = tab
                             navigateToTab(RafiqRoute.LIBRARY)
+                        },
+                        onOpenMushafPage = { page ->
+                            pendingMushafPage = page
+                            navigateToTab(RafiqRoute.MUSHAF)
                         }
                     )
                 }
