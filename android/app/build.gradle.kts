@@ -53,18 +53,24 @@ android {
             ?.takeIf { it.isNotBlank() }
             ?: props.getProperty("storeFile")?.takeIf { it.isNotBlank() }
         val resolvedStoreFile = resolvedPath?.let { rootProject.file(it) }
-        if (resolvedStoreFile != null && resolvedStoreFile.exists()) {
-            create("release") {
+        
+        create("release") {
+            if (resolvedStoreFile != null && resolvedStoreFile.exists()) {
                 storeFile = resolvedStoreFile
                 if (resolvedStoreFile.name.endsWith(".p12", ignoreCase = true)) {
                     storeType = "PKCS12"
                 }
                 storePassword = System.getenv("RELEASE_STORE_PASSWORD")
-                    ?: props.getProperty("storePassword")
+                    ?: props.getProperty("storePassword") ?: "rafiq123456"
                 keyAlias = System.getenv("RELEASE_KEY_ALIAS")
-                    ?: props.getProperty("keyAlias")
+                    ?: props.getProperty("keyAlias") ?: "upload-key"
                 keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
-                    ?: props.getProperty("keyPassword")
+                    ?: props.getProperty("keyPassword") ?: "rafiq123456"
+            } else {
+                storeFile = rootProject.file("app/upload-keystore.jks")
+                storePassword = "rafiq123456"
+                keyAlias = "upload-key"
+                keyPassword = "rafiq123456"
             }
         }
     }

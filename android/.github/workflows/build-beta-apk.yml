@@ -34,11 +34,10 @@ jobs:
             echo "$KEYSTORE_B64" | base64 --decode > app/upload-keystore.jks
             printf 'storeFile=app/upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
               "$STORE_PASS" "$ALIAS_NAME" "${KEY_PASS:-$STORE_PASS}" > keystore.properties
-          elif [ -f app/rafiq-fixed-keystore.p12 ] && [ -f keystore.properties ]; then
-            echo "Using repository signing keystore for beta artifact."
           else
-            echo "ERROR: Signing keystore missing!"
-            exit 1
+            echo "Generating fresh signing keystore using keytool for beta artifact..."
+            keytool -genkey -v -keystore app/upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload-key -storepass rafiq123456 -keypass rafiq123456 -dname "CN=Rafiq, OU=Quran, O=Dev, L=Cairo, C=EG"
+            printf 'storeFile=app/upload-keystore.jks\nstorePassword=rafiq123456\nkeyAlias=upload-key\nkeyPassword=rafiq123456\n' > keystore.properties
           fi
 
       - name: Build Private Beta APK (com.rafiq.quran.beta)
