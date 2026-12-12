@@ -2334,7 +2334,7 @@ fun MushafScreen(
             }
         }
     }
-
+}
 }
 
 private val JALALAH_BASES = setOf(
