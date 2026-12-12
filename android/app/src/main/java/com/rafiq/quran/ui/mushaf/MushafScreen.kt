@@ -343,27 +343,16 @@ fun MushafScreen(
         // عرض صفحة المصحف بملء الشاشة مع تقليب سريع وسلس عبر الصفحات المجلوبة مسبقاً
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = 2,
+            beyondViewportPageCount = 1,
             flingBehavior = PagerDefaults.flingBehavior(
                 state = pagerState,
                 pagerSnapDistance = PagerSnapDistance.atMost(1),
-                snapAnimationSpec = spring(dampingRatio = 0.92f, stiffness = 620f)
+                snapAnimationSpec = tween(durationMillis = 180)
             ),
             userScrollEnabled = true,
             modifier = Modifier
                 .fillMaxSize()
                 .displayCutoutPadding()
-                .pointerInput(controlsVisible) {
-                    detectTapGestures(
-                        onTap = {
-                            if (!controlsVisible) {
-                                revealControls()
-                            } else {
-                                viewModel.hideControls()
-                            }
-                        }
-                    )
-                }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
@@ -504,13 +493,71 @@ fun MushafScreen(
                             }
                     ) {
                         Text(
-                            text = "${(state.zoomScale * 100f).roundToInt()}% · صفحة كاملة",
+                            text = "${(state.zoomScale * 100f).roundToInt()}%",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
+                }
+            }
+        }
+
+        
+        // أزرار التنقل الجانبية السريعة بلمسة واحدة
+        if (state.currentPage > 1) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                tonalElevation = 3.dp,
+                shadowElevation = 3.dp,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .clip(RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
+                    .clickable {
+                        bumpControlsTimer()
+                        viewModel.jumpToPage(state.currentPage - 1)
+                    }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "الصفحة السابقة",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
+        if (state.currentPage < 604) {
+            Surface(
+                shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                tonalElevation = 3.dp,
+                shadowElevation = 3.dp,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .clip(RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp))
+                    .clickable {
+                        bumpControlsTimer()
+                        viewModel.jumpToPage(state.currentPage + 1)
+                    }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronLeft,
+                        contentDescription = "الصفحة التالية",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
@@ -556,13 +603,11 @@ fun MushafScreen(
                                     .padding(horizontal = 4.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = "سورة ${currentPageData.primarySurahNameAr} · ص ${state.currentPage} ▾",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                     text = "سورة ${currentPageData.primarySurahNameAr} · ص ${state.currentPage} ▾",
+                                     style = MaterialTheme.typography.titleSmall,
+                                     fontWeight = FontWeight.Bold,
+                                     color = MaterialTheme.colorScheme.onSurface
+                                 )
                                 if (state.isAutoNightActive) {
                                     Icon(
                                         imageVector = Icons.Rounded.Brightness4,
@@ -636,108 +681,7 @@ fun MushafScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if ((state.zoomScale - 1f).absoluteValue < 0.04f) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                                },
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        bumpControlsTimer()
-                                        viewModel.resetZoom()
-                                    }
-                            ) {
-                                Text(
-                                    text = "صفحة كاملة",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    bumpControlsTimer()
-                                    viewModel.toggleBookmarkCurrentPage()
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (state.isCurrentPageBookmarked) {
-                                        Icons.Rounded.Bookmark
-                                    } else {
-                                        Icons.Rounded.BookmarkBorder
-                                    },
-                                    contentDescription = if (state.isCurrentPageBookmarked) {
-                                        "إزالة علامة الصفحة"
-                                    } else {
-                                        "حفظ علامة لهذه الصفحة"
-                                    },
-                                    tint = if (state.isCurrentPageBookmarked) {
-                                        Color(0xFFD97706)
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    bumpControlsTimer()
-                                    indexSheetTab = 2
-                                    showIndexSheet = true
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.BookmarkAdd,
-                                    contentDescription = "العلامات المرجعية (${state.bookmarks.size})",
-                                    tint = if (state.bookmarks.isNotEmpty()) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    bumpControlsTimer()
-                                    indexSheetTab = 0
-                                    showIndexSheet = true
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.List, contentDescription = "فهرس السور والصفحات", modifier = Modifier.size(19.dp))
-                            }
-                            IconButton(
-                                onClick = {
-                                    bumpControlsTimer()
-                                    viewModel.updatePinchZoom(0.88f)
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.ZoomOut, contentDescription = "تصغير الكلام", modifier = Modifier.size(19.dp))
-                            }
-                            IconButton(
-                                onClick = {
-                                    bumpControlsTimer()
-                                    viewModel.updatePinchZoom(1.15f)
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.ZoomIn, contentDescription = "تكبير الكلام", modifier = Modifier.size(19.dp))
-                            }
-                            IconButton(
-                                onClick = { viewModel.hideControls() },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.Fullscreen, contentDescription = "قراءة الصفحة فقط", modifier = Modifier.size(20.dp))
-                            }
-                        }
+                            
                     }
 
                     // شريط تنزيل المصحف الكامل ٦٠٤ صفحة إن لم يُنزّل بعد
@@ -2973,16 +2917,23 @@ private fun MushafPrintedPageView(
                                                         modifier = Modifier
                                                             .clip(RoundedCornerShape(4.dp))
                                                             .background(wordBg)
-                                                            .clickable {
-                                                                val matchAyah = pageData.ayahs.firstOrNull {
-                                                                    it.surahNumber == w.surahNumber &&
-                                                                        it.numberInSurah == w.ayahNumber
-                                                                }
-                                                                if (matchAyah != null) {
-                                                                    onSelectAyahForQuickActions(matchAyah)
-                                                                } else {
-                                                                    onAyahOptionsRequested()
-                                                                }
+                                                            .pointerInput(w.surahNumber, w.ayahNumber, controlsVisible) {
+                                                                detectTapGestures(
+                                                                    onTap = {
+                                                                        if (!controlsVisible) onRevealControls() else onHideControls()
+                                                                    },
+                                                                    onDoubleTap = {
+                                                                        val matchAyah = pageData.ayahs.firstOrNull {
+                                                                            it.surahNumber == w.surahNumber &&
+                                                                                it.numberInSurah == w.ayahNumber
+                                                                        }
+                                                                        if (matchAyah != null) {
+                                                                            onSelectAyahForQuickActions(matchAyah)
+                                                                        } else {
+                                                                            onAyahOptionsRequested()
+                                                                        }
+                                                                    }
+                                                                )
                                                             }
                                                             .padding(horizontal = 1.dp)
                                                     )

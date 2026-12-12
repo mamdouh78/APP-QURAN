@@ -1811,6 +1811,37 @@ export function Phase1PhoneSimulator() {
                   </div>
                 )}
 
+                {/* Floating Side Quick Navigation Chevrons */}
+                {currentPage > 1 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCurrentPage((p) => Math.max(1, p - 1));
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-12 rounded-l-xl bg-black/40 hover:bg-black/70 dark:bg-white/20 dark:hover:bg-white/40 text-white flex flex-col items-center justify-center shadow-lg transition backdrop-blur-sm border-y border-l border-white/20 group cursor-pointer"
+                    title={`الصفحة السابقة (ص ${currentPage - 1})`}
+                  >
+                    <ChevronRight className="w-4 h-4 group-hover:scale-110 transition-transform" />
+                    <span className="text-[8px] font-bold opacity-80">{toArabicIndic(currentPage - 1)}</span>
+                  </button>
+                )}
+
+                {currentPage < 604 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCurrentPage((p) => Math.min(604, p + 1));
+                    }}
+                    className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-12 rounded-r-xl bg-black/40 hover:bg-black/70 dark:bg-white/20 dark:hover:bg-white/40 text-white flex flex-col items-center justify-center shadow-lg transition backdrop-blur-sm border-y border-r border-white/20 group cursor-pointer"
+                    title={`الصفحة التالية (ص ${currentPage + 1})`}
+                  >
+                    <ChevronLeft className="w-4 h-4 group-hover:scale-110 transition-transform" />
+                    <span className="text-[8px] font-bold opacity-80">{toArabicIndic(currentPage + 1)}</span>
+                  </button>
+                )}
+
                 {/* Mushaf Page Content with Finger Swipe + Two-Finger Pinch Zoom + Pointer Swipe */}
                 <div
                   ref={mushafScrollRef}
@@ -1864,7 +1895,7 @@ export function Phase1PhoneSimulator() {
                     if (!start || e.changedTouches.length === 0) return;
                     const dx = e.changedTouches[0].clientX - start.x;
                     const dy = e.changedTouches[0].clientY - start.y;
-                    if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+                    if (Math.abs(dx) > 26 && Math.abs(dx) > Math.abs(dy)) {
                       suppressAyahClickRef.current = true;
                       setTimeout(() => {
                         suppressAyahClickRef.current = false;
@@ -1887,7 +1918,7 @@ export function Phase1PhoneSimulator() {
                     if (!start) return;
                     const dx = e.clientX - start.x;
                     const dy = e.clientY - start.y;
-                    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                    if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy)) {
                       suppressAyahClickRef.current = true;
                       setTimeout(() => {
                         suppressAyahClickRef.current = false;
@@ -2393,6 +2424,55 @@ export function Phase1PhoneSimulator() {
                             >
                               <span>التالية</span>
                               <ChevronLeft className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          {/* Quick Jump Buttons (+10 / +5 / -5 / -10) */}
+                          <div className="flex items-center justify-center gap-1.5 pt-0.5">
+                            <button
+                              type="button"
+                              disabled={currentPage <= 10}
+                              onClick={() => {
+                                bumpMushafControlsTimer();
+                                setCurrentPage((p) => Math.max(1, p - 10));
+                              }}
+                              className="px-2 py-0.5 rounded text-[10px] font-bold border border-black/10 dark:border-white/10 hover:bg-black/5 disabled:opacity-30 tabular-nums"
+                            >
+                              -١٠ ص
+                            </button>
+                            <button
+                              type="button"
+                              disabled={currentPage <= 5}
+                              onClick={() => {
+                                bumpMushafControlsTimer();
+                                setCurrentPage((p) => Math.max(1, p - 5));
+                              }}
+                              className="px-2 py-0.5 rounded text-[10px] font-bold border border-black/10 dark:border-white/10 hover:bg-black/5 disabled:opacity-30 tabular-nums"
+                            >
+                              -٥ ص
+                            </button>
+                            <span className="text-[10px] opacity-40">|</span>
+                            <button
+                              type="button"
+                              disabled={currentPage >= 600}
+                              onClick={() => {
+                                bumpMushafControlsTimer();
+                                setCurrentPage((p) => Math.min(604, p + 5));
+                              }}
+                              className="px-2 py-0.5 rounded text-[10px] font-bold border border-black/10 dark:border-white/10 hover:bg-black/5 disabled:opacity-30 tabular-nums"
+                            >
+                              +٥ ص
+                            </button>
+                            <button
+                              type="button"
+                              disabled={currentPage >= 595}
+                              onClick={() => {
+                                bumpMushafControlsTimer();
+                                setCurrentPage((p) => Math.min(604, p + 10));
+                              }}
+                              className="px-2 py-0.5 rounded text-[10px] font-bold border border-black/10 dark:border-white/10 hover:bg-black/5 disabled:opacity-30 tabular-nums"
+                            >
+                              +١٠ ص
                             </button>
                           </div>
                         </>
