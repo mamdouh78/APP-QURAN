@@ -42,7 +42,7 @@ jobs:
           fi
 
       - name: Build Private Beta APK (com.rafiq.quran.beta)
-        run: ./gradlew assembleBetaRelease --no-daemon
+        run: ./gradlew assembleBetaRelease --no-daemon --stacktrace --info
 
       - name: Prepare Private Beta Artifact
         run: |
