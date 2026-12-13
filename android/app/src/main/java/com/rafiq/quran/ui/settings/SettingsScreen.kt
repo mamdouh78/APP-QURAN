@@ -64,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -286,7 +287,9 @@ fun SettingsScreen(
                         imageVector = Icons.Rounded.Brightness4,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier
+                            .size(18.dp)
+                            .graphicsLayer { scaleX = -1f }
                     )
                     Text("القراءة الليلية التلقائية (مستشعر الضوء)", style = MaterialTheme.typography.labelLarge)
                 }
@@ -1011,7 +1014,7 @@ fun SettingsScreen(
                                             UpdateCheckResult.UpToDate -> {
                                                 foundUpdate = null
                                                 updateCheckStatus = if (BuildConfig.IS_BETA) {
-                                                    "✓ هذه نسخة تجريبية خاصة للمطور فقط (${BuildConfig.VERSION_NAME}) ومعزولة عن التحديث العام"
+                                                    "✓ أنت تستخدم أحدث نسخة تجريبية حالياً (${BuildConfig.VERSION_NAME}) وجاهزة لاستقبال التحديثات الجديدة"
                                                 } else {
                                                     "✓ أنت تستخدم أحدث إصدار حالياً (${BuildConfig.VERSION_NAME})"
                                                 }

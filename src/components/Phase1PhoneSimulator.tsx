@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   GitCompareArrows,
@@ -415,6 +416,8 @@ export function Phase1PhoneSimulator() {
   const [tafsirBookId, setTafsirBookId] = useState<TafsirBookId>('shaarawy');
   const [liveTafsirText, setLiveTafsirText] = useState<string>('');
   const [loadingTafsir, setLoadingTafsir] = useState<boolean>(false);
+  const [showSurahPickerModal, setShowSurahPickerModal] = useState<boolean>(false);
+  const [surahPickerSearch, setSurahPickerSearch] = useState<string>('');
 
   const repeatConfigRef = useRef({
     repeatMode: 'off' as RepeatMode,
@@ -1296,12 +1299,24 @@ export function Phase1PhoneSimulator() {
     storage: 'إدارة التخزين والذاكرة',
   };
 
-  const currentPrimarySurah = pageAyahs[0]?.surahNameAr ?? 'الفاتحة';
-  const currentPrimarySurahNum = pageAyahs[0]?.surahNumber ?? 1;
-  const currentJuz = pageAyahs[0]?.juz ?? 1;
+  const pageMeta = useMemo(() => {
+    let match = FULL_SURAH_DIRECTORY[0];
+    for (const entry of FULL_SURAH_DIRECTORY) {
+      if (entry.startPage <= currentPage) {
+        match = entry;
+      } else {
+        break;
+      }
+    }
+    return match;
+  }, [currentPage]);
+
+  const currentPrimarySurah = pageAyahs[0]?.surahNameAr || pageMeta.nameAr;
+  const currentPrimarySurahNum = pageAyahs[0]?.surahNumber || pageMeta.number;
+  const currentJuz = pageAyahs[0]?.juz ?? Math.min(30, Math.max(1, Math.ceil(currentPage / 20)));
   const currentHizb = Math.min(60, Math.max(1, Math.ceil(currentPage / 10)));
   const currentSurahAyahCount =
-    FULL_SURAH_DIRECTORY.find((d) => d.number === currentPrimarySurahNum)?.ayahCount ?? 7;
+    FULL_SURAH_DIRECTORY.find((d) => d.number === currentPrimarySurahNum)?.ayahCount ?? pageMeta.ayahCount;
 
   const pageSurahGroups = useMemo(() => {
     const groups: Array<{
@@ -1926,7 +1941,7 @@ export function Phase1PhoneSimulator() {
                       turnPageBySwipe(dx);
                     }
                   }}
-                  className={`flex-1 overflow-y-auto select-none touch-pan-y relative flex flex-col m-1.5 rounded-2xl ${
+                  className={`flex-1 overflow-y-auto select-none touch-pan-y relative flex flex-col m-1 rounded-2xl ${
                     isDark
                       ? mushafEdition === 'warsh'
                         ? 'bg-[#121916]'
@@ -1954,8 +1969,8 @@ export function Phase1PhoneSimulator() {
                             : mushafEdition === 'madinah-digital'
                             ? 'border-emerald-700/40'
                             : 'border-[#9E7B3A]/85'
-                        } shadow-inner p-[3px]`
-                      : 'border border-black/10 p-2.5'
+                        } shadow-inner p-[2px]`
+                      : 'border border-black/10 p-1.5'
                   }`}
                 >
                   <div
@@ -1969,7 +1984,7 @@ export function Phase1PhoneSimulator() {
                               : mushafEdition === 'tajweed-colored'
                               ? 'border-[#B43448]/35'
                               : 'border-[#9E7B3A]/45'
-                          } px-2.5 py-2`
+                          } px-2 py-1`
                         : ''
                     }`}
                   >
@@ -2042,18 +2057,37 @@ export function Phase1PhoneSimulator() {
                     )}
 
                     {/* Top Madinah Page Header inside Ornate Frame */}
-                    <div className="flex items-center justify-between px-2 pb-1 mb-1.5 border-b border-[#9E7B3A]/35 text-[11px] font-amiri shrink-0">
-                      <span className={`font-bold ${palette.accent}`}>
-                        سُورَةُ {currentPrimarySurah}
-                      </span>
-                      <span className="text-[#8B6A2B] dark:text-amber-300 font-semibold">
-                        الجزء {toArabicIndic(currentJuz)} · الحزب{' '}
-                        {toArabicIndic(currentHizb)}
-                      </span>
+                    <div className="flex items-center justify-between px-1.5 pb-1 mb-1 border-b border-[#9E7B3A]/35 text-[11px] font-amiri shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setShowSurahPickerModal(true);
+                        }}
+                        className={`font-bold inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer ${palette.accent}`}
+                        title="اضغط لاختيار وتغيير السورة"
+                      >
+                        <BookOpen className="w-3.5 h-3.5 opacity-80" />
+                        <span>سُورَةُ {currentPrimarySurah}</span>
+                        <ChevronDown className="w-3 h-3 opacity-70" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setQuickPageDraft(String(currentPage));
+                          setShowPageJumpInput((prev) => !prev);
+                          revealMushafControls();
+                        }}
+                        className="text-[#8B6A2B] dark:text-amber-300 font-semibold hover:underline cursor-pointer"
+                        title="انتقال للجزء أو رقم الصفحة"
+                      >
+                        الجزء {toArabicIndic(currentJuz)} · الحزب {toArabicIndic(currentHizb)}
+                      </button>
                     </div>
 
                     {/* Mushaf Text Body */}
-                    <div className="flex-1 flex flex-col justify-center">
+                    <div className="flex-1 flex flex-col justify-start">
                       {loadingPage ? (
                         <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs">
                           <Loader2 className={`w-6 h-6 animate-spin ${palette.accent}`} />
@@ -3199,6 +3233,93 @@ export function Phase1PhoneSimulator() {
                     </div>
                   );
                 })()}
+
+                {/* Surah Picker Modal (114 Surahs index with instant search & jump) */}
+                {showSurahPickerModal && (
+                  <div
+                    onClick={() => setShowSurahPickerModal(false)}
+                    className="absolute inset-0 z-40 bg-black/60 flex flex-col justify-end"
+                  >
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className={`rounded-t-3xl p-4 border-t border-amber-500/40 max-h-[85%] flex flex-col space-y-3 ${palette.surface} ${palette.text}`}
+                    >
+                      <div className="flex items-center justify-between gap-2 border-b border-black/10 pb-2">
+                        <div className="flex items-center gap-1.5 text-xs font-bold">
+                          <BookOpen className={`w-4 h-4 ${palette.accent}`} />
+                          <span>فهرس سور القرآن الكريم (١١٤ سورة)</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowSurahPickerModal(false)}
+                          className="p-1 rounded-lg bg-black/5 hover:bg-black/10"
+                          aria-label="إغلاق"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 opacity-50" />
+                        <input
+                          type="text"
+                          value={surahPickerSearch}
+                          onChange={(e) => setSurahPickerSearch(e.target.value)}
+                          placeholder="ابحث باسم السورة أو رقمها..."
+                          className={`w-full text-xs font-medium rounded-xl pr-8 pl-3 py-2 border border-black/10 ${palette.card} ${palette.text} focus:outline-none focus:ring-1 focus:ring-amber-500`}
+                        />
+                      </div>
+
+                      <div className="flex-1 overflow-y-auto space-y-1 pr-0.5 max-h-[360px]">
+                        {FULL_SURAH_DIRECTORY.filter((s) => {
+                          if (!surahPickerSearch.trim()) return true;
+                          const q = surahPickerSearch.trim();
+                          return (
+                            s.nameAr.includes(q) ||
+                            String(s.number).includes(q) ||
+                            s.typeAr.includes(q)
+                          );
+                        }).map((surah) => {
+                          const isCurrent = surah.number === currentPrimarySurahNum;
+                          return (
+                            <button
+                              key={surah.number}
+                              type="button"
+                              onClick={() => {
+                                setCurrentPage(surah.startPage);
+                                setShowSurahPickerModal(false);
+                                setSurahPickerSearch('');
+                                if (isAyahAudioPlaying) {
+                                  void playSurahAyah(surah.number, 1);
+                                }
+                              }}
+                              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition border cursor-pointer ${
+                                isCurrent
+                                  ? 'border-amber-500/60 bg-amber-500/15 font-bold'
+                                  : 'border-black/5 hover:border-black/15 hover:bg-black/5 dark:border-white/5 dark:hover:bg-white/5'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2">
+                                <span className="w-6 h-6 rounded-lg bg-amber-500/10 text-[#9E7B3A] dark:text-amber-300 font-bold text-[10px] flex items-center justify-center tabular-nums">
+                                  {toArabicIndic(surah.number)}
+                                </span>
+                                <div className="text-right">
+                                  <span className="font-bold">سورة {surah.nameAr}</span>
+                                  <span className="text-[10px] opacity-70 mr-1.5">
+                                    ({surah.typeAr} · {toArabicIndic(surah.ayahCount)} آية)
+                                  </span>
+                                </div>
+                              </div>
+                              <span className="text-[10px] font-bold text-[#9E7B3A] dark:text-amber-300 px-2 py-0.5 rounded bg-black/5 dark:bg-white/5">
+                                ص {toArabicIndic(surah.startPage)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

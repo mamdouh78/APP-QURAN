@@ -85,9 +85,6 @@ object AppUpdateChecker {
 
     suspend fun checkForUpdatesDetailed(currentVersionCode: Int = BuildConfig.VERSION_CODE): UpdateCheckResult {
         return withContext(Dispatchers.IO) {
-            if (BuildConfig.IS_BETA) {
-                return@withContext UpdateCheckResult.UpToDate
-            }
             val slug = repoSlug()
             var lastHttpError: Int? = null
             var sawSuccessResponse = false
@@ -356,7 +353,9 @@ object AppUpdateChecker {
             val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
                 ?: return@runCatching "ملف التحديث المحمّل غير مكتمل أو تالف، يرجى المحاولة مرة أخرى."
 
-            if (archiveInfo.packageName != context.packageName) {
+            val isUpgradingBetaToProd = BuildConfig.IS_BETA &&
+                context.packageName == "${archiveInfo.packageName}.beta"
+            if (archiveInfo.packageName != context.packageName && !isUpgradingBetaToProd) {
                 return@runCatching "معرف الحزمة في ملف التحديث (${archiveInfo.packageName}) لا يطابق التطبيق الحالي."
             }
 
@@ -373,11 +372,13 @@ object AppUpdateChecker {
                 return@runCatching "ملف التحديث المتاح في Releases ما زال لإصدار أقدم ($archiveVersionCode) بينما الإصدار المعلن ($expectedVersionCode). انتظر انتهاء البناء في GitHub Actions ثم حاول مجدداً."
             }
 
-            val installedInfo = pm.getPackageInfo(context.packageName, flags)
-            val installedCerts = extractCertSha256Set(installedInfo)
-            val archiveCerts = extractCertSha256Set(archiveInfo)
-            if (installedCerts.isNotEmpty() && archiveCerts.isNotEmpty() && installedCerts.intersect(archiveCerts).isEmpty()) {
-                return@runCatching "توقيع ملف التحديث يختلف عن توقيع النسخة المثبتة حالياً على هاتفك (بسبب بناء سابق بمفتاح مختلف أو وضع Debug). للتحديث هذه المرة: احذف التطبيق المثبت لمرة واحدة ثم ثبّت الـ APK الجديد، وبعدها ستتثبت كل التحديثات القادمة فوقه تلقائياً بدون حذف."
+            if (!isUpgradingBetaToProd) {
+                val installedInfo = pm.getPackageInfo(context.packageName, flags)
+                val installedCerts = extractCertSha256Set(installedInfo)
+                val archiveCerts = extractCertSha256Set(archiveInfo)
+                if (installedCerts.isNotEmpty() && archiveCerts.isNotEmpty() && installedCerts.intersect(archiveCerts).isEmpty()) {
+                    return@runCatching "توقيع ملف التحديث يختلف عن توقيع النسخة المثبتة حالياً على هاتفك (بسبب بناء سابق بمفتاح مختلف أو وضع Debug). للتحديث هذه المرة: احذف التطبيق المثبت لمرة واحدة ثم ثبّت الـ APK الجديد، وبعدها ستتثبت كل التحديثات القادمة فوقه تلقائياً بدون حذف."
+                }
             }
             null
         }.getOrNull()

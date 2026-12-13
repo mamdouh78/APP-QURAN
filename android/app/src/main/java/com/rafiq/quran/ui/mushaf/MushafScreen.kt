@@ -440,7 +440,7 @@ fun MushafScreen(
                             alpha = lerp(0.88f, 1f, 1f - absOffset)
                         }
                     }
-                    .padding(horizontal = 4.dp, vertical = 10.dp)
+                    .padding(horizontal = 2.dp, vertical = 2.dp)
             ) {
                 MushafPrintedPageView(
                     pageData = pageData,
@@ -468,6 +468,11 @@ fun MushafScreen(
                     onTogglePageBookmark = {
                         bumpControlsTimer()
                         viewModel.toggleBookmarkCurrentPage()
+                    },
+                    onOpenSurahIndex = {
+                        bumpControlsTimer()
+                        indexSheetTab = 0
+                        showIndexSheet = true
                     },
                     onAyahOptionsRequested = {
                         bumpControlsTimer()
@@ -613,7 +618,9 @@ fun MushafScreen(
                                         imageVector = Icons.Rounded.Brightness4,
                                         contentDescription = "الوضع الليلي التلقائي نشط",
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .graphicsLayer { scaleX = -1f }
                                     )
                                 }
                             }
@@ -677,11 +684,36 @@ fun MushafScreen(
                             }
                         }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    bumpControlsTimer()
+                                    indexSheetTab = 0
+                                    showIndexSheet = true
+                                }
                         ) {
-                            
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.List,
+                                    contentDescription = "فهرس السور",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "تغيير السورة",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     }
 
                     // شريط تنزيل المصحف الكامل ٦٠٤ صفحة إن لم يُنزّل بعد
@@ -2335,7 +2367,6 @@ fun MushafScreen(
         }
     }
 }
-}
 
 private val JALALAH_BASES = setOf(
     "الله", "والله", "فالله", "بالله", "تالله",
@@ -2522,6 +2553,7 @@ private fun MushafPrintedPageView(
     onUserInteracted: () -> Unit,
     onDownloadFullMushaf: () -> Unit,
     onTogglePageBookmark: () -> Unit,
+    onOpenSurahIndex: () -> Unit,
     onAyahOptionsRequested: () -> Unit,
     onSelectAyahForQuickActions: (MushafPageAyah) -> Unit
 ) {
@@ -2575,7 +2607,7 @@ private fun MushafPrintedPageView(
                 color = if (showOrnateFrame) frameGold.copy(alpha = 0.72f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
                 shape = RoundedCornerShape(14.dp)
             )
-            .padding(if (showOrnateFrame) 4.dp else 2.dp)
+            .padding(if (showOrnateFrame) 3.dp else 1.5.dp)
             .border(
                 width = 1.dp,
                 color = if (showOrnateFrame) frameGold.copy(alpha = 0.38f) else Color.Transparent,
@@ -2621,7 +2653,7 @@ private fun MushafPrintedPageView(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
             ) {
                 // رأس الصفحة: اسم السورة والجزء أو مؤشر الآية المتلوة حالياً
                 Row(
@@ -2629,12 +2661,21 @@ private fun MushafPrintedPageView(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "سُورَةُ ${pageData.primarySurahNameAr}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = frameGold,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onOpenSurahIndex() }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "سُورَةُ ${pageData.primarySurahNameAr} ▾",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = frameGold,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                     if (hasActiveRecitedAyahOnPage && playingAyah != null) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
@@ -2818,11 +2859,11 @@ private fun MushafPrintedPageView(
                                 .fillMaxSize()
                                 .verticalScroll(bodyScrollState)
                                 .horizontalScroll(hScrollState),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Column(
                                 modifier = Modifier.width(scaledWidth),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                verticalArrangement = Arrangement.spacedBy(1.5.dp)
                             ) {
                                 madinahLines.forEach { line ->
                                     when (line.kind) {
@@ -2955,7 +2996,7 @@ private fun MushafPrintedPageView(
                             .weight(1f)
                             .fillMaxWidth()
                             .verticalScroll(bodyScrollState),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         groupedBySurah.forEach { (surahNum, surahAyahs) ->
                             val firstAyah = surahAyahs.first()

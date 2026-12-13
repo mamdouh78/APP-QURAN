@@ -348,7 +348,7 @@ export function SettingsPhoneTab({
       <div className={`rounded-xl p-3 border ${palette.card} space-y-2.5`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <MoonStar className={`w-4 h-4 ${palette.accent}`} />
+            <MoonStar className={`w-4 h-4 -scale-x-100 ${palette.accent}`} />
             <div>
               <div className="text-xs font-bold">القراءة الليلية التلقائية (مستشعر الضوء)</div>
               <div className={`text-[10px] ${palette.muted}`}>

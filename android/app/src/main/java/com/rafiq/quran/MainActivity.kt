@@ -315,7 +315,11 @@ class MainActivity : ComponentActivity() {
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text(text = update.releaseNotes, fontSize = 13.sp)
                                         Text(
-                                            text = "سيتم تثبيت التحديث مباشرة فوق التطبيق الحالي مع الحفاظ على العلامات المرجعية وخطط الختمة.",
+                                            text = if (BuildConfig.IS_BETA) {
+                                                "يتوفر إصدار جديد جاهز للتنزيل والتثبيت مباشرة من النسخة التجريبية."
+                                            } else {
+                                                "سيتم تثبيت التحديث مباشرة فوق التطبيق الحالي مع الحفاظ على العلامات المرجعية وخطط الختمة."
+                                            },
                                             fontSize = 12.sp,
                                             color = Color(0xFF0F766E)
                                         )
