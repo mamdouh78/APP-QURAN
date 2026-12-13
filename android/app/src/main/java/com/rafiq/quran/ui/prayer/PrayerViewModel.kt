@@ -799,7 +799,7 @@ class PrayerViewModel @Inject constructor(
         viewModelScope.launch { prayerPreferences.setMuezzinForAllPrayers(muezzinId) }
     }
 
-    @OptIn(UnstableApi::class)
+    @androidx.annotation.OptIn(UnstableApi::class)
     fun previewMuezzinVoice(voice: MuezzinVoice) {
         if (_auxMeta.value.previewingMuezzinId == voice.id) {
             stopMuezzinPreview()
