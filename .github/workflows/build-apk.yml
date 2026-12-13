@@ -75,7 +75,7 @@ jobs:
       - name: Build Signed Public Release APK & AAB
         run: |
           cd "${{ steps.keystore.outputs.workdir }}"
-          ./gradlew assembleProdRelease bundleProdRelease --no-daemon
+          ./gradlew assembleProdRelease bundleProdRelease
 
       - name: Prepare APK for Release
         run: |

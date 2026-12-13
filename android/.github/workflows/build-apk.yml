@@ -59,7 +59,7 @@ jobs:
           fi
 
       - name: Build Signed Public Release APK & AAB
-        run: ./gradlew assembleProdRelease bundleProdRelease --no-daemon
+        run: ./gradlew assembleProdRelease bundleProdRelease
 
       - name: Prepare APK for Artifact & Release
         run: |
