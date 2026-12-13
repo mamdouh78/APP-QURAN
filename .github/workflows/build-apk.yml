@@ -32,10 +32,13 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
-      - name: Set up Swap Space
-        uses: pierotofy/set-swap-space@v3
-        with:
-          swap-size-gb: 2
+      - name: Create Swap Space
+        run: |
+          sudo fallocate -l 2G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
 
       - name: Grant execute permission for gradlew
         run: |
