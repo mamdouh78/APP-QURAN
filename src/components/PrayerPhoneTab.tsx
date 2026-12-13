@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  CloudDownload,
   Compass,
   Loader2,
   LocateFixed,
@@ -43,6 +44,7 @@ import {
   isWebNotificationSupported,
   findMuezzinById,
   loadSavedPrayerPrefs,
+  LOCAL_FALLBACK_ADHAN_URL,
   MUEZZINS,
   nearestGeoArea,
   requestWebNotificationPermission,
@@ -51,6 +53,15 @@ import {
   savePrayerPrefs,
   searchGeoDirectory,
 } from '../utils/prayerNotificationManager';
+import {
+  downloadMuezzinOffline,
+  formatMuezzinSizeKb,
+  MuezzinDownloadState,
+  peekCachedMuezzinObjectUrl,
+  preCacheMuezzinIds,
+  resolveBestMuezzinAudioSrc,
+  scanCachedMuezzins,
+} from '../utils/muezzinAudioCache';
 
 const MANUAL_OFFSET_STORAGE_KEY = 'rafiq_qibla_manual_offset';
 
@@ -180,6 +191,11 @@ export function PrayerPhoneTab({
   const [previewPlayingId, setPreviewPlayingId] = useState<string | null>(null);
   const [muezzinPickerTarget, setMuezzinPickerTarget] = useState<AdhanPrayerId | 'all' | null>(null);
   const [muezzinSearchQuery, setMuezzinSearchQuery] = useState('');
+  const [muezzinDownloadStates, setMuezzinDownloadStates] = useState<
+    Record<string, MuezzinDownloadState>
+  >({
+    short_takbir: { phase: 'downloaded', progress: 100 },
+  });
   const [browserPerm, setBrowserPerm] = useState(() => getWebNotificationPermission());
 
   const adhanAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -251,9 +267,31 @@ export function PrayerPhoneTab({
   }, [prefs, shortTakbirs, flipToSilence, flashWithAdhan, vibrateWithAdhan, onPrayerPrefsChange]);
 
   const previewCutoffTimerRef = useRef<number | null>(null);
+  const previewWatchdogTimerRef = useRef<number | null>(null);
+  const previewSessionTokenRef = useRef(0);
 
   useEffect(() => {
+    let cancelled = false;
+    scanCachedMuezzins()
+      .then((scanned) => {
+        if (cancelled) return;
+        setMuezzinDownloadStates((prev) => ({ ...scanned, ...prev }));
+        const configuredIds = shortTakbirs
+          ? ['short_takbir']
+          : Object.values(prefs.prayerMuezzinIds);
+        return preCacheMuezzinIds(configuredIds, (voiceId, state) => {
+          if (!cancelled) {
+            setMuezzinDownloadStates((prev) => ({ ...prev, [voiceId]: state }));
+          }
+        });
+      })
+      .catch(() => {});
+
     return () => {
+      cancelled = true;
+      if (previewWatchdogTimerRef.current !== null) {
+        window.clearTimeout(previewWatchdogTimerRef.current);
+      }
       if (previewCutoffTimerRef.current !== null) {
         window.clearTimeout(previewCutoffTimerRef.current);
       }
@@ -273,6 +311,11 @@ export function PrayerPhoneTab({
   }, []);
 
   const stopPreviewAudio = () => {
+    previewSessionTokenRef.current += 1;
+    if (previewWatchdogTimerRef.current !== null) {
+      window.clearTimeout(previewWatchdogTimerRef.current);
+      previewWatchdogTimerRef.current = null;
+    }
     if (previewCutoffTimerRef.current !== null) {
       window.clearTimeout(previewCutoffTimerRef.current);
       previewCutoffTimerRef.current = null;
@@ -280,6 +323,8 @@ export function PrayerPhoneTab({
     if (adhanAudioRef.current) {
       adhanAudioRef.current.onended = null;
       adhanAudioRef.current.onerror = null;
+      adhanAudioRef.current.oncanplay = null;
+      adhanAudioRef.current.onplaying = null;
       adhanAudioRef.current.ontimeupdate = null;
       adhanAudioRef.current.pause();
       adhanAudioRef.current.currentTime = 0;
@@ -294,26 +339,107 @@ export function PrayerPhoneTab({
       return;
     }
     stopPreviewAudio();
+    const token = previewSessionTokenRef.current;
     const audio = adhanAudioRef.current ?? new Audio();
     adhanAudioRef.current = audio;
-    audio.src = voice.audioUrl;
-    audio.currentTime = 0;
-    audio.onended = () => stopPreviewAudio();
-    audio.onerror = () => stopPreviewAudio();
-    setPreviewPlayingId(voice.id);
-    if (voice.id === 'short_takbir') {
-      audio.ontimeupdate = () => {
-        if (audio.currentTime >= 21.15) {
+    audio.volume = 1.0;
+    audio.preload = 'auto';
+
+    let fallbackAttempted = false;
+    const isShortTakbir = voice.id === 'short_takbir';
+    const syncCachedSrc = isShortTakbir
+      ? LOCAL_FALLBACK_ADHAN_URL
+      : peekCachedMuezzinObjectUrl(voice.id);
+
+    const clearWatchdog = () => {
+      if (previewWatchdogTimerRef.current !== null) {
+        window.clearTimeout(previewWatchdogTimerRef.current);
+        previewWatchdogTimerRef.current = null;
+      }
+    };
+
+    const startSource = (src: string, isOfflineSource: boolean) => {
+      if (previewSessionTokenRef.current !== token) return;
+      clearWatchdog();
+      audio.pause();
+      audio.src = src;
+      audio.currentTime = 0;
+      audio.oncanplay = () => clearWatchdog();
+      audio.onplaying = () => clearWatchdog();
+      audio.onended = () => {
+        if (previewSessionTokenRef.current === token) {
           stopPreviewAudio();
         }
       };
-      previewCutoffTimerRef.current = window.setTimeout(() => {
-        stopPreviewAudio();
-      }, 24000);
-    } else {
-      audio.ontimeupdate = null;
+      audio.onerror = () => {
+        if (previewSessionTokenRef.current !== token) return;
+        if (!isOfflineSource && !fallbackAttempted && src !== LOCAL_FALLBACK_ADHAN_URL) {
+          fallbackAttempted = true;
+          startSource(LOCAL_FALLBACK_ADHAN_URL, true);
+        } else {
+          stopPreviewAudio();
+        }
+      };
+
+      if (!isOfflineSource && src !== LOCAL_FALLBACK_ADHAN_URL) {
+        previewWatchdogTimerRef.current = window.setTimeout(() => {
+          if (previewSessionTokenRef.current === token && !fallbackAttempted && audio.readyState < 2) {
+            fallbackAttempted = true;
+            startSource(LOCAL_FALLBACK_ADHAN_URL, true);
+          }
+        }, 4500);
+      }
+
+      if (isShortTakbir) {
+        audio.ontimeupdate = () => {
+          if (audio.currentTime >= 21.15) {
+            stopPreviewAudio();
+          }
+        };
+        if (previewCutoffTimerRef.current !== null) {
+          window.clearTimeout(previewCutoffTimerRef.current);
+        }
+        previewCutoffTimerRef.current = window.setTimeout(() => {
+          if (previewSessionTokenRef.current === token) {
+            stopPreviewAudio();
+          }
+        }, 24000);
+      } else {
+        audio.ontimeupdate = null;
+      }
+
+      audio.play().catch(() => {
+        if (previewSessionTokenRef.current !== token) return;
+        if (!isOfflineSource && !fallbackAttempted && src !== LOCAL_FALLBACK_ADHAN_URL) {
+          fallbackAttempted = true;
+          startSource(LOCAL_FALLBACK_ADHAN_URL, true);
+        } else {
+          stopPreviewAudio();
+        }
+      });
+    };
+
+    setPreviewPlayingId(voice.id);
+    if (syncCachedSrc) {
+      startSource(syncCachedSrc, true);
+      return;
     }
-    audio.play().catch(() => stopPreviewAudio());
+
+    void resolveBestMuezzinAudioSrc(voice).then(({ src, isOfflineCached }) => {
+      if (previewSessionTokenRef.current !== token) return;
+      startSource(src, isOfflineCached);
+    });
+  };
+
+  const triggerMuezzinDownload = (voiceId: string, forceRedownload = false) => {
+    const voice = findMuezzinById(voiceId);
+    void downloadMuezzinOffline(
+      voice,
+      (state) => {
+        setMuezzinDownloadStates((prev) => ({ ...prev, [voice.id]: state }));
+      },
+      forceRedownload
+    );
   };
 
   const openMuezzinPicker = (target: AdhanPrayerId | 'all') => {
@@ -327,6 +453,7 @@ export function PrayerPhoneTab({
   };
 
   const selectMuezzinForTarget = (voiceId: string, target: AdhanPrayerId | 'all') => {
+    triggerMuezzinDownload(voiceId, false);
     if (target === 'all') {
       setPrefs((prev) => ({
         ...prev,
@@ -984,6 +1111,48 @@ export function PrayerPhoneTab({
                           <ChevronDown className="w-3 h-3" />
                         </span>
                       </button>
+                      {(() => {
+                        const dl = muezzinDownloadStates[assignedVoice.id];
+                        const isOfflineReady =
+                          assignedVoice.id === 'short_takbir' || dl?.phase === 'downloaded';
+                        const isDownloading = dl?.phase === 'downloading';
+
+                        if (isDownloading) {
+                          return (
+                            <span
+                              title={`جاري التحميل (${dl?.progress ?? 0}%)`}
+                              className={`inline-flex items-center gap-0.5 text-[9px] font-bold shrink-0 ${palette.accent}`}
+                            >
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              <span className="tabular-nums">{dl?.progress ?? 0}%</span>
+                            </span>
+                          );
+                        }
+                        if (isOfflineReady) {
+                          return (
+                            <span
+                              title="محفوظ ويعمل بدون إنترنت"
+                              className="inline-flex items-center text-emerald-600 dark:text-emerald-400 shrink-0 p-1"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            </span>
+                          );
+                        }
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => triggerMuezzinDownload(assignedVoice.id, true)}
+                            title="تحميل للتشغيل بدون إنترنت"
+                            className={`p-1.5 rounded-lg border border-black/10 shrink-0 ${
+                              dl?.phase === 'failed'
+                                ? 'text-rose-600 border-rose-500/40'
+                                : palette.accent
+                            }`}
+                          >
+                            <CloudDownload className="w-3 h-3" />
+                          </button>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={() => togglePreviewAudio(assignedVoice.id)}
@@ -1005,6 +1174,7 @@ export function PrayerPhoneTab({
                 <button
                   type="button"
                   onClick={() => {
+                    stopPreviewAudio();
                     const m = resolveMuezzinForPrayer(liveStatus.nextPrayer.id, prefs, shortTakbirs);
                     onTriggerAdhanHeadsUp(
                       liveStatus.nextPrayer.nameAr,
@@ -1022,6 +1192,7 @@ export function PrayerPhoneTab({
                 <button
                   type="button"
                   onClick={() => {
+                    stopPreviewAudio();
                     const m = resolveMuezzinForPrayer(liveStatus.nextPrayer.id, prefs, shortTakbirs);
                     onTriggerAdhanHeadsUp(
                       liveStatus.nextPrayer.nameAr,
@@ -1566,7 +1737,7 @@ export function PrayerPhoneTab({
                 <div className="min-w-0">
                   <div className="text-[11px] font-bold">صوت المؤذن لكل صلاة ({MUEZZINS.length} صوتاً)</div>
                   <div className={`text-[10px] ${palette.muted}`}>
-                    معاينة الأصوات والاستماع لها قبل اختيار مؤذن كل صلاة
+                    عند اختيار أي مؤذن يتم تحميله تلقائياً ليعمل بدون إنترنت
                   </div>
                 </div>
                 <button
@@ -1646,13 +1817,70 @@ export function PrayerPhoneTab({
                         >
                           <div className="min-w-0">
                             <div className="text-[10px] font-bold truncate">{selectedVoice.name}</div>
-                            <div className={`text-[9px] truncate ${palette.muted}`}>{selectedVoice.desc}</div>
+                            {(() => {
+                              const dl = muezzinDownloadStates[selectedVoice.id];
+                              const isOfflineReady =
+                                selectedVoice.id === 'short_takbir' || dl?.phase === 'downloaded';
+                              const isDownloading = dl?.phase === 'downloading';
+                              const isFailed = dl?.phase === 'failed';
+                              return (
+                                <div
+                                  className={`text-[9px] truncate ${
+                                    isOfflineReady
+                                      ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                                      : isDownloading
+                                        ? `${palette.accent} font-semibold`
+                                        : isFailed
+                                          ? 'text-rose-600 font-semibold'
+                                          : palette.muted
+                                  }`}
+                                >
+                                  {isOfflineReady
+                                    ? '✓ محفوظ ويعمل بدون إنترنت'
+                                    : isDownloading
+                                      ? `جاري التحميل بدون نت (${dl?.progress ?? 0}%)...`
+                                      : isFailed
+                                        ? 'تعذر التحميل — اضغط زر التحميل'
+                                        : selectedVoice.desc}
+                                </div>
+                              );
+                            })()}
                           </div>
                           <span className={`inline-flex items-center gap-0.5 shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-600/10 ${palette.accent}`}>
                             <span>تغيير</span>
                             <ChevronDown className="w-3 h-3" />
                           </span>
                         </button>
+                        {(() => {
+                          const dl = muezzinDownloadStates[selectedVoice.id];
+                          const isOfflineReady =
+                            selectedVoice.id === 'short_takbir' || dl?.phase === 'downloaded';
+                          const isDownloading = dl?.phase === 'downloading';
+                          if (isDownloading) {
+                            return (
+                              <span className={`px-1.5 py-1.5 text-[10px] shrink-0 ${palette.accent}`}>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              </span>
+                            );
+                          }
+                          if (!isOfflineReady) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => triggerMuezzinDownload(selectedVoice.id, true)}
+                                title="تحميل للتشغيل بدون إنترنت"
+                                className={`p-1.5 rounded-lg border border-black/15 shrink-0 ${
+                                  dl?.phase === 'failed'
+                                    ? 'text-rose-600 border-rose-500/40'
+                                    : palette.accent
+                                }`}
+                              >
+                                <CloudDownload className="w-3.5 h-3.5" />
+                              </button>
+                            );
+                          }
+                          return null;
+                        })()}
                         <button
                           type="button"
                           onClick={() => togglePreviewAudio(voiceId)}
@@ -2043,6 +2271,12 @@ export function PrayerPhoneTab({
                   filteredVoices.map((voice) => {
                     const isSelected = currentSelectedId === voice.id;
                     const isPreviewing = previewPlayingId === voice.id;
+                    const dl = muezzinDownloadStates[voice.id];
+                    const isOfflineReady =
+                      voice.id === 'short_takbir' || dl?.phase === 'downloaded';
+                    const isDownloading = dl?.phase === 'downloading';
+                    const isFailed = dl?.phase === 'failed';
+                    const sizeText = formatMuezzinSizeKb(dl?.sizeBytes);
 
                     return (
                       <div
@@ -2065,16 +2299,53 @@ export function PrayerPhoneTab({
                               </span>
                             )}
                             {isPreviewing && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-bold animate-pulse">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-bold">
                                 <Volume2 className="w-2.5 h-2.5" />
                                 <span>جاري المعاينة...</span>
                               </span>
                             )}
                           </div>
-                          <div className={`text-[10px] mt-0.5 ${palette.muted}`}>{voice.desc}</div>
+                          <div
+                            className={`text-[10px] mt-0.5 ${
+                              isDownloading
+                                ? `${palette.accent} font-semibold`
+                                : isOfflineReady
+                                  ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                                  : isFailed
+                                    ? 'text-rose-600 font-semibold'
+                                    : palette.muted
+                            }`}
+                          >
+                            {isDownloading
+                              ? `جاري التحميل للحفظ بدون إنترنت (${dl?.progress ?? 0}%)...`
+                              : isOfflineReady
+                                ? `✓ محفوظ ويعمل بدون إنترنت${sizeText ? ` · ${sizeText}` : ''}`
+                                : isFailed
+                                  ? 'تعذر التحميل — اضغط تحميل لإعادة المحاولة'
+                                  : voice.desc}
+                          </div>
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {isDownloading ? (
+                            <span className={`p-1.5 ${palette.accent}`}>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            </span>
+                          ) : !isOfflineReady ? (
+                            <button
+                              type="button"
+                              onClick={() => triggerMuezzinDownload(voice.id, true)}
+                              title="تحميل للتشغيل بدون إنترنت"
+                              className={`p-1.5 rounded-lg border transition-colors ${
+                                isFailed
+                                  ? 'text-rose-600 border-rose-500/40'
+                                  : 'border-black/15 hover:border-teal-600/50'
+                              }`}
+                            >
+                              <CloudDownload className="w-3.5 h-3.5" />
+                            </button>
+                          ) : null}
+
                           <button
                             type="button"
                             onClick={() => togglePreviewAudio(voice.id)}

@@ -54,15 +54,21 @@ class AdhanRescheduleWorker(
         urls.forEach { url ->
             runCatching {
                 val target = AdhanPlaybackService.cachedFileForUrl(applicationContext, url)
-                if (!target.exists() || target.length() < 8_192L) {
+                if (target.exists() && !AdhanPlaybackService.isValidMp3File(target)) {
+                    target.delete()
+                }
+                if (!target.exists()) {
                     val temp = File(target.parentFile, "${target.name}.part")
-                    val req = Request.Builder().url(url).build()
+                    val req = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", "RafiqAlQuran-Android/2.6")
+                        .build()
                     client.newCall(req).execute().use { resp ->
                         if (resp.isSuccessful) {
                             resp.body?.byteStream()?.use { input ->
                                 FileOutputStream(temp).use { out -> input.copyTo(out) }
                             }
-                            if (temp.length() > 8_192L) {
+                            if (AdhanPlaybackService.isValidMp3File(temp)) {
                                 temp.renameTo(target)
                             } else {
                                 temp.delete()

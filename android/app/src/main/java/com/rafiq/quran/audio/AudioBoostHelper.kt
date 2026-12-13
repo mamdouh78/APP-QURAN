@@ -18,7 +18,8 @@ import kotlin.math.roundToInt
  * على أندرويد 9+، بالإضافة لرفع حد قناة الصوت لضمان خروج صوت قوي ومرتفع ونقي.
  */
 class AudioBoostController(
-    private val defaultGainMillibels: Int = DEFAULT_MEDIA_GAIN_MB
+    private val defaultGainMillibels: Int = DEFAULT_MEDIA_GAIN_MB,
+    private val enableDynamicsProcessing: Boolean = true
 ) {
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var dynamicsProcessing: Any? = null
@@ -33,7 +34,7 @@ class AudioBoostController(
                 loudnessEnhancer?.setTargetGain(gainMillibels)
                 loudnessEnhancer?.enabled = true
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (enableDynamicsProcessing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 runCatching {
                     (dynamicsProcessing as? DynamicsProcessing)?.enabled = true
                 }
@@ -45,13 +46,17 @@ class AudioBoostController(
         attachedSessionId = audioSessionId
 
         runCatching {
-            loudnessEnhancer = LoudnessEnhancer(audioSessionId).apply {
-                setTargetGain(gainMillibels)
-                enabled = true
+            val enhancer = LoudnessEnhancer(audioSessionId)
+            val res = enhancer.setTargetGain(gainMillibels)
+            enhancer.enabled = true
+            if (res == android.media.audiofx.AudioEffect.SUCCESS) {
+                loudnessEnhancer = enhancer
+            } else {
+                enhancer.release()
             }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (enableDynamicsProcessing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             runCatching {
                 val inputGainDb = if (isAdhanProfile) 7.0f else 5.0f
                 val postGainDb = if (isAdhanProfile) 6.0f else 4.5f
@@ -108,8 +113,9 @@ class AudioBoostController(
     }
 
     companion object {
-        const val DEFAULT_MEDIA_GAIN_MB = 1750 // +17.5 dB تعلية قوية ونقية للتلاوات والراديو والمعاينة
-        const val ADHAN_BOOST_GAIN_MB = 2400 // +24.0 dB تعلية قصوى للأذان مع حامي منع التشويش
+        const val DEFAULT_MEDIA_GAIN_MB = 1750 // +17.5 dB تعلية قوية ونقية للتلاوات والراديو
+        const val ADHAN_SAFE_GAIN_MB = 850 // +8.5 dB تعلية آمنة للأذان والمعاينة دون تحفيز كتم الحماية في بعض الأجهزة
+        const val ADHAN_BOOST_GAIN_MB = 2400 // +24.0 dB تعلية قصوى عند دعم DynamicsProcessing
 
         private val MALE_ARABIC_VOICE_HINTS = listOf(
             "ard-local",
@@ -174,17 +180,18 @@ class AudioBoostController(
             context: Context,
             streamType: Int = AudioManager.STREAM_MUSIC,
             minFraction: Float = 0.88f
-        ) {
-            runCatching {
-                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        ): Boolean {
+            return runCatching {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
                 val maxVol = audioManager.getStreamMaxVolume(streamType)
-                if (maxVol <= 0) return
+                if (maxVol <= 0) return false
                 val currentVol = audioManager.getStreamVolume(streamType)
                 val targetMin = (maxVol * minFraction.coerceIn(0.1f, 1.0f)).roundToInt().coerceIn(1, maxVol)
                 if (currentVol < targetMin) {
-                    audioManager.setStreamVolume(streamType, targetMin, 0)
+                    runCatching { audioManager.setStreamVolume(streamType, targetMin, 0) }
                 }
-            }
+                audioManager.getStreamVolume(streamType) > 0
+            }.getOrDefault(false)
         }
 
         fun configureTtsAudio(tts: TextToSpeech) {

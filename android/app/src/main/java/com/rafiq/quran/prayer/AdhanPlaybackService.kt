@@ -34,13 +34,17 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.rafiq.quran.R
 import com.rafiq.quran.RafiqApplication
 import com.rafiq.quran.audio.AudioBoostController
 import com.rafiq.quran.sensors.FaceDownSensorDetector
 import com.rafiq.quran.ui.prayer.AdhanAlertActivity
 import java.io.File
+import java.io.FileInputStream
 
 /**
  * خدمة تشغيل الأذان بالخلفية:
@@ -54,7 +58,10 @@ class AdhanPlaybackService : Service() {
     private var player: ExoPlayer? = null
     private var rawMediaPlayer: MediaPlayer? = null
     private var backupRingtone: Ringtone? = null
-    private val audioBoostController = AudioBoostController(AudioBoostController.ADHAN_BOOST_GAIN_MB)
+    private val audioBoostController = AudioBoostController(
+        defaultGainMillibels = AudioBoostController.ADHAN_SAFE_GAIN_MB,
+        enableDynamicsProcessing = false
+    )
     private var audioWakeLock: PowerManager.WakeLock? = null
     private var faceDownDetector: FaceDownSensorDetector? = null
     private var shortTakbirStopRunnable: Runnable? = null
@@ -477,13 +484,26 @@ class AdhanPlaybackService : Service() {
         }
     }
 
-    private fun startAudio(audioUrl: String?, shortTakbirs: Boolean) {
-        releaseAllAudioPlayers()
-        AudioBoostController.ensureAudibleStreamFloor(
+    private fun resolveAudibleStreamAndUsage(): Pair<Int, Int> {
+        val alarmAudible = AudioBoostController.ensureAudibleStreamFloor(
             context = this,
             streamType = AudioManager.STREAM_ALARM,
             minFraction = 1.0f
         )
+        if (alarmAudible) {
+            return AudioManager.STREAM_ALARM to C.USAGE_ALARM
+        }
+        AudioBoostController.ensureAudibleStreamFloor(
+            context = this,
+            streamType = AudioManager.STREAM_MUSIC,
+            minFraction = 0.95f
+        )
+        return AudioManager.STREAM_MUSIC to C.USAGE_MEDIA
+    }
+
+    private fun startAudio(audioUrl: String?, shortTakbirs: Boolean) {
+        releaseAllAudioPlayers()
+        resolveAudibleStreamAndUsage()
 
         // للتكبيرات (٤ تكبيرات فقط): نستخدم ملف الأذان المدمج فوراً بلا تأخير شبكة ونقطعه بعد التكبيرات الأربع
         if (shortTakbirs) {
@@ -491,11 +511,13 @@ class AdhanPlaybackService : Service() {
             return
         }
 
-        // التحقق أولاً من وجود ملف المؤذن محفوظ محلياً لتشغيله أوفلاين بدون انتظار الإنترنت
+        // التحقق أولاً من وجود ملف المؤذن محفوظ محلياً وصالح التشغيل لتشغيله أوفلاين بدون انتظار الإنترنت
         val cachedFile = audioUrl?.let { cachedFileForUrl(this, it) }
-        if (cachedFile != null && cachedFile.exists() && cachedFile.length() > 8_192L) {
+        if (cachedFile != null && isValidMp3File(cachedFile)) {
             playWithExoPlayer(Uri.fromFile(cachedFile), isRemoteStream = false, shortTakbirs = false)
             return
+        } else if (cachedFile != null && cachedFile.exists()) {
+            runCatching { cachedFile.delete() }
         }
 
         // إذا كان الجهاز غير متصل بالإنترنت، نشغّل أذان مكة المدمج في 0 مللي ثانية بلا أي انتظار صامت
@@ -517,13 +539,23 @@ class AdhanPlaybackService : Service() {
 
     @OptIn(UnstableApi::class)
     private fun playWithExoPlayer(mediaUri: Uri, isRemoteStream: Boolean, shortTakbirs: Boolean) {
+        val (streamType, usageType) = resolveAudibleStreamAndUsage()
         val exo = runCatching {
             val audioAttributes = AudioAttributes.Builder()
-                .setUsage(C.USAGE_ALARM)
+                .setUsage(usageType)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                 .build()
 
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(6_000)
+                .setReadTimeoutMs(8_000)
+                .setUserAgent("RafiqAlQuran-Android/2.6")
+
+            val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
+
             ExoPlayer.Builder(this)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(dataSourceFactory))
                 .setAudioAttributes(audioAttributes, false)
                 .build()
         }.getOrElse {
@@ -532,9 +564,6 @@ class AdhanPlaybackService : Service() {
         }
 
         exo.volume = 1.0f
-        if (exo.audioSessionId > 0) {
-            audioBoostController.attachToSession(exo.audioSessionId)
-        }
 
         var reachedReady = false
         var switchedToFallback = false
@@ -547,14 +576,10 @@ class AdhanPlaybackService : Service() {
                 }
             }
             streamWatchdogRunnable = watchdog
-            mainHandler.postDelayed(watchdog, 3_500L)
+            mainHandler.postDelayed(watchdog, 4_000L)
         }
 
         exo.addListener(object : Player.Listener {
-            override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                audioBoostController.attachToSession(audioSessionId)
-            }
-
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
                     exo.volume = 1.0f
@@ -563,7 +588,7 @@ class AdhanPlaybackService : Service() {
                     }
                     AudioBoostController.ensureAudibleStreamFloor(
                         context = this@AdhanPlaybackService,
-                        streamType = AudioManager.STREAM_ALARM,
+                        streamType = streamType,
                         minFraction = 1.0f
                     )
                 }
@@ -600,7 +625,6 @@ class AdhanPlaybackService : Service() {
             exo.setMediaItem(MediaItem.fromUri(mediaUri))
             exo.prepare()
             exo.play()
-            AdhanRuntimeState.updatePlayback(isPlaying = true, isSilenced = false)
             scheduleShortTakbirCutoff(shortTakbirs)
         }.onFailure {
             playBundledOfflineAdhan(shortTakbirs)
@@ -609,16 +633,17 @@ class AdhanPlaybackService : Service() {
 
     private fun playBundledOfflineAdhan(shortTakbirs: Boolean) {
         releaseAllAudioPlayers()
-        AudioBoostController.ensureAudibleStreamFloor(
-            context = this,
-            streamType = AudioManager.STREAM_ALARM,
-            minFraction = 1.0f
-        )
+        val (streamType, usageType) = resolveAudibleStreamAndUsage()
+        val rawUsage = if (usageType == C.USAGE_MEDIA) {
+            android.media.AudioAttributes.USAGE_MEDIA
+        } else {
+            android.media.AudioAttributes.USAGE_ALARM
+        }
 
         val rawPlayed = runCatching {
             val mp = MediaPlayer()
             val rawAttrs = android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                .setUsage(rawUsage)
                 .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build()
             mp.setAudioAttributes(rawAttrs)
@@ -635,10 +660,15 @@ class AdhanPlaybackService : Service() {
                 true
             }
             mp.prepare()
-            audioBoostController.attachToSession(mp.audioSessionId)
             mp.start()
+            AudioBoostController.ensureAudibleStreamFloor(
+                context = this,
+                streamType = streamType,
+                minFraction = 1.0f
+            )
+            audioBoostController.attachToSession(mp.audioSessionId)
             rawMediaPlayer = mp
-            true
+            mp.isPlaying
         }.getOrDefault(false)
 
         if (rawPlayed) {
@@ -768,6 +798,25 @@ class AdhanPlaybackService : Service() {
                 .ifBlank { "adhan" }
             val hash = audioUrl.hashCode().toUInt().toString(16)
             return File(cacheDir, "adhan_${safeSlug}_${hash}.mp3")
+        }
+
+        fun isValidMp3Header(bytes: ByteArray, length: Int): Boolean {
+            if (length < 4) return false
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            val b2 = bytes[2].toInt() and 0xFF
+            val isId3 = b0 == 'I'.code && b1 == 'D'.code && b2 == '3'.code
+            val isMpegSync = b0 == 0xFF && (b1 and 0xE0) == 0xE0
+            return isId3 || isMpegSync
+        }
+
+        fun isValidMp3File(file: File): Boolean {
+            if (!file.exists() || file.length() < 8_192L) return false
+            return runCatching {
+                val buf = ByteArray(16)
+                val read = FileInputStream(file).use { it.read(buf) }
+                isValidMp3Header(buf, read)
+            }.getOrDefault(false)
         }
 
         fun stop(context: Context) {

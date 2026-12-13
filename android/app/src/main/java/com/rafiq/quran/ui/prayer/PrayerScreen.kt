@@ -41,6 +41,8 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
@@ -406,16 +408,62 @@ fun PrayerScreen(
                                     }
 
                                     val isPreviewing = state.previewingMuezzinId == assignedMuezzin.id
-                                    IconButton(
-                                        onClick = { viewModel.previewMuezzinVoice(assignedMuezzin) },
-                                        modifier = Modifier.size(34.dp)
+                                    val dlStatus = state.muezzinDownloadStates[assignedMuezzin.id]
+                                    val isOfflineReady = assignedMuezzin.isShortTakbirOnly ||
+                                        dlStatus?.phase == MuezzinDownloadPhase.DOWNLOADED
+                                    val isDownloading = dlStatus?.phase == MuezzinDownloadPhase.DOWNLOADING
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = if (isPreviewing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                            contentDescription = if (isPreviewing) "إيقاف المعاينة" else "معاينة صوت المؤذن",
-                                            tint = if (isPreviewing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
+                                        if (isDownloading) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                            Text(
+                                                text = "${dlStatus?.progressPercent ?: 0}%",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        } else if (isOfflineReady) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CloudDone,
+                                                contentDescription = "محفوظ ويعمل بدون إنترنت",
+                                                tint = Color(0xFF10A349),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        } else {
+                                            IconButton(
+                                                onClick = {
+                                                    viewModel.downloadMuezzinVoice(
+                                                        assignedMuezzin.id,
+                                                        forceRedownload = true
+                                                    )
+                                                },
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.CloudDownload,
+                                                    contentDescription = "تحميل للتشغيل بدون إنترنت",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+
+                                        IconButton(
+                                            onClick = { viewModel.previewMuezzinVoice(assignedMuezzin) },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isPreviewing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                                contentDescription = if (isPreviewing) "إيقاف المعاينة" else "معاينة صوت المؤذن",
+                                                tint = if (isPreviewing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1086,7 +1134,7 @@ fun PrayerScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "معاينة الأصوات والاستماع لها قبل اختيار مؤذن كل صلاة",
+                                    text = "عند اختيار أي مؤذن يتم تحميله تلقائياً ليعمل بدون إنترنت",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1178,6 +1226,11 @@ fun PrayerScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
+                                            val dlStatus = state.muezzinDownloadStates[selectedVoice.id]
+                                            val isOfflineReady = selectedVoice.isShortTakbirOnly ||
+                                                dlStatus?.phase == MuezzinDownloadPhase.DOWNLOADED
+                                            val isDownloading = dlStatus?.phase == MuezzinDownloadPhase.DOWNLOADING
+                                            val isFailed = dlStatus?.phase == MuezzinDownloadPhase.FAILED
                                             Text(
                                                 text = selectedVoice.nameAr,
                                                 style = MaterialTheme.typography.bodyMedium,
@@ -1186,9 +1239,19 @@ fun PrayerScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = selectedVoice.descriptionAr,
+                                                text = when {
+                                                    isOfflineReady -> "✓ محفوظ ويعمل بدون إنترنت"
+                                                    isDownloading -> "⏳ جاري التحميل للحفظ أوفلاين (${dlStatus?.progressPercent ?: 0}%)..."
+                                                    isFailed -> "تعذر التحميل — اضغط زر التحميل لإعادة المحاولة"
+                                                    else -> selectedVoice.descriptionAr
+                                                },
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = when {
+                                                    isOfflineReady -> Color(0xFF10A349)
+                                                    isDownloading -> MaterialTheme.colorScheme.primary
+                                                    isFailed -> MaterialTheme.colorScheme.error
+                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -1208,6 +1271,32 @@ fun PrayerScreen(
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
+                                    }
+                                }
+
+                                val rowDlStatus = state.muezzinDownloadStates[selectedVoice.id]
+                                val rowDownloading = rowDlStatus?.phase == MuezzinDownloadPhase.DOWNLOADING
+                                val rowDownloaded = selectedVoice.isShortTakbirOnly ||
+                                    rowDlStatus?.phase == MuezzinDownloadPhase.DOWNLOADED
+
+                                if (!rowDownloaded && !rowDownloading) {
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.downloadMuezzinVoice(
+                                                selectedVoice.id,
+                                                forceRedownload = true
+                                            )
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CloudDownload,
+                                            contentDescription = "تحميل للتشغيل بدون إنترنت",
+                                            tint = if (rowDlStatus?.phase == MuezzinDownloadPhase.FAILED) {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            }
+                                        )
                                     }
                                 }
 
@@ -1575,6 +1664,16 @@ fun PrayerScreen(
                     items(filteredMuezzins, key = { it.id }) { voice ->
                         val isSelected = currentAssignedId == voice.id
                         val isPreviewing = state.previewingMuezzinId == voice.id
+                        val dlStatus = state.muezzinDownloadStates[voice.id]
+                        val isOfflineReady = voice.isShortTakbirOnly ||
+                            dlStatus?.phase == MuezzinDownloadPhase.DOWNLOADED
+                        val isDownloading = dlStatus?.phase == MuezzinDownloadPhase.DOWNLOADING
+                        val isFailed = dlStatus?.phase == MuezzinDownloadPhase.FAILED
+                        val sizeKbText = if (!voice.isShortTakbirOnly && (dlStatus?.sizeBytes ?: 0L) > 0L) {
+                            " (${((dlStatus?.sizeBytes ?: 0L) / 1024L).coerceAtLeast(1L)} KB)"
+                        } else {
+                            ""
+                        }
 
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -1600,7 +1699,7 @@ fun PrayerScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(
@@ -1612,7 +1711,8 @@ fun PrayerScreen(
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
                                         if (isSelected) {
                                             Surface(
@@ -1629,16 +1729,49 @@ fun PrayerScreen(
                                         }
                                     }
                                     Text(
-                                        text = if (isPreviewing) "🔊 جاري تشغيل المعاينة..." else voice.descriptionAr,
+                                        text = when {
+                                            isPreviewing -> "🔊 جاري تشغيل المعاينة..."
+                                            isDownloading -> "⏳ جاري التحميل أوفلاين (${dlStatus?.progressPercent ?: 0}%)..."
+                                            isOfflineReady -> "✓ محفوظ ويعمل بدون إنترنت$sizeKbText"
+                                            isFailed -> "تعذر التحميل — اضغط تحميل لإعادة المحاولة"
+                                            else -> voice.descriptionAr
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isPreviewing) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = when {
+                                            isPreviewing -> MaterialTheme.colorScheme.error
+                                            isDownloading -> MaterialTheme.colorScheme.primary
+                                            isOfflineReady -> Color(0xFF10A349)
+                                            isFailed -> MaterialTheme.colorScheme.error
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
                                         },
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+
+                                // حالة التحميل أو زر تحميل/إعادة المحاولة للأوفلاين
+                                if (isDownloading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else if (!isOfflineReady) {
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.downloadMuezzinVoice(
+                                                voice.id,
+                                                forceRedownload = true
+                                            )
+                                        },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CloudDownload,
+                                            contentDescription = "تحميل للتشغيل بدون إنترنت",
+                                            tint = if (isFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
 
                                 // زر المعاينة والاستماع قبل الاختيار
@@ -1663,7 +1796,7 @@ fun PrayerScreen(
                                     )
                                 }
 
-                                // زر تأكيد الاختيار
+                                // زر تأكيد الاختيار (ويبدأ التحميل التلقائي مباشرة)
                                 if (isSelected) {
                                     Button(
                                         onClick = {

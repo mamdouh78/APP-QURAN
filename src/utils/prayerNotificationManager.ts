@@ -101,8 +101,10 @@ export const CALCULATION_METHODS: Array<{
   { id: 'ISNA', titleAr: 'أمريكا الشمالية (ISNA)', fajrAngle: 15.0, ishaAngle: 15.0, ishaFixedMinAfterMaghrib: null },
 ];
 
+export const LOCAL_FALLBACK_ADHAN_URL = '/audio/adhan_makkah.mp3';
+
 export const MUEZZINS: MuezzinVoice[] = [
-  { id: 'makkah_mulla', name: 'الشيخ علي أحمد ملا (الحرم المكي)', desc: 'مؤذن المسجد الحرام بمكة المكرمة', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Ali_Ibn_Ahmad_Mala_1_-_Al_Haram_Al_Maki_%28%D8%B9%D9%84%D9%8A_%D8%A8%D9%86_%D8%A3%D8%AD%D8%AF_%D9%85%D9%84%D8%A7_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A%29.mp3' },
+  { id: 'makkah_mulla', name: 'الشيخ علي أحمد ملا (الحرم المكي)', desc: 'مؤذن المسجد الحرام بمكة المكرمة', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Ali_Ibn_Ahmad_Mala_1_-_Al_Haram_Al_Maki_%28%D8%B9%D9%84%D9%8A_%D8%A8%D9%86_%D8%A3%D8%AD%D9%85%D8%AF_%D9%85%D9%84%D8%A7_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A%29.mp3' },
   { id: 'madinah_bukhari', name: 'الشيخ منصور الزهراني (الحرم النبوي)', desc: 'أذان عذب على طريقة الحرم المدني', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Mansur_Al_Zahrane_-_HQ_%28%D9%85%D9%86%D8%B5%D9%88%D8%B1_%D8%A7%D9%84%D8%B2%D9%87%D8%B1%D8%A7%D9%86%D9%8A%29.mp3' },
   { id: 'makkah_hadrawi', name: 'الشيخ فاروق حضراوي (الحرم المكي)', desc: 'مؤذن الحرم المكي — مقام الحجاز الأصيل', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Faruq_Abdul_Rahman_Hadrawe_-_Al_Haram_Al_Maki_%28%D9%81%D8%A7%D8%B1%D9%88%D9%82_%D8%B9%D8%A8%D8%AF%D8%A7%D9%84%D8%B1%D8%AD%D9%85%D9%86_%D8%AD%D8%B6%D8%B1%D8%A7%D9%88%D9%8A_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A%29.mp3' },
   { id: 'makkah_feeda', name: 'الشيخ نايف فيدة (الحرم المكي)', desc: 'أداء خاشع من المسجد الحرام بمكة', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Nayf_Fedah_-_Al_Haram_Al_Maki_%28%D9%86%D8%A7%D9%8A%D9%81_%D9%81%D8%AF%D8%A7%D8%AD_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A%29.mp3' },
@@ -124,7 +126,7 @@ export const MUEZZINS: MuezzinVoice[] = [
   { id: 'daghriri', name: 'حمد الدغريري (جدة)', desc: 'أذان شجي بصوت عذب — جودة عالية', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Hamad_Al_Daghriri_-_HQ_%28%D8%AD%D9%85%D8%AF_%D8%A7%D9%84%D8%AF%D8%BA%D8%B1%D9%8A%D8%B1%D9%8A%29.mp3' },
   { id: 'kazabri', name: 'الشيخ عمر القزابري (المغرب)', desc: 'الأذان المغربي الهادئ والوقور', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Omar_Al_Kazabri_%28%D8%B9%D9%85%D8%B1_%D8%A7%D9%84%D9%82%D8%B2%D8%A7%D8%A8%D8%B1%D9%8A%29.mp3' },
   { id: 'aqsa', name: 'الشيخ ناجي قزاز (المسجد الأقصى)', desc: 'القدس الشريف — أذان المسجد الأقصى المبارك', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Najee_Qazaz_-_Al_Aqsa_Jerusalem_%28%D9%86%D8%A7%D8%AC%D9%8A_%D9%82%D8%B2%D8%A7%D8%B2_-_%D8%A7%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%A3%D9%82%D8%B5%D9%89_%D8%A7%D9%84%D9%82%D8%AF%D8%B3%29.mp3' },
-  { id: 'short_takbir', name: 'التكبيرات', desc: '٤ تكبيرات (الله أكبر ٤ مرات — ٢١ ثانية)', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Ali_Ibn_Ahmad_Mala_1_-_Al_Haram_Al_Maki_%28%D8%B9%D9%84%D9%8A_%D8%A8%D9%86_%D8%A3%D8%AD%D8%AF_%D9%85%D9%84%D8%A7_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A%29.mp3' },
+  { id: 'short_takbir', name: 'التكبيرات', desc: '٤ تكبيرات (الله أكبر ٤ مرات — ٢١ ثانية)', audioUrl: 'https://cdn.jsdelivr.net/gh/Kiwifu/adhan-mp3@main/Ali_Ibn_Ahmad_Mala_1_-_Al_Haram_Al_Maki_%28%D8%B9%D9%84%D9%8A_%D8%A8%D9%86_%D8%A3%D8%AD%D9%85%D8%AF_%D9%85%D9%84%D8%A7_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A%29.mp3' },
 ];
 
 const MUEZZIN_LEGACY_ID_MAP: Record<string, string> = {

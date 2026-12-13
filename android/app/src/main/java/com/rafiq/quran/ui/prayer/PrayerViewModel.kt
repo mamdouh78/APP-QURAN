@@ -9,12 +9,25 @@ import android.location.LocationManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.AudioAttributes as Media3AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.rafiq.quran.R
 import com.rafiq.quran.audio.AudioBoostController
 import com.rafiq.quran.data.model.CalculationMethod
 import com.rafiq.quran.data.model.CityLocationPreset
@@ -61,7 +74,22 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+
+enum class MuezzinDownloadPhase {
+    NOT_DOWNLOADED,
+    DOWNLOADING,
+    DOWNLOADED,
+    FAILED
+}
+
+data class MuezzinDownloadStatus(
+    val phase: MuezzinDownloadPhase = MuezzinDownloadPhase.NOT_DOWNLOADED,
+    val progressPercent: Int = 0,
+    val sizeBytes: Long = 0L
+)
 
 private data class PrayerAuxiliaryMeta(
     val calibrationTapCount: Int = 0,
@@ -69,7 +97,8 @@ private data class PrayerAuxiliaryMeta(
     val previewingMuezzinId: String? = null,
     val isLocatingGps: Boolean = false,
     val locationStatusMessage: String? = null,
-    val locationSearchResults: List<GeoAreaOption> = emptyList()
+    val locationSearchResults: List<GeoAreaOption> = emptyList(),
+    val muezzinDownloadStates: Map<String, MuezzinDownloadStatus> = emptyMap()
 )
 
 private data class DailyPrayerScheduleKey(
@@ -114,6 +143,7 @@ data class PrayerUiState(
     val isLocatingGps: Boolean = false,
     val locationStatusMessage: String? = null,
     val locationSearchResults: List<GeoAreaOption> = emptyList(),
+    val muezzinDownloadStates: Map<String, MuezzinDownloadStatus> = emptyMap(),
     val muezzins: List<MuezzinVoice> = PrayerCatalog.muezzinVoices,
     val cityPresets: List<CityLocationPreset> = PrayerCatalog.cityPresets
 )
@@ -131,9 +161,14 @@ class PrayerViewModel @Inject constructor(
     private val _isCompassAutoSweep = MutableStateFlow(false)
 
     private var previewPlayer: MediaPlayer? = null
+    private var previewExoPlayer: ExoPlayer? = null
     private val previewHandler = Handler(Looper.getMainLooper())
     private var previewCutoffRunnable: Runnable? = null
-    private val previewAudioBoost = AudioBoostController(AudioBoostController.DEFAULT_MEDIA_GAIN_MB)
+    private var previewWatchdogRunnable: Runnable? = null
+    private val previewAudioBoost = AudioBoostController(
+        defaultGainMillibels = AudioBoostController.ADHAN_SAFE_GAIN_MB,
+        enableDynamicsProcessing = false
+    )
     private var locationSearchJob: Job? = null
 
     private val tickerFlow: Flow<LocalDateTime> = flow {
@@ -250,7 +285,8 @@ class PrayerViewModel @Inject constructor(
             previewingMuezzinId = aux.previewingMuezzinId,
             isLocatingGps = aux.isLocatingGps,
             locationStatusMessage = aux.locationStatusMessage,
-            locationSearchResults = aux.locationSearchResults
+            locationSearchResults = aux.locationSearchResults,
+            muezzinDownloadStates = aux.muezzinDownloadStates
         )
     }.stateIn(
         scope = viewModelScope,
@@ -258,9 +294,17 @@ class PrayerViewModel @Inject constructor(
         initialValue = PrayerUiState()
     )
 
-    private val adhanCacheHttpClient = OkHttpClient()
+    private val adhanCacheHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    private val activeDownloadJobs = ConcurrentHashMap<String, Job>()
 
     init {
+        scanCachedMuezzinFiles()
         viewModelScope.launch {
             if (prayerPreferences.prayerSettingsFlow.first().useGpsLocation) {
                 refreshGpsLocation()
@@ -307,33 +351,181 @@ class PrayerViewModel @Inject constructor(
         super.onCleared()
     }
 
-    private fun preCacheConfiguredMuezzins(settings: PrayerSettings) {
+    private fun updateMuezzinDownloadState(voiceId: String, status: MuezzinDownloadStatus) {
+        _auxMeta.update { meta ->
+            meta.copy(muezzinDownloadStates = meta.muezzinDownloadStates + (voiceId to status))
+        }
+    }
+
+    private fun scanCachedMuezzinFiles() {
         viewModelScope.launch(Dispatchers.IO) {
-            val urls = settings.prayerMuezzinIds.values
-                .distinct()
-                .map { id -> PrayerCatalog.findMuezzinById(id).audioUrl }
-                .distinct()
-            urls.forEach { url ->
-                runCatching {
-                    val target = AdhanPlaybackService.cachedFileForUrl(context, url)
-                    if (!target.exists() || target.length() < 8_192L) {
-                        val temp = File(target.parentFile, "${target.name}.part")
-                        val req = Request.Builder().url(url).build()
-                        adhanCacheHttpClient.newCall(req).execute().use { resp ->
-                            if (resp.isSuccessful) {
-                                resp.body?.byteStream()?.use { input ->
-                                    FileOutputStream(temp).use { out -> input.copyTo(out) }
+            val scanned = mutableMapOf<String, MuezzinDownloadStatus>()
+            PrayerCatalog.muezzinVoices.forEach { voice ->
+                if (voice.isShortTakbirOnly) {
+                    scanned[voice.id] = MuezzinDownloadStatus(
+                        phase = MuezzinDownloadPhase.DOWNLOADED,
+                        progressPercent = 100
+                    )
+                } else {
+                    val file = AdhanPlaybackService.cachedFileForUrl(context, voice.audioUrl)
+                    if (AdhanPlaybackService.isValidMp3File(file)) {
+                        scanned[voice.id] = MuezzinDownloadStatus(
+                            phase = MuezzinDownloadPhase.DOWNLOADED,
+                            progressPercent = 100,
+                            sizeBytes = file.length()
+                        )
+                    } else if (file.exists()) {
+                        runCatching { file.delete() }
+                    }
+                }
+            }
+            if (scanned.isNotEmpty()) {
+                _auxMeta.update { meta ->
+                    meta.copy(muezzinDownloadStates = scanned + meta.muezzinDownloadStates)
+                }
+            }
+        }
+    }
+
+    fun downloadMuezzinVoice(muezzinId: String, forceRedownload: Boolean = false) {
+        val voice = PrayerCatalog.findMuezzinById(muezzinId)
+        if (voice.isShortTakbirOnly) {
+            updateMuezzinDownloadState(
+                voice.id,
+                MuezzinDownloadStatus(MuezzinDownloadPhase.DOWNLOADED, 100)
+            )
+            return
+        }
+
+        val target = AdhanPlaybackService.cachedFileForUrl(context, voice.audioUrl)
+        if (!forceRedownload && AdhanPlaybackService.isValidMp3File(target)) {
+            updateMuezzinDownloadState(
+                voice.id,
+                MuezzinDownloadStatus(
+                    phase = MuezzinDownloadPhase.DOWNLOADED,
+                    progressPercent = 100,
+                    sizeBytes = target.length()
+                )
+            )
+            return
+        }
+
+        if (activeDownloadJobs[voice.id]?.isActive == true) {
+            return
+        }
+
+        val job = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                updateMuezzinDownloadState(
+                    voice.id,
+                    MuezzinDownloadStatus(phase = MuezzinDownloadPhase.DOWNLOADING, progressPercent = 5)
+                )
+                if (target.exists() && !AdhanPlaybackService.isValidMp3File(target)) {
+                    runCatching { target.delete() }
+                }
+
+                val temp = File(target.parentFile, "${target.name}.part")
+                if (temp.exists()) {
+                    runCatching { temp.delete() }
+                }
+
+                val req = Request.Builder()
+                    .url(voice.audioUrl)
+                    .header("User-Agent", "RafiqAlQuran-Android/2.6")
+                    .build()
+
+                var downloadedOk = false
+                adhanCacheHttpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val body = resp.body
+                        val totalBytes = body?.contentLength() ?: -1L
+                        if (body != null) {
+                            body.byteStream().use { input ->
+                                FileOutputStream(temp).use { out ->
+                                    val buffer = ByteArray(8192)
+                                    var bytesReadTotal = 0L
+                                    var lastReportedPct = 5
+                                    var lastReportTime = System.currentTimeMillis()
+                                    while (true) {
+                                        val count = input.read(buffer)
+                                        if (count == -1) break
+                                        out.write(buffer, 0, count)
+                                        bytesReadTotal += count
+                                        val nowMs = System.currentTimeMillis()
+                                        val pct = if (totalBytes > 0L) {
+                                            ((bytesReadTotal * 95L) / totalBytes).toInt().coerceIn(8, 96)
+                                        } else {
+                                            (15 + (bytesReadTotal / 25_000L).toInt()).coerceIn(15, 92)
+                                        }
+                                        if (pct - lastReportedPct >= 6 || nowMs - lastReportTime >= 250L) {
+                                            lastReportedPct = pct
+                                            lastReportTime = nowMs
+                                            updateMuezzinDownloadState(
+                                                voice.id,
+                                                MuezzinDownloadStatus(
+                                                    phase = MuezzinDownloadPhase.DOWNLOADING,
+                                                    progressPercent = pct,
+                                                    sizeBytes = bytesReadTotal
+                                                )
+                                            )
+                                        }
+                                    }
+                                    out.flush()
                                 }
-                                if (temp.length() > 8_192L) {
-                                    temp.renameTo(target)
-                                } else {
+                            }
+                            if (AdhanPlaybackService.isValidMp3File(temp)) {
+                                if (target.exists()) {
+                                    runCatching { target.delete() }
+                                }
+                                val moved = temp.renameTo(target) || runCatching {
+                                    temp.copyTo(target, overwrite = true)
                                     temp.delete()
-                                }
+                                    true
+                                }.getOrDefault(false)
+                                downloadedOk = moved && AdhanPlaybackService.isValidMp3File(target)
+                            } else {
+                                runCatching { temp.delete() }
                             }
                         }
                     }
                 }
+
+                if (downloadedOk) {
+                    updateMuezzinDownloadState(
+                        voice.id,
+                        MuezzinDownloadStatus(
+                            phase = MuezzinDownloadPhase.DOWNLOADED,
+                            progressPercent = 100,
+                            sizeBytes = target.length()
+                        )
+                    )
+                } else {
+                    runCatching { temp.delete() }
+                    updateMuezzinDownloadState(
+                        voice.id,
+                        MuezzinDownloadStatus(phase = MuezzinDownloadPhase.FAILED, progressPercent = 0)
+                    )
+                }
+            } catch (_: Throwable) {
+                updateMuezzinDownloadState(
+                    voice.id,
+                    MuezzinDownloadStatus(phase = MuezzinDownloadPhase.FAILED, progressPercent = 0)
+                )
+            } finally {
+                activeDownloadJobs.remove(voice.id)
             }
+        }
+        activeDownloadJobs[voice.id] = job
+    }
+
+    private fun preCacheConfiguredMuezzins(settings: PrayerSettings) {
+        val ids = if (settings.shortTwoTakbirsOnly) {
+            listOf("two_takbirs_short")
+        } else {
+            settings.prayerMuezzinIds.values.distinct()
+        }
+        ids.forEach { id ->
+            downloadMuezzinVoice(id, forceRedownload = false)
         }
     }
 
@@ -598,13 +790,16 @@ class PrayerViewModel @Inject constructor(
     }
 
     fun setMuezzinForPrayer(type: PrayerType, muezzinId: String) {
+        downloadMuezzinVoice(muezzinId, forceRedownload = false)
         viewModelScope.launch { prayerPreferences.setMuezzinForPrayer(type, muezzinId) }
     }
 
     fun applyMuezzinToAllPrayers(muezzinId: String) {
+        downloadMuezzinVoice(muezzinId, forceRedownload = false)
         viewModelScope.launch { prayerPreferences.setMuezzinForAllPrayers(muezzinId) }
     }
 
+    @OptIn(UnstableApi::class)
     fun previewMuezzinVoice(voice: MuezzinVoice) {
         if (_auxMeta.value.previewingMuezzinId == voice.id) {
             stopMuezzinPreview()
@@ -613,12 +808,115 @@ class PrayerViewModel @Inject constructor(
         stopMuezzinPreview()
         _auxMeta.update { it.copy(previewingMuezzinId = voice.id) }
 
-        val cached = AdhanPlaybackService.cachedFileForUrl(context, voice.audioUrl)
-        val source = if (cached.exists() && cached.length() > 8_192L) {
-            cached.absolutePath
-        } else {
-            voice.audioUrl
+        AudioBoostController.ensureAudibleStreamFloor(
+            context = context,
+            streamType = AudioManager.STREAM_MUSIC,
+            minFraction = 0.90f
+        )
+
+        if (voice.isShortTakbirOnly) {
+            playBundledPreviewAdhan(voice.id, shortTakbirs = true)
+            return
         }
+
+        val cached = AdhanPlaybackService.cachedFileForUrl(context, voice.audioUrl)
+        val cachedValid = AdhanPlaybackService.isValidMp3File(cached)
+        if (cached.exists() && !cachedValid) {
+            runCatching { cached.delete() }
+        }
+        val mediaUri = if (cachedValid) {
+            Uri.fromFile(cached)
+        } else {
+            Uri.parse(voice.audioUrl)
+        }
+
+        val exo = runCatching {
+            val attrs = Media3AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build()
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(6_000)
+                .setReadTimeoutMs(8_000)
+                .setUserAgent("RafiqAlQuran-Android/2.6")
+            val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
+                .setAudioAttributes(attrs, true)
+                .build()
+        }.getOrElse {
+            playBundledPreviewAdhan(voice.id, shortTakbirs = voice.isShortTakbirOnly)
+            return
+        }
+
+        var reachedReady = false
+        var switchedFallback = false
+
+        val watchdog = Runnable {
+            if (!reachedReady && !switchedFallback && _auxMeta.value.previewingMuezzinId == voice.id) {
+                switchedFallback = true
+                playBundledPreviewAdhan(voice.id, shortTakbirs = voice.isShortTakbirOnly)
+            }
+        }
+        previewWatchdogRunnable = watchdog
+        previewHandler.postDelayed(watchdog, 4_500L)
+
+        exo.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    reachedReady = true
+                    previewWatchdogRunnable?.let { previewHandler.removeCallbacks(it) }
+                    previewWatchdogRunnable = null
+                    exo.volume = 1.0f
+                    if (exo.audioSessionId > 0) {
+                        previewAudioBoost.attachToSession(exo.audioSessionId)
+                    }
+                } else if (playbackState == Player.STATE_ENDED) {
+                    stopMuezzinPreview()
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (!switchedFallback && _auxMeta.value.previewingMuezzinId == voice.id) {
+                    switchedFallback = true
+                    previewWatchdogRunnable?.let { previewHandler.removeCallbacks(it) }
+                    previewWatchdogRunnable = null
+                    playBundledPreviewAdhan(voice.id, shortTakbirs = voice.isShortTakbirOnly)
+                }
+            }
+        })
+
+        previewExoPlayer = exo
+        runCatching {
+            exo.volume = 1.0f
+            exo.setMediaItem(MediaItem.fromUri(mediaUri))
+            exo.prepare()
+            exo.play()
+        }.onFailure {
+            playBundledPreviewAdhan(voice.id, shortTakbirs = voice.isShortTakbirOnly)
+        }
+    }
+
+    private fun playBundledPreviewAdhan(voiceId: String, shortTakbirs: Boolean) {
+        previewWatchdogRunnable?.let { previewHandler.removeCallbacks(it) }
+        previewWatchdogRunnable = null
+        previewCutoffRunnable?.let { previewHandler.removeCallbacks(it) }
+        previewCutoffRunnable = null
+        previewAudioBoost.release()
+        runCatching {
+            previewExoPlayer?.stop()
+            previewExoPlayer?.release()
+        }
+        previewExoPlayer = null
+        runCatching {
+            previewPlayer?.let { mp ->
+                if (mp.isPlaying) mp.stop()
+                mp.release()
+            }
+        }
+        previewPlayer = null
+        _auxMeta.update { it.copy(previewingMuezzinId = voiceId) }
 
         val player = MediaPlayer()
         previewPlayer = player
@@ -634,18 +932,10 @@ class PrayerViewModel @Inject constructor(
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
+            val afd = context.resources.openRawResourceFd(R.raw.adhan_makkah)
+            player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            afd.close()
             player.setVolume(1.0f, 1.0f)
-            player.setDataSource(source)
-            player.setOnPreparedListener { mp ->
-                mp.setVolume(1.0f, 1.0f)
-                previewAudioBoost.attachToSession(mp.audioSessionId)
-                mp.start()
-                if (voice.isShortTakbirOnly) {
-                    val stopTask = Runnable { stopMuezzinPreview() }
-                    previewCutoffRunnable = stopTask
-                    previewHandler.postDelayed(stopTask, 21_200L)
-                }
-            }
             player.setOnCompletionListener {
                 stopMuezzinPreview()
             }
@@ -653,16 +943,30 @@ class PrayerViewModel @Inject constructor(
                 stopMuezzinPreview()
                 true
             }
-            player.prepareAsync()
+            player.prepare()
+            player.start()
+            previewAudioBoost.attachToSession(player.audioSessionId)
+            if (shortTakbirs) {
+                val stopTask = Runnable { stopMuezzinPreview() }
+                previewCutoffRunnable = stopTask
+                previewHandler.postDelayed(stopTask, 21_200L)
+            }
         }.onFailure {
             stopMuezzinPreview()
         }
     }
 
     fun stopMuezzinPreview() {
+        previewWatchdogRunnable?.let { previewHandler.removeCallbacks(it) }
+        previewWatchdogRunnable = null
         previewCutoffRunnable?.let { previewHandler.removeCallbacks(it) }
         previewCutoffRunnable = null
         previewAudioBoost.release()
+        runCatching {
+            previewExoPlayer?.stop()
+            previewExoPlayer?.release()
+        }
+        previewExoPlayer = null
         runCatching {
             previewPlayer?.let { mp ->
                 if (mp.isPlaying) mp.stop()
@@ -769,6 +1073,7 @@ class PrayerViewModel @Inject constructor(
     }
 
     fun previewAdhanAlertPopup() {
+        stopMuezzinPreview()
         val settings = uiState.value.settings
         val next = uiState.value.nextPrayer
         val prayerType = next?.type ?: PrayerType.DHUHR

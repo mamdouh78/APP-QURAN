@@ -67,10 +67,18 @@ import {
   formatCountdownSeconds,
   formatTime12h,
   loadSavedPrayerPrefs,
+  LOCAL_FALLBACK_ADHAN_URL,
+  MUEZZINS,
   resolveMuezzinForPrayer,
   syncOngoingWebNotification,
   triggerAdhanWebNotification,
 } from '../utils/prayerNotificationManager';
+import {
+  peekCachedMuezzinObjectUrl,
+  preCacheMuezzinIds,
+  resolveBestMuezzinAudioSrc,
+  scanCachedMuezzins,
+} from '../utils/muezzinAudioCache';
 import {
   FAVORITE_AYAHS_STORAGE_KEY,
   FavoritesPhoneTab,
@@ -325,10 +333,14 @@ export function Phase1PhoneSimulator() {
     prayerName: string;
     timeText: string;
     muezzinName: string;
+    audioUrl: string;
+    isShortTakbir: boolean;
     isPlaying: boolean;
   } | null>(null);
   const adhanAlertAudioRef = useRef<HTMLAudioElement | null>(null);
   const adhanCutoffTimerRef = useRef<number | null>(null);
+  const adhanWatchdogTimerRef = useRef<number | null>(null);
+  const adhanAlertTokenRef = useRef(0);
 
   // Mushaf state
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -565,6 +577,11 @@ export function Phase1PhoneSimulator() {
   }, []);
 
   const stopAdhanAlert = useCallback(() => {
+    adhanAlertTokenRef.current += 1;
+    if (adhanWatchdogTimerRef.current !== null) {
+      window.clearTimeout(adhanWatchdogTimerRef.current);
+      adhanWatchdogTimerRef.current = null;
+    }
     if (adhanCutoffTimerRef.current !== null) {
       window.clearTimeout(adhanCutoffTimerRef.current);
       adhanCutoffTimerRef.current = null;
@@ -572,6 +589,9 @@ export function Phase1PhoneSimulator() {
     if (adhanAlertAudioRef.current) {
       adhanAlertAudioRef.current.onended = null;
       adhanAlertAudioRef.current.onerror = null;
+      adhanAlertAudioRef.current.oncanplay = null;
+      adhanAlertAudioRef.current.onplaying = null;
+      adhanAlertAudioRef.current.ontimeupdate = null;
       adhanAlertAudioRef.current.pause();
       adhanAlertAudioRef.current.currentTime = 0;
     }
@@ -593,6 +613,11 @@ export function Phase1PhoneSimulator() {
       radioAudioRef.current.pause();
     }
     setIsPlayingLive(false);
+    adhanAlertTokenRef.current += 1;
+    if (adhanWatchdogTimerRef.current !== null) {
+      window.clearTimeout(adhanWatchdogTimerRef.current);
+      adhanWatchdogTimerRef.current = null;
+    }
     if (adhanCutoffTimerRef.current !== null) {
       window.clearTimeout(adhanCutoffTimerRef.current);
       adhanCutoffTimerRef.current = null;
@@ -600,6 +625,9 @@ export function Phase1PhoneSimulator() {
     if (adhanAlertAudioRef.current) {
       adhanAlertAudioRef.current.onended = null;
       adhanAlertAudioRef.current.onerror = null;
+      adhanAlertAudioRef.current.oncanplay = null;
+      adhanAlertAudioRef.current.onplaying = null;
+      adhanAlertAudioRef.current.ontimeupdate = null;
       adhanAlertAudioRef.current.pause();
     }
   }, []);
@@ -611,15 +639,66 @@ export function Phase1PhoneSimulator() {
       pauseCompetingAudio();
       tafsirSpeech.stop();
       triggerAdhanWebNotification(prayer, time, muezzin);
-      if (audioUrl) {
-        const audio = adhanAlertAudioRef.current ?? new Audio();
-        adhanAlertAudioRef.current = audio;
+      const token = ++adhanAlertTokenRef.current;
+
+      let shortFromStorage = false;
+      try {
+        shortFromStorage = localStorage.getItem(ADHAN_STORAGE_KEYS.SHORT_TAKBIRS) === 'true';
+      } catch {
+        shortFromStorage = false;
+      }
+      const isShort =
+        enforceShortCutoff ||
+        shortAdhan ||
+        shortFromStorage ||
+        muezzin.includes('التكبيرات') ||
+        muezzin.includes('مختصر');
+
+      const matchedVoice = MUEZZINS.find(
+        (v) => (audioUrl && v.audioUrl === audioUrl) || v.name === muezzin
+      );
+      const syncCachedSrc = isShort
+        ? LOCAL_FALLBACK_ADHAN_URL
+        : matchedVoice
+          ? peekCachedMuezzinObjectUrl(matchedVoice.id)
+          : null;
+      const fallbackRemoteUrl = audioUrl || LOCAL_FALLBACK_ADHAN_URL;
+
+      const audio = adhanAlertAudioRef.current ?? new Audio();
+      adhanAlertAudioRef.current = audio;
+      audio.volume = 1.0;
+      audio.preload = 'auto';
+
+      let fallbackAttempted = false;
+      const clearWatchdog = () => {
+        if (adhanWatchdogTimerRef.current !== null) {
+          window.clearTimeout(adhanWatchdogTimerRef.current);
+          adhanWatchdogTimerRef.current = null;
+        }
+      };
+
+      const startSource = (src: string, isOfflineSource: boolean) => {
+        if (adhanAlertTokenRef.current !== token) return;
+        clearWatchdog();
         audio.onended = null;
         audio.onerror = null;
+        audio.oncanplay = null;
+        audio.onplaying = null;
+        audio.ontimeupdate = null;
         audio.pause();
-        audio.src = audioUrl;
+        audio.src = src;
         audio.currentTime = 0;
+
+        audio.oncanplay = () => clearWatchdog();
+        audio.onplaying = () => {
+          clearWatchdog();
+          setActiveAdhanBanner((curr) =>
+            curr ? { ...curr, isPlaying: true } : null
+          );
+        };
         audio.onended = () => {
+          if (adhanAlertTokenRef.current !== token) return;
+          clearWatchdog();
           if (adhanCutoffTimerRef.current !== null) {
             window.clearTimeout(adhanCutoffTimerRef.current);
             adhanCutoffTimerRef.current = null;
@@ -629,6 +708,13 @@ export function Phase1PhoneSimulator() {
           );
         };
         audio.onerror = () => {
+          if (adhanAlertTokenRef.current !== token) return;
+          clearWatchdog();
+          if (!isOfflineSource && !fallbackAttempted && src !== LOCAL_FALLBACK_ADHAN_URL) {
+            fallbackAttempted = true;
+            startSource(LOCAL_FALLBACK_ADHAN_URL, true);
+            return;
+          }
           if (adhanCutoffTimerRef.current !== null) {
             window.clearTimeout(adhanCutoffTimerRef.current);
             adhanCutoffTimerRef.current = null;
@@ -637,25 +723,17 @@ export function Phase1PhoneSimulator() {
             curr ? { ...curr, isPlaying: false } : null
           );
         };
-        setActiveAdhanBanner({
-          prayerName: prayer,
-          timeText: time,
-          muezzinName: muezzin,
-          isPlaying: true,
-        });
-        let shortFromStorage = false;
-        try {
-          shortFromStorage = localStorage.getItem(ADHAN_STORAGE_KEYS.SHORT_TAKBIRS) === 'true';
-        } catch {
-          shortFromStorage = false;
+
+        if (!isOfflineSource && src !== LOCAL_FALLBACK_ADHAN_URL) {
+          adhanWatchdogTimerRef.current = window.setTimeout(() => {
+            if (adhanAlertTokenRef.current === token && !fallbackAttempted && audio.readyState < 2) {
+              fallbackAttempted = true;
+              startSource(LOCAL_FALLBACK_ADHAN_URL, true);
+            }
+          }, 4500);
         }
-        if (
-          enforceShortCutoff ||
-          shortAdhan ||
-          shortFromStorage ||
-          muezzin.includes('التكبيرات') ||
-          muezzin.includes('مختصر')
-        ) {
+
+        if (isShort) {
           audio.ontimeupdate = () => {
             if (audio.currentTime >= 21.15) {
               audio.ontimeupdate = null;
@@ -666,6 +744,9 @@ export function Phase1PhoneSimulator() {
               );
             }
           };
+          if (adhanCutoffTimerRef.current !== null) {
+            window.clearTimeout(adhanCutoffTimerRef.current);
+          }
           adhanCutoffTimerRef.current = window.setTimeout(() => {
             if (adhanAlertAudioRef.current) {
               adhanAlertAudioRef.current.ontimeupdate = null;
@@ -679,18 +760,39 @@ export function Phase1PhoneSimulator() {
         } else {
           audio.ontimeupdate = null;
         }
-        audio.play().catch(() =>
+
+        audio.play().catch(() => {
+          if (adhanAlertTokenRef.current !== token) return;
+          if (!isOfflineSource && !fallbackAttempted && src !== LOCAL_FALLBACK_ADHAN_URL) {
+            fallbackAttempted = true;
+            startSource(LOCAL_FALLBACK_ADHAN_URL, true);
+            return;
+          }
           setActiveAdhanBanner((curr) =>
             curr ? { ...curr, isPlaying: false } : null
-          )
-        );
-      } else {
-        setActiveAdhanBanner({
-          prayerName: prayer,
-          timeText: time,
-          muezzinName: muezzin,
-          isPlaying: false,
+          );
         });
+      };
+
+      setActiveAdhanBanner({
+        prayerName: prayer,
+        timeText: time,
+        muezzinName: muezzin,
+        audioUrl: syncCachedSrc || fallbackRemoteUrl,
+        isShortTakbir: isShort,
+        isPlaying: true,
+      });
+
+      if (syncCachedSrc) {
+        startSource(syncCachedSrc, true);
+      } else if (matchedVoice) {
+        void resolveBestMuezzinAudioSrc(matchedVoice).then(({ src, isOfflineCached }) => {
+          if (adhanAlertTokenRef.current !== token) return;
+          setActiveAdhanBanner((curr) => (curr ? { ...curr, audioUrl: src } : null));
+          startSource(src, isOfflineCached);
+        });
+      } else {
+        startSource(fallbackRemoteUrl, fallbackRemoteUrl === LOCAL_FALLBACK_ADHAN_URL);
       }
     },
     [pauseCompetingAudio, shortAdhan, tafsirSpeech]
@@ -698,6 +800,9 @@ export function Phase1PhoneSimulator() {
 
   useEffect(() => {
     return () => {
+      if (adhanWatchdogTimerRef.current !== null) {
+        window.clearTimeout(adhanWatchdogTimerRef.current);
+      }
       if (adhanCutoffTimerRef.current !== null) {
         window.clearTimeout(adhanCutoffTimerRef.current);
       }
@@ -807,6 +912,15 @@ export function Phase1PhoneSimulator() {
         })),
     [homePrayerStatus.dailyTimes]
   );
+
+  // تحميل وحفظ أصوات المؤذنين المختارين تلقائياً في المتصفح للتشغيل بدون إنترنت
+  useEffect(() => {
+    const saved = loadSavedPrayerPrefs();
+    const ids = shortAdhan ? ['short_takbir'] : Object.values(saved.prayerMuezzinIds);
+    scanCachedMuezzins()
+      .then(() => preCacheMuezzinIds(ids))
+      .catch(() => {});
+  }, [prayerPrefsVersion, shortAdhan]);
 
   // Load cached Mushaf on mount
   useEffect(() => {
@@ -1526,17 +1640,36 @@ export function Phase1PhoneSimulator() {
                 <span className="font-bold">
                   حان الآن موعد أذان {activeAdhanBanner.prayerName} · {activeAdhanBanner.timeText}
                 </span>
-                <button
-                  type="button"
-                  onClick={stopAdhanAlert}
-                  className="px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px]"
-                >
-                  إغلاق الأذان
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {!activeAdhanBanner.isPlaying && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        playAdhanAlert(
+                          activeAdhanBanner.prayerName,
+                          activeAdhanBanner.timeText,
+                          activeAdhanBanner.muezzinName,
+                          activeAdhanBanner.audioUrl,
+                          activeAdhanBanner.isShortTakbir
+                        )
+                      }
+                      className="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px]"
+                    >
+                      تشغيل الصوت
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={stopAdhanAlert}
+                    className="px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px]"
+                  >
+                    إغلاق الأذان
+                  </button>
+                </div>
               </div>
               <div className="text-[10px] text-emerald-200 flex items-center justify-between">
                 <span>{activeAdhanBanner.muezzinName}</span>
-                <span>{activeAdhanBanner.isPlaying ? 'الأذان يصدح الآن' : 'تنبيه الأذان'}</span>
+                <span>{activeAdhanBanner.isPlaying ? 'الأذان يصدح الآن' : 'اضغط تشغيل الصوت'}</span>
               </div>
             </div>
           )}
