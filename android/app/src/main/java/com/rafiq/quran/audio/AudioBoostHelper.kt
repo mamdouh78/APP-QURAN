@@ -47,9 +47,9 @@ class AudioBoostController(
 
         runCatching {
             val enhancer = LoudnessEnhancer(audioSessionId)
-            val res = enhancer.setTargetGain(gainMillibels)
-            enhancer.enabled = true
-            if (res == android.media.audiofx.AudioEffect.SUCCESS) {
+            enhancer.setTargetGain(gainMillibels)
+            val enableResult = enhancer.setEnabled(true)
+            if (enableResult == android.media.audiofx.AudioEffect.SUCCESS || enhancer.enabled) {
                 loudnessEnhancer = enhancer
             } else {
                 enhancer.release()
