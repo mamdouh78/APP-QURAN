@@ -41,6 +41,12 @@ jobs:
             chmod +x android/gradlew
           fi
 
+      - name: Create local.properties
+        run: |
+          WORKDIR="."
+          if [ -f "android/gradlew" ]; then WORKDIR="android"; fi
+          echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > "$WORKDIR/local.properties"
+
       - name: Configure Permanent Signing Keystore & Version Metadata
         id: keystore
         env:
