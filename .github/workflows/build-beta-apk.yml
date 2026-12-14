@@ -57,7 +57,7 @@ jobs:
       - name: Build Private Beta APK (com.rafiq.quran.beta)
         run: |
           cd "${{ steps.keystore.outputs.workdir }}"
-          ./gradlew assembleBetaRelease --no-daemon --max-workers=1 --console=plain --stacktrace
+          ./gradlew assembleBetaRelease --max-workers=1 --console=plain --stacktrace
 
       - name: Prepare Private Beta Artifact
         run: |
