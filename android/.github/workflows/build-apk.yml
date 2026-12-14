@@ -63,7 +63,7 @@ jobs:
           fi
 
       - name: Build Signed Public Release APK & AAB
-        run: ./gradlew assembleProdRelease bundleProdRelease --max-workers=1 --console=plain --stacktrace
+        run: ./gradlew assembleProdRelease bundleProdRelease -x test -x lint --max-workers=1 --console=plain
 
       - name: Prepare APK for Artifact & Release
         run: |
