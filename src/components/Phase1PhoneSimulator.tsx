@@ -3745,14 +3745,14 @@ export function Phase1PhoneSimulator() {
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <h2 className="text-base font-bold text-emerald-400">
-                التنقل السريع داخل محاكي رفيق القرآن (نسخة تجريبية غير رسمية v2.6.2-beta)
+                التنقل السريع داخل محاكي رفيق القرآن (الإصدار النهائي v2.6.1)
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
                 انتقل مباشرة إلى أي شاشة في التطبيق واختبر التكرار والأذان والمتشابهات
               </p>
             </div>
-            <span className="text-[11px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-3 py-1 rounded-full font-semibold">
-              نسخة تجريبية للمراجعة · منهج أهل السنة والأزهر
+            <span className="text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-3 py-1 rounded-full font-semibold">
+              النسخة النهائية الرسمية · منهج أهل السنة والأزهر
             </span>
           </div>
 
@@ -3792,8 +3792,8 @@ export function Phase1PhoneSimulator() {
         </div>
 
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-          <h3 className="text-sm font-bold text-amber-300">
-            تحديثات النسخة التجريبية غير الرسمية (v2.6.2-beta) — قبل النشر العام
+          <h3 className="text-sm font-bold text-emerald-300">
+            تحديثات الإصدار النهائي (v2.6.1)
           </h3>
           <ul className="space-y-2 text-xs text-slate-300 leading-6 list-disc list-inside">
             <li>
