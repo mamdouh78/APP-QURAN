@@ -3,11 +3,6 @@ name: Build & Publish Public Release APK
 on:
   push:
     branches: [ main, master ]
-    paths:
-      - 'version.json'
-      - 'android/version.json'
-      - 'android/app/build.gradle.kts'
-      - 'app/build.gradle.kts'
   workflow_dispatch:
 
 permissions:

@@ -2,7 +2,7 @@ name: Build Private Beta APK (Developer Only)
 
 on:
   push:
-    branches: [ main, master, beta, staging ]
+    branches: [ beta, staging ]
   workflow_dispatch:
 
 jobs:
