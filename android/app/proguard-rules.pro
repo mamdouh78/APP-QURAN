@@ -21,6 +21,10 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep @kotlinx.serialization.Serializable class com.rafiq.quran.** { *; }
+-keepclassmembers class com.rafiq.quran.** {
+    static ** Companion;
+    public static kotlinx.serialization.KSerializer serializer(...);
+}
 
 # Keep Kotlin Enum values/entries (used across DataStore & Room)
 -keepclassmembers enum * {
@@ -32,11 +36,13 @@
 # Hilt / Dagger
 -keep class dagger.hilt.** { *; }
 -keep class javax.inject.** { *; }
+-keep @dagger.hilt.EntryPoint interface * { *; }
 -keep @dagger.hilt.android.AndroidEntryPoint class * { *; }
 -keep @dagger.hilt.android.HiltAndroidApp class * { *; }
+-keep @dagger.hilt.android.lifecycle.HiltViewModel class * { *; }
 
 # Room
--keep class * extends androidx.room.RoomDatabase
+-keep class * extends androidx.room.RoomDatabase { *; }
 -dontwarn androidx.room.paging.**
 
 # Media3 / ExoPlayer
@@ -44,10 +50,17 @@
 -dontwarn androidx.media3.**
 
 # WorkManager
--keep class * extends androidx.work.Worker
--keep class * extends androidx.work.CoroutineWorker
+-keep class * extends androidx.work.Worker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.work.CoroutineWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
 
 # OkHttp
 -dontwarn okhttp3.**
 -dontwarn okio.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
 -keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase

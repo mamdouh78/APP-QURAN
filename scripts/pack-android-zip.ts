@@ -8,7 +8,20 @@ const outputZipPath = path.resolve('public/RafiqAlQuran-Complete-Project.zip');
 const distZipPath = path.resolve('dist/RafiqAlQuran-Complete-Project.zip');
 
 if (fs.existsSync(androidDir)) {
-  zip.addLocalFolder(androidDir, 'RafiqAlQuran');
+  const excludedDirs = new Set(['.gradle', 'build', '.idea', '.cxx']);
+  const addFilteredFolder = (dirPath: string, zipBase: string) => {
+    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+      if (excludedDirs.has(entry.name)) continue;
+      const fullPath = path.join(dirPath, entry.name);
+      const entryZipPath = `${zipBase}/${entry.name}`;
+      if (entry.isDirectory()) {
+        addFilteredFolder(fullPath, entryZipPath);
+      } else if (entry.isFile()) {
+        zip.addLocalFile(fullPath, zipBase);
+      }
+    }
+  };
+  addFilteredFolder(androidDir, 'RafiqAlQuran');
   fs.mkdirSync(path.dirname(outputZipPath), { recursive: true });
   zip.writeZip(outputZipPath);
   console.log('Successfully created public/RafiqAlQuran-Complete-Project.zip');
