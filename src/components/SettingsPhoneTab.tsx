@@ -753,7 +753,7 @@ export function SettingsPhoneTab({
                   onClick={() => onOpenDeveloperInfo?.()}
                 />
                 <div>
-                  <div className={`font-bold ${palette.accent}`}>رفيق القرآن — الإصدار النهائي 2.6.2</div>
+                  <div className={`font-bold ${palette.accent}`}>رفيق القرآن — الإصدار النهائي 2.6.3</div>
                   <div className={`text-[10px] ${palette.muted}`}>اضغط على الأيقونة لعرض بطاقة الدعاء للمُعِدّ</div>
                 </div>
               </div>

@@ -115,6 +115,7 @@ import { MutashabihatPhoneTab } from './MutashabihatPhoneTab';
 import {
   countLinkedMutashabihatForAyah,
   findMutashabihatForAyah,
+  MUTASHABIHAT_GROUPS,
 } from '../data/mutashabihatCatalog';
 
 type BottomNavTab = 'home' | 'mushaf' | 'radio' | 'favorites' | 'more';
@@ -407,7 +408,7 @@ export function Phase1PhoneSimulator() {
   const [repeatCountTarget, setRepeatCountTarget] = useState<number>(3);
   const [currentRepeatCount, setCurrentRepeatCount] = useState<number>(0);
   const [continueAfterRepeat, setContinueAfterRepeat] = useState<boolean>(true);
-  const [autoPlayNextSurah, setAutoPlayNextSurah] = useState<boolean>(false);
+  const [autoPlayNextSurah, setAutoPlayNextSurah] = useState<boolean>(true);
   const [showRepeatSheet, setShowRepeatSheet] = useState<boolean>(false);
 
   const ayahAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -430,6 +431,9 @@ export function Phase1PhoneSimulator() {
   const [loadingTafsir, setLoadingTafsir] = useState<boolean>(false);
   const [showSurahPickerModal, setShowSurahPickerModal] = useState<boolean>(false);
   const [surahPickerSearch, setSurahPickerSearch] = useState<string>('');
+  const [showMultiSurahPlayModal, setShowMultiSurahPlayModal] = useState<boolean>(false);
+  const currentPageRef = useRef<number>(1);
+  currentPageRef.current = currentPage;
 
   const repeatConfigRef = useRef({
     repeatMode: 'off' as RepeatMode,
@@ -438,7 +442,7 @@ export function Phase1PhoneSimulator() {
     repeatCountTarget: 3,
     currentRepeatCount: 0,
     continueAfterRepeat: true,
-    autoPlayNextSurah: false,
+    autoPlayNextSurah: true,
     repeatSurahNumber: null as number | null,
     selectedReciterId: MUSHAF_RECITERS[0].id as string,
     dataSaverAudio: false,
@@ -957,14 +961,20 @@ export function Phase1PhoneSimulator() {
 
   // Fetch current page ayahs & layout for the active Mushaf edition (0ms on cache hit + adjacent prefetch)
   useEffect(() => {
-    if (mushafScrollRef.current) {
-      mushafScrollRef.current.scrollTop = 0;
-    }
     const syncHit = getCachedPageByEditionSync(
       currentPage,
       mushafEdition,
       downloadedMushafPages
     );
+    const hasPlayingAyahOnPage = Boolean(
+      playingAyahKey &&
+        syncHit?.ayahs.some(
+          (a) => `${a.surahNumber}_${a.numberInSurah}` === playingAyahKey
+        )
+    );
+    if (mushafScrollRef.current && !hasPlayingAyahOnPage) {
+      mushafScrollRef.current.scrollTop = 0;
+    }
     if (syncHit) {
       setPageAyahs(syncHit.ayahs);
       setMadinahLines(syncHit.madinahLines);
@@ -1083,17 +1093,40 @@ export function Phase1PhoneSimulator() {
       setIsAyahAudioPlaying(true);
 
       if (targetPageHint && targetPageHint >= 1 && targetPageHint <= 604) {
-        setCurrentPage(targetPageHint);
+        if (currentPageRef.current !== targetPageHint) {
+          setCurrentPage(targetPageHint);
+        }
       } else {
-        fetchSurahAyahs(surahNumber, downloadedPagesRef.current)
-          .then((ayahList) => {
-            if (audioPlaybackTokenRef.current !== myToken) return;
-            const match = ayahList.find((a) => a.numberInSurah === safeAyah);
-            if (match && match.page >= 1 && match.page <= 604) {
-              setCurrentPage(match.page);
-            }
-          })
-          .catch(() => {});
+        const currentPageMatch = pageAyahsRef.current.find(
+          (a) => a.surahNumber === surahNumber && a.numberInSurah === safeAyah
+        );
+        const downloadedMatch =
+          currentPageMatch ??
+          Object.values(downloadedPagesRef.current)
+            .flatMap((p) => p.ayahs)
+            .find(
+              (a) => a.surahNumber === surahNumber && a.numberInSurah === safeAyah
+            );
+        if (downloadedMatch && downloadedMatch.page >= 1 && downloadedMatch.page <= 604) {
+          if (currentPageRef.current !== downloadedMatch.page) {
+            setCurrentPage(downloadedMatch.page);
+          }
+        } else {
+          fetchSurahAyahs(surahNumber, downloadedPagesRef.current)
+            .then((ayahList) => {
+              if (audioPlaybackTokenRef.current !== myToken) return;
+              const match = ayahList.find((a) => a.numberInSurah === safeAyah);
+              if (
+                match &&
+                match.page >= 1 &&
+                match.page <= 604 &&
+                currentPageRef.current !== match.page
+              ) {
+                setCurrentPage(match.page);
+              }
+            })
+            .catch(() => {});
+        }
       }
 
       audio.onended = () => {
@@ -1203,12 +1236,13 @@ export function Phase1PhoneSimulator() {
           return;
         }
 
-        // Repeat OFF: sequential playback within current surah (next surah only if explicitly enabled)
+        // Repeat OFF: sequential playback within current surah and automatic continuation to next surah
         if (safeAyah < maxAyahs) {
           void playSurahAyah(surahNumber, safeAyah + 1, reciter);
         } else if (cfg.autoPlayNextSurah && surahNumber < 114) {
           const nextSurah = surahNumber + 1;
           const nextEntry = FULL_SURAH_DIRECTORY.find((d) => d.number === nextSurah);
+          showNotice(`الانتقال إلى سورة ${nextEntry?.nameAr ?? nextSurah}`);
           void playSurahAyah(nextSurah, 1, reciter, nextEntry?.startPage);
         } else {
           setIsAyahAudioPlaying(false);
@@ -1242,6 +1276,13 @@ export function Phase1PhoneSimulator() {
     },
     [playSurahAyah]
   );
+
+  const pauseAyahAudio = useCallback(() => {
+    if (ayahAudioRef.current) {
+      ayahAudioRef.current.pause();
+    }
+    setIsAyahAudioPlaying(false);
+  }, []);
 
   const stopAyahAudio = useCallback(() => {
     audioPlaybackTokenRef.current += 1;
@@ -1455,6 +1496,115 @@ export function Phase1PhoneSimulator() {
     return groups;
   }, [pageAyahs]);
 
+  const playingAyahParts = useMemo(() => {
+    if (!playingAyahKey) return null;
+    const [sStr, aStr] = playingAyahKey.split('_');
+    const sNum = Number(sStr);
+    const aNum = Number(aStr);
+    if (!Number.isFinite(sNum) || !Number.isFinite(aNum) || sNum < 1 || aNum < 1) {
+      return null;
+    }
+    const meta = FULL_SURAH_DIRECTORY.find((d) => d.number === sNum);
+    return {
+      surahNumber: sNum,
+      ayahNumber: aNum,
+      surahNameAr: meta?.nameAr ?? String(sNum),
+    };
+  }, [playingAyahKey]);
+
+  const isPlayingAyahOnCurrentPage = useMemo(() => {
+    if (!playingAyahKey) return false;
+    return pageAyahs.some(
+      (a) => `${a.surahNumber}_${a.numberInSurah}` === playingAyahKey
+    );
+  }, [pageAyahs, playingAyahKey]);
+
+  const jumpToPlayingAyah = useCallback(() => {
+    if (!playingAyahParts) return;
+    if (isPlayingAyahOnCurrentPage) {
+      const container = mushafScrollRef.current;
+      const target = container?.querySelector(
+        `[data-ayah-key="${playingAyahKey}"]`
+      ) as HTMLElement | null;
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      return;
+    }
+    const cachedMatch = Object.values(downloadedPagesRef.current)
+      .flatMap((p) => p.ayahs)
+      .find(
+        (a) =>
+          a.surahNumber === playingAyahParts.surahNumber &&
+          a.numberInSurah === playingAyahParts.ayahNumber
+      );
+    if (cachedMatch && cachedMatch.page >= 1 && cachedMatch.page <= 604) {
+      setCurrentPage(cachedMatch.page);
+      return;
+    }
+    fetchSurahAyahs(playingAyahParts.surahNumber, downloadedPagesRef.current)
+      .then((list) => {
+        const found = list.find(
+          (a) => a.numberInSurah === playingAyahParts.ayahNumber
+        );
+        if (found && found.page >= 1 && found.page <= 604) {
+          setCurrentPage(found.page);
+        } else {
+          const meta = FULL_SURAH_DIRECTORY.find(
+            (d) => d.number === playingAyahParts.surahNumber
+          );
+          if (meta) setCurrentPage(meta.startPage);
+        }
+      })
+      .catch(() => {
+        const meta = FULL_SURAH_DIRECTORY.find(
+          (d) => d.number === playingAyahParts.surahNumber
+        );
+        if (meta) setCurrentPage(meta.startPage);
+      });
+  }, [isPlayingAyahOnCurrentPage, playingAyahKey, playingAyahParts]);
+
+  const resumePausedAyah = useCallback(() => {
+    if (!playingAyahParts) return;
+    const audio = ayahAudioRef.current;
+    if (audio && audio.src) {
+      setIsAyahAudioPlaying(true);
+      audio.play().catch(() => {
+        void playSurahAyah(
+          playingAyahParts.surahNumber,
+          playingAyahParts.ayahNumber
+        );
+      });
+    } else {
+      void playSurahAyah(
+        playingAyahParts.surahNumber,
+        playingAyahParts.ayahNumber
+      );
+    }
+  }, [playSurahAyah, playingAyahParts]);
+
+  // Smoothly keep active recited ayah centered in Mushaf viewport whenever page/ayah renders
+  useEffect(() => {
+    if (activeScreen !== 'mushaf' || !playingAyahKey || loadingPage) return;
+    if (!isPlayingAyahOnCurrentPage) return;
+    const raf = window.requestAnimationFrame(() => {
+      const container = mushafScrollRef.current;
+      if (!container) return;
+      const target = container.querySelector(
+        `[data-ayah-key="${playingAyahKey}"]`
+      ) as HTMLElement | null;
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [
+    activeScreen,
+    playingAyahKey,
+    currentPage,
+    loadingPage,
+    isPlayingAyahOnCurrentPage,
+    madinahLines,
+    pageAyahs,
+    zoomScale,
+  ]);
+
   const activeRepeatSurahNum = repeatTargetSurah?.surahNumber ?? currentPrimarySurahNum;
   const activeRepeatSurahName = repeatTargetSurah?.surahNameAr ?? currentPrimarySurah;
   const activeRepeatSurahAyahCount = repeatTargetSurah?.ayahCount ?? currentSurahAyahCount;
@@ -1468,6 +1618,7 @@ export function Phase1PhoneSimulator() {
   useEffect(() => {
     setSelectedQuickAyah(null);
     setMutashabihatAyah(null);
+    setShowMultiSurahPlayModal(false);
     if (repeatMode === 'off') {
       setRepeatTargetSurah(null);
       repeatConfigRef.current.repeatSurahNumber = null;
@@ -1506,6 +1657,8 @@ export function Phase1PhoneSimulator() {
       activeScreen !== 'mushaf' ||
       !mushafControlsVisible ||
       showRepeatSheet ||
+      showMultiSurahPlayModal ||
+      showSurahPickerModal ||
       showPageJumpInput ||
       scrubberPage !== null ||
       Boolean(selectedQuickAyah) ||
@@ -1524,6 +1677,8 @@ export function Phase1PhoneSimulator() {
     mushafControlsVisible,
     mushafControlsTick,
     showRepeatSheet,
+    showMultiSurahPlayModal,
+    showSurahPickerModal,
     showPageJumpInput,
     scrubberPage,
     selectedQuickAyah,
@@ -1537,6 +1692,8 @@ export function Phase1PhoneSimulator() {
     if (
       activeScreen !== 'mushaf' ||
       showRepeatSheet ||
+      showMultiSurahPlayModal ||
+      showSurahPickerModal ||
       showPageJumpInput ||
       Boolean(selectedQuickAyah) ||
       Boolean(mutashabihatAyah) ||
@@ -1560,6 +1717,8 @@ export function Phase1PhoneSimulator() {
   }, [
     activeScreen,
     showRepeatSheet,
+    showMultiSurahPlayModal,
+    showSurahPickerModal,
     showPageJumpInput,
     selectedQuickAyah,
     mutashabihatAyah,
@@ -1914,7 +2073,7 @@ export function Phase1PhoneSimulator() {
                           onClick={() => {
                             bumpMushafControlsTimer();
                             if (isAyahAudioPlaying) {
-                              stopAyahAudio();
+                              pauseAyahAudio();
                             } else if (repeatMode === 'ayah') {
                               isPlayingContinuationTailRef.current = false;
                               repeatConfigRef.current.currentRepeatCount = 0;
@@ -1927,6 +2086,13 @@ export function Phase1PhoneSimulator() {
                               repeatConfigRef.current.repeatSurahNumber = activeRepeatSurahNum;
                               setCurrentRepeatCount(0);
                               void playSurahAyah(activeRepeatSurahNum, 1);
+                            } else if (pageSurahGroups.length > 1) {
+                              setShowMultiSurahPlayModal(true);
+                            } else if (
+                              playingAyahParts &&
+                              pageSurahGroups[0]?.surahNumber === playingAyahParts.surahNumber
+                            ) {
+                              resumePausedAyah();
                             } else if (pageAyahs.length > 0) {
                               playAyahAudio(pageAyahs[0]);
                             }
@@ -2190,20 +2356,54 @@ export function Phase1PhoneSimulator() {
                     )}
 
                     {/* Top Madinah Page Header inside Ornate Frame */}
-                    <div className="flex items-center justify-between px-1.5 pb-1 mb-1 border-b border-[#9E7B3A]/35 text-[11px] font-amiri shrink-0">
+                    <div className="flex items-center justify-between gap-1 px-1.5 pb-1 mb-1 border-b border-[#9E7B3A]/35 text-[11px] font-amiri shrink-0">
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           setShowSurahPickerModal(true);
                         }}
-                        className={`font-bold inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer ${palette.accent}`}
+                        className={`font-bold inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer shrink-0 ${palette.accent}`}
                         title="اضغط لاختيار وتغيير السورة"
                       >
                         <BookOpen className="w-3.5 h-3.5 opacity-80" />
                         <span>سُورَةُ {currentPrimarySurah}</span>
                         <ChevronDown className="w-3 h-3 opacity-70" />
                       </button>
+
+                      {playingAyahParts && (
+                        <div className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 border border-amber-500/40 px-1.5 py-0.5 text-[10px] font-cairo font-bold text-[#8B6A2B] dark:text-amber-300 min-w-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              jumpToPlayingAyah();
+                            }}
+                            className="truncate hover:underline cursor-pointer"
+                            title="الانتقال إلى الآية المقروءة"
+                          >
+                            {isPlayingAyahOnCurrentPage
+                              ? `${isAyahAudioPlaying ? 'يُتلى' : 'متوقف'} ﴿${toArabicIndic(
+                                  playingAyahParts.ayahNumber
+                                )}﴾`
+                              : `يُتلى: ${playingAyahParts.surahNameAr} ﴿${toArabicIndic(
+                                  playingAyahParts.ayahNumber
+                                )}﴾ · انتقال`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              stopAyahAudio();
+                            }}
+                            className="opacity-70 hover:opacity-100 px-0.5"
+                            title="إيقاف التلاوة"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+
                       <button
                         type="button"
                         onClick={(e) => {
@@ -2212,7 +2412,7 @@ export function Phase1PhoneSimulator() {
                           setShowPageJumpInput((prev) => !prev);
                           revealMushafControls();
                         }}
-                        className="text-[#8B6A2B] dark:text-amber-300 font-semibold hover:underline cursor-pointer"
+                        className="text-[#8B6A2B] dark:text-amber-300 font-semibold hover:underline cursor-pointer shrink-0"
                         title="انتقال للجزء أو رقم الصفحة"
                       >
                         الجزء {toArabicIndic(currentJuz)} · الحزب {toArabicIndic(currentHizb)}
@@ -2309,6 +2509,7 @@ export function Phase1PhoneSimulator() {
                                     return (
                                       <span
                                         key={`${line.lineNumber}_${wIdx}`}
+                                        data-ayah-key={ayahKey}
                                         onDoubleClick={(e) => {
                                           if (suppressAyahClickRef.current) return;
                                           e.stopPropagation();
@@ -2320,9 +2521,11 @@ export function Phase1PhoneSimulator() {
                                           );
                                           if (targetAyah) setSelectedQuickAyah(targetAyah);
                                         }}
-                                        className={`cursor-pointer rounded px-[1px] ${
+                                        className={`cursor-pointer rounded px-[1px] transition-colors ${
                                           isPlayingWord
-                                            ? 'bg-emerald-500/25'
+                                            ? isAyahAudioPlaying
+                                              ? 'bg-amber-400/35 dark:bg-amber-500/35 ring-1 ring-amber-500/60'
+                                              : 'bg-amber-400/20 dark:bg-amber-500/20 ring-1 ring-amber-500/40'
                                             : isQuickSelectedWord
                                             ? 'bg-emerald-500/20 ring-1 ring-emerald-600/45'
                                             : isInRepeatRange
@@ -2427,6 +2630,7 @@ export function Phase1PhoneSimulator() {
                                     return (
                                       <span
                                         key={ayahKey}
+                                        data-ayah-key={ayahKey}
                                         onDoubleClick={(e) => {
                                           if (suppressAyahClickRef.current) return;
                                           e.stopPropagation();
@@ -2435,7 +2639,9 @@ export function Phase1PhoneSimulator() {
                                         }}
                                         className={`cursor-pointer transition rounded-md px-0.5 ${
                                           isPlayingThis
-                                            ? 'bg-emerald-500/25 ring-1 ring-emerald-500/60'
+                                            ? isAyahAudioPlaying
+                                              ? 'bg-amber-400/35 dark:bg-amber-500/35 ring-1 ring-amber-500/65'
+                                              : 'bg-amber-400/22 dark:bg-amber-500/22 ring-1 ring-amber-500/45'
                                             : isQuickSelectedThis
                                             ? 'bg-emerald-500/20 ring-1 ring-emerald-600/50'
                                             : isInRepeatRange
@@ -2968,32 +3174,32 @@ export function Phase1PhoneSimulator() {
                             />
                           </label>
 
-                          {/* Auto Play Next Surah Toggle */}
-                          <label
-                            className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border border-black/10 cursor-pointer ${palette.card}`}
-                          >
-                            <div>
-                              <div className="text-[11px] font-bold">
-                                الانتقال التلقائي للسورة التالية
-                              </div>
-                              <div className="text-[10px] opacity-75">
-                                بدء تلاوة السورة التالية بعد خاتمة السورة الحالية (اختياري)
-                              </div>
-                            </div>
-                            <input
-                              type="checkbox"
-                              checked={autoPlayNextSurah}
-                              onChange={(e) => setAutoPlayNextSurah(e.target.checked)}
-                              className="w-4 h-4 accent-emerald-600 shrink-0"
-                            />
-                          </label>
-
                           <div className={`text-[11px] font-bold ${palette.accent}`}>
                             التكرار الحالي: {currentRepeatCount} من{' '}
                             {repeatCountTarget === -1 ? '∞' : repeatCountTarget}
                           </div>
                         </div>
                       )}
+
+                      {/* Auto Play Next Surah Toggle (always visible even when Repeat is OFF) */}
+                      <label
+                        className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border border-black/10 cursor-pointer ${palette.card}`}
+                      >
+                        <div>
+                          <div className="text-[11px] font-bold">
+                            الانتقال التلقائي للسورة التالية
+                          </div>
+                          <div className="text-[10px] opacity-75">
+                            إكمال القراءة وتقليب الصفحات تلقائياً عند نهاية كل سورة
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={autoPlayNextSurah}
+                          onChange={(e) => setAutoPlayNextSurah(e.target.checked)}
+                          className="w-4 h-4 accent-emerald-600 shrink-0"
+                        />
+                      </label>
 
                       <div className="flex items-center gap-2 pt-1">
                         {repeatMode !== 'off' && (
@@ -3360,7 +3566,7 @@ export function Phase1PhoneSimulator() {
                           }}
                           className={`w-full py-2 rounded-xl text-xs font-bold ${palette.chipIdle}`}
                         >
-                          فتح فهرس جميع المتشابهات ({toArabicIndic(30)} موضوعاً)
+                          فتح فهرس جميع المتشابهات ({toArabicIndic(MUTASHABIHAT_GROUPS.length)} موضوعاً)
                         </button>
                       </div>
                     </div>
@@ -3447,6 +3653,110 @@ export function Phase1PhoneSimulator() {
                                 ص {toArabicIndic(surah.startPage)}
                               </span>
                             </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Multi-Surah Page Chooser Modal */}
+                {showMultiSurahPlayModal && pageSurahGroups.length > 1 && (
+                  <div
+                    onClick={() => setShowMultiSurahPlayModal(false)}
+                    className="absolute inset-0 z-40 bg-black/60 flex flex-col justify-end"
+                  >
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className={`rounded-t-3xl p-4 border-t border-amber-500/40 max-h-[82%] flex flex-col space-y-3 ${palette.surface} ${palette.text}`}
+                    >
+                      <div className="flex items-center justify-between gap-2 border-b border-black/10 pb-2">
+                        <div>
+                          <div className="text-xs font-bold">اختر السورة للتشغيل</div>
+                          <div className={`text-[10px] ${palette.muted}`}>
+                            تحتوي هذه الصفحة على {toArabicIndic(pageSurahGroups.length)} سور
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowMultiSurahPlayModal(false)}
+                          className="p-1 rounded-lg bg-black/5 hover:bg-black/10"
+                          aria-label="إغلاق"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      {playingAyahParts && !isAyahAudioPlaying && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowMultiSurahPlayModal(false);
+                            resumePausedAyah();
+                          }}
+                          className={`w-full py-2 px-3 rounded-xl text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 ${palette.primaryBg}`}
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                          <span>
+                            متابعة التلاوة: سورة {playingAyahParts.surahNameAr} ﴿
+                            {toArabicIndic(playingAyahParts.ayahNumber)}﴾
+                          </span>
+                        </button>
+                      )}
+
+                      <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+                        {pageSurahGroups.map((group) => {
+                          const firstAyah = group.ayahs[0];
+                          if (!firstAyah) return null;
+                          const surahMeta = FULL_SURAH_DIRECTORY.find(
+                            (d) => d.number === group.surahNumber
+                          );
+                          return (
+                            <div
+                              key={group.surahNumber}
+                              className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 ${palette.card}`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowMultiSurahPlayModal(false);
+                                  playAyahAudio(firstAyah);
+                                }}
+                                className="flex-1 text-right flex items-center gap-2 cursor-pointer"
+                              >
+                                <span
+                                  className={`w-7 h-7 rounded-lg text-white flex items-center justify-center shrink-0 ${palette.primaryBg}`}
+                                >
+                                  <Play className="w-3.5 h-3.5" />
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold truncate">
+                                    سورة {group.surahNameAr}
+                                  </div>
+                                  <div className={`text-[10px] ${palette.muted}`}>
+                                    من الآية {toArabicIndic(firstAyah.numberInSurah)} في هذه الصفحة
+                                  </div>
+                                </div>
+                              </button>
+
+                              {firstAyah.numberInSurah > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowMultiSurahPlayModal(false);
+                                    void playSurahAyah(
+                                      group.surahNumber,
+                                      1,
+                                      undefined,
+                                      surahMeta?.startPage
+                                    );
+                                  }}
+                                  className={`px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 ${palette.chipIdle}`}
+                                >
+                                  من أولها
+                                </button>
+                              )}
+                            </div>
                           );
                         })}
                       </div>
@@ -3745,7 +4055,7 @@ export function Phase1PhoneSimulator() {
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <h2 className="text-base font-bold text-emerald-400">
-                التنقل السريع داخل محاكي رفيق القرآن (الإصدار النهائي v2.6.2)
+                التنقل السريع داخل محاكي رفيق القرآن (الإصدار النهائي v2.6.3)
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
                 انتقل مباشرة إلى أي شاشة في التطبيق واختبر التكرار والأذان والمتشابهات
@@ -3793,17 +4103,20 @@ export function Phase1PhoneSimulator() {
 
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
           <h3 className="text-sm font-bold text-emerald-300">
-            تحديثات الإصدار النهائي (v2.6.2)
+            تحديثات الإصدار الجديد (v2.6.3)
           </h3>
           <ul className="space-y-2 text-xs text-slate-300 leading-6 list-disc list-inside">
+            <li>
+              <strong className="text-white">التلاوة المتواصلة وتخيير السورة في الصفحة:</strong> عند احتواء الصفحة على أكثر من سورة يظهر اختيار السورة المراد تشغيلها، مع مواصلة التلاوة وتقليب الصفحات تلقائياً عند نهاية السورة وتظليل وتتبّع الآية المقروءة باستمرار.
+            </li>
+            <li>
+              <strong className="text-white">مراجعة وتوسيع متشابهات القرآن الكريم:</strong> توسيع وتدقيق المتشابهات إلى {toArabicIndic(MUTASHABIHAT_GROUPS.length)} موضوعاً موثقاً بالرسم العثماني (بما فيها آيات أظلم ممن افترى، وسيروا في الأرض، ولقد يسرنا القرآن للذكر، وغيرها) مع البحث بدون تشكيل والانتقال المباشر لصفحة المصحف.
+            </li>
             <li>
               <strong className="text-white">إصلاح التكرار ومنع تداخل الآيات:</strong> قفل الجلسة برمز متابعة لمنع تداخل الأصوات، ومواصلة التلاوة لباقي آيات <strong className="text-white">نفس السورة</strong> بعد التكرار دون قفز مفاجئ لسورة جديدة.
             </li>
             <li>
               <strong className="text-white">مراجعة وتحديث المؤذنين (٢٢ مؤذناً فريداً):</strong> استبدال الروابط المكررة بتسجيلات فريدة عالية الجودة، وضبط الأذان المختصر (٧.٥ ثوانٍ)، وتحسين جدولة الصلوات الخمس والعمل في الخلفية.
-            </li>
-            <li>
-              <strong className="text-white">إضافة متشابهات القرآن الكريم:</strong> ٣٠ موضوعاً موثقاً بالرسم العثماني وضوابط الحفظ مع المقارنة السريعة من داخل الآية والانتقال المباشر لصفحة المصحف.
             </li>
             <li>
               ظهور <strong className="text-white">قائمة اختيارات سريعة عند لمس أي آية</strong> (تشغيل، تكرار، تفسير، حفظ) مع الانتقال المباشر لصفحة الآية في المصحف.

@@ -297,7 +297,7 @@ class MushafDownloadManager @Inject constructor(
     private fun fetchStringUrl(url: String): String? = runCatching {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "RafiqAlQuran-Android/2.6.2")
+            .header("User-Agent", "RafiqAlQuran-Android/2.6.3")
             .build()
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@runCatching null
@@ -597,6 +597,7 @@ class MushafDownloadManager @Inject constructor(
     fun getPage(pageNumber: Int): MushafPageData {
         val safePage = pageNumber.coerceIn(1, 604)
         cachedPagesMap[safePage]?.let { return it }
+        onlineUthmaniPageCache[safePage]?.let { return it }
 
         val builtInAyahs = repository.getAyahsByPage(safePage)
         if (builtInAyahs.isNotEmpty()) {
@@ -632,6 +633,51 @@ class MushafDownloadManager @Inject constructor(
             primarySurahNameAr = nearestSurah.nameAr,
             ayahs = emptyList()
         )
+    }
+
+    fun findPageForAyahSync(surahNumber: Int, ayahNumber: Int): Int? {
+        val startPage = repository.getSurahStartPage(surahNumber).coerceIn(1, 604)
+        if (cachedPagesMap.isNotEmpty()) {
+            for (p in startPage..604) {
+                val pageData = cachedPagesMap[p] ?: continue
+                if (pageData.ayahs.any { it.surahNumber == surahNumber && it.numberInSurah == ayahNumber }) {
+                    return p
+                }
+                if (pageData.ayahs.isNotEmpty() && pageData.ayahs.first().surahNumber > surahNumber) {
+                    break
+                }
+            }
+        }
+        cachedSurahsMap[surahNumber]
+            ?.firstOrNull { it.numberInSurah == ayahNumber }
+            ?.page
+            ?.takeIf { it in 1..604 }
+            ?.let { return it }
+
+        for (p in startPage..604) {
+            val cachedOnline = onlineUthmaniPageCache[p] ?: continue
+            if (cachedOnline.ayahs.any { it.surahNumber == surahNumber && it.numberInSurah == ayahNumber }) {
+                return p
+            }
+        }
+        repository.getSurahs()
+            .firstOrNull { it.number == surahNumber }
+            ?.ayahs
+            ?.firstOrNull { it.numberInSurah == ayahNumber }
+            ?.page
+            ?.takeIf { it in 1..604 }
+            ?.let { return it }
+
+        return null
+    }
+
+    suspend fun findPageForAyah(surahNumber: Int, ayahNumber: Int): Int {
+        findPageForAyahSync(surahNumber, ayahNumber)?.let { return it }
+        val ayahs = getSurahAyahs(surahNumber)
+        return ayahs.firstOrNull { it.numberInSurah == ayahNumber }
+            ?.page
+            ?.takeIf { it in 1..604 }
+            ?: repository.getSurahStartPage(surahNumber).coerceIn(1, 604)
     }
 
     suspend fun getSurahAyahs(surahNumber: Int): List<com.rafiq.quran.data.model.Ayah> = withContext(Dispatchers.IO) {

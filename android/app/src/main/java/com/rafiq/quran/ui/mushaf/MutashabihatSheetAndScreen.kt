@@ -196,16 +196,16 @@ fun MutashabihatExplorerScreen(
     var selectedCategory by remember { mutableStateOf("الكل") }
 
     val filteredGroups = remember(searchQuery, selectedCategory) {
-        val q = searchQuery.trim()
+        val q = normalizeArabicForMutashabihatSearch(searchQuery)
         MutashabihatCatalog.groups.filter { group ->
             val catMatch = selectedCategory == "الكل" || group.categoryAr == selectedCategory
             val queryMatch = q.isBlank() ||
-                group.titleAr.contains(q) ||
-                group.hintAr.contains(q) ||
-                group.categoryAr.contains(q) ||
+                normalizeArabicForMutashabihatSearch(group.titleAr).contains(q) ||
+                normalizeArabicForMutashabihatSearch(group.hintAr).contains(q) ||
+                normalizeArabicForMutashabihatSearch(group.categoryAr).contains(q) ||
                 group.verses.any { v ->
-                    v.surahNameAr.contains(q) ||
-                        v.textUthmani.contains(q) ||
+                    normalizeArabicForMutashabihatSearch(v.surahNameAr).contains(q) ||
+                        normalizeArabicForMutashabihatSearch(v.textUthmani).contains(q) ||
                         v.ayahNumber.toString() == q
                 }
             catMatch && queryMatch
@@ -463,3 +463,22 @@ private fun MutashabihGroupCard(
         }
     }
 }
+
+private fun normalizeArabicForMutashabihatSearch(input: String): String {
+    val sb = StringBuilder(input.length)
+    for (ch in input.trim()) {
+        when {
+            ch in '\u0610'..'\u061A' ||
+                ch in '\u064B'..'\u065F' ||
+                ch == '\u0670' ||
+                ch in '\u06D6'..'\u06ED' ||
+                ch == '\u0640' -> Unit
+            ch == '\u0671' || ch == 'أ' || ch == 'إ' || ch == 'آ' -> sb.append('ا')
+            ch == 'ى' -> sb.append('ي')
+            ch == 'ة' -> sb.append('ه')
+            else -> sb.append(ch.lowercaseChar())
+        }
+    }
+    return sb.toString()
+}
+

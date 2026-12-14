@@ -105,6 +105,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -122,6 +123,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
@@ -239,6 +242,7 @@ fun MushafScreen(
         quickActionAyah != null ||
         mutashabihatTargetAyah != null ||
         state.selectedAyahForSheet != null ||
+        state.multiSurahPlayOptions.isNotEmpty() ||
         scrubberDragPage != null
 
     LaunchedEffect(controlsVisible, controlsInteractionTick, anyModalOpen) {
@@ -293,17 +297,21 @@ fun MushafScreen(
         }
     }
 
-    // الانتقال إلى الصفحة المستعادة من DataStore أو عند اختيار سورة أو شريط التمرير
+    // الانتقال إلى الصفحة المستعادة من DataStore أو عند اختيار سورة أو شريط التمرير أو أثناء التلاوة
+    val latestScrollRequest by rememberUpdatedState(state.scrollToPageRequest)
     LaunchedEffect(state.scrollToPageRequest) {
         val req = state.scrollToPageRequest ?: return@LaunchedEffect
         val targetIndex = (req.pageNumber - 1).coerceIn(0, 603)
-        val distance = (pagerState.currentPage - targetIndex).absoluteValue
-        if (distance > 3) {
-            pagerState.scrollToPage(targetIndex)
-        } else if (distance > 0) {
-            pagerState.animateScrollToPage(targetIndex, animationSpec = tween(durationMillis = 220))
+        try {
+            val distance = (pagerState.currentPage - targetIndex).absoluteValue
+            if (distance > 3) {
+                pagerState.scrollToPage(targetIndex)
+            } else if (distance > 0) {
+                pagerState.animateScrollToPage(targetIndex, animationSpec = tween(durationMillis = 220))
+            }
+        } finally {
+            viewModel.consumeScrollRequest(req.requestId)
         }
-        viewModel.consumeScrollRequest(req.requestId)
     }
 
     // حفظ رقم الصفحة الحالية تلقائياً في DataStore عند التقليب بالإصبع
@@ -314,6 +322,10 @@ fun MushafScreen(
             .collect { (scrolling, pageIdx) ->
                 if (!scrolling) {
                     val pageNum = pageIdx + 1
+                    val pendingReq = latestScrollRequest
+                    if (pendingReq != null && pendingReq.pageNumber != pageNum) {
+                        return@collect
+                    }
                     if (settledOnce && state.preferences.hapticPageTurn) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
@@ -456,7 +468,9 @@ fun MushafScreen(
                     bookmarkedAyahKeys = state.bookmarkedAyahKeys,
                     playingSurah = state.playingSurahNumber,
                     playingAyah = state.playingAyahNumber,
+                    playingSurahName = state.playingSurahNameAr,
                     isPlaying = state.isPlaying,
+                    bringPlayingAyahIntoViewTick = state.bringPlayingAyahIntoViewTick,
                     selectedAyahKey = quickActionAyah?.let { it.surahNumber to it.numberInSurah },
                     controlsVisible = controlsVisible,
                     islamicPatternEnabled = state.preferences.islamicPatternEnabled,
@@ -481,6 +495,10 @@ fun MushafScreen(
                     onSelectAyahForQuickActions = { ayah ->
                         bumpControlsTimer()
                         quickActionAyah = ayah
+                    },
+                    onJumpToPlayingAyah = {
+                        bumpControlsTimer()
+                        viewModel.jumpToPlayingAyah()
                     }
                 )
 
@@ -1235,6 +1253,116 @@ fun MushafScreen(
         }
     }
 
+    // نافذة اختيار السورة عند وجود أكثر من سورة في نفس الصفحة
+    if (state.multiSurahPlayOptions.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissMultiSurahChooser,
+            title = {
+                Text(
+                    text = "اختر السورة للتشغيل",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "تحتوي صفحة ${state.currentPage} على أكثر من سورة، اختر السورة التي تود الاستماع إليها:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (!state.isPlaying && state.playingSurahNumber != null && state.playingAyahNumber != null) {
+                        Button(
+                            onClick = viewModel::resumePausedPlayback,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "استكمال: سورة ${state.playingSurahNameAr ?: ""} ﴿${state.playingAyahNumber}﴾",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    state.multiSurahPlayOptions.forEach { option ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    viewModel.playSurahFromChooser(
+                                        option.surahNumber,
+                                        option.firstAyahOnPage
+                                    )
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "سورة ${option.surahNameAr}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = if (option.firstAyahOnPage == 1) {
+                                            "من بداية السورة (الآيات ١–${option.lastAyahOnPage} في هذه الصفحة)"
+                                        } else {
+                                            "من الآية ${option.firstAyahOnPage} في هذه الصفحة (الآيات ${option.firstAyahOnPage}–${option.lastAyahOnPage})"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (option.firstAyahOnPage > 1) {
+                                    TextButton(
+                                        onClick = {
+                                            viewModel.playSurahFromChooser(option.surahNumber, 1)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                    ) {
+                                        Text("من أولها", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "تشغيل سورة ${option.surahNameAr}",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissMultiSurahChooser) {
+                    Text("إلغاء")
+                }
+            }
+        )
+    }
+
     // ورقة خيارات التكرار (الآيات أو السورة كاملة + التكملة بعد التكرار + التشغيل التلقائي للسورة التالية)
     if (showRepeatSheet) {
         ModalBottomSheet(
@@ -1261,7 +1389,7 @@ fun MushafScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("التشغيل التلقائي للسورة التالية", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        Text("الانتقال التلقائي في المصحف وتشغيل السورة التالية عند النهاية", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("الانتقال التلقائي في المصحف وقلب الصفحة وتشغيل السورة التالية عند النهاية", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(
                         checked = state.isAutoPlayNextEnabled,
@@ -2543,7 +2671,9 @@ private fun MushafPrintedPageView(
     bookmarkedAyahKeys: Set<Pair<Int, Int>>,
     playingSurah: Int?,
     playingAyah: Int?,
+    playingSurahName: String?,
     isPlaying: Boolean,
+    bringPlayingAyahIntoViewTick: Int,
     selectedAyahKey: Pair<Int, Int>?,
     controlsVisible: Boolean,
     islamicPatternEnabled: Boolean,
@@ -2555,7 +2685,8 @@ private fun MushafPrintedPageView(
     onTogglePageBookmark: () -> Unit,
     onOpenSurahIndex: () -> Unit,
     onAyahOptionsRequested: () -> Unit,
-    onSelectAyahForQuickActions: (MushafPageAyah) -> Unit
+    onSelectAyahForQuickActions: (MushafPageAyah) -> Unit,
+    onJumpToPlayingAyah: () -> Unit
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -2591,8 +2722,8 @@ private fun MushafPrintedPageView(
     val showOrnateFrame = islamicPatternEnabled && islamicPatternStyle != IslamicPatternStyle.NONE
     val bodyScrollState = rememberScrollState()
     var digitalSearchQuery by remember(pageData.pageNumber, edition) { mutableStateOf("") }
-    val hasActiveRecitedAyahOnPage = isPlaying &&
-        playingSurah != null &&
+    var localRecenterTick by remember { mutableIntStateOf(0) }
+    val hasActiveRecitedAyahOnPage = playingSurah != null &&
         playingAyah != null &&
         pageData.ayahs.any { it.surahNumber == playingSurah && it.numberInSurah == playingAyah }
 
@@ -2676,10 +2807,19 @@ private fun MushafPrintedPageView(
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
-                    if (hasActiveRecitedAyahOnPage && playingAyah != null) {
+                    if (playingSurah != null && playingAyah != null) {
                         Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = Color(0xFFF59E0B).copy(alpha = 0.22f)
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFFF59E0B).copy(alpha = if (isPlaying) 0.24f else 0.16f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    if (hasActiveRecitedAyahOnPage) {
+                                        localRecenterTick++
+                                    } else {
+                                        onJumpToPlayingAyah()
+                                    }
+                                }
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -2688,12 +2828,16 @@ private fun MushafPrintedPageView(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.VolumeUp,
-                                    contentDescription = null,
+                                    contentDescription = "الانتقال للآية المقروءة",
                                     tint = Color(0xFFB45309),
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = "يُتلى ﴿$playingAyah﴾",
+                                    text = if (hasActiveRecitedAyahOnPage) {
+                                        if (isPlaying) "يُتلى ﴿$playingAyah﴾" else "متوقف ﴿$playingAyah﴾"
+                                    } else {
+                                        "يُتلى: ${playingSurahName ?: ""} ﴿$playingAyah﴾ · انتقال"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFF92400E),
                                     fontWeight = FontWeight.Bold
@@ -2846,6 +2990,31 @@ private fun MushafPrintedPageView(
                 } else if (edition == MushafEdition.MADINAH_SCANNED && !madinahLines.isNullOrEmpty()) {
                     // مصحف المدينة المنورة (طبعة مجمع الملك فهد): ١٥ سطراً ثابتة تماماً كالمصحف الورقي
                     val hScrollState = rememberScrollState()
+                    val lineTopPositions = remember(pageData.pageNumber, zoomScale) {
+                        mutableStateMapOf<Int, Int>()
+                    }
+
+                    LaunchedEffect(
+                        playingSurah,
+                        playingAyah,
+                        madinahLines,
+                        lineTopPositions.size,
+                        zoomScale,
+                        bringPlayingAyahIntoViewTick,
+                        localRecenterTick
+                    ) {
+                        if (playingSurah != null && playingAyah != null) {
+                            val targetLine = madinahLines.firstOrNull { l ->
+                                l.kind == MadinahLineKind.WORDS &&
+                                    l.words.any { it.surahNumber == playingSurah && it.ayahNumber == playingAyah }
+                            }
+                            val lineY = targetLine?.let { lineTopPositions[it.lineNumber] }
+                            if (lineY != null) {
+                                bodyScrollState.animateScrollTo((lineY - 140).coerceAtLeast(0))
+                            }
+                        }
+                    }
+
                     BoxWithConstraints(
                         modifier = Modifier
                             .weight(1f)
@@ -2909,7 +3078,11 @@ private fun MushafPrintedPageView(
                                         MadinahLineKind.WORDS -> {
                                             val isCenteredShort = pageData.pageNumber <= 2
                                             Row(
-                                                modifier = Modifier.fillMaxWidth(),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .onGloballyPositioned { coords ->
+                                                        lineTopPositions[line.lineNumber] = coords.positionInParent().y.toInt()
+                                                    },
                                                 horizontalArrangement = if (isCenteredShort) {
                                                     Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                                                 } else {
@@ -2918,15 +3091,14 @@ private fun MushafPrintedPageView(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 line.words.forEach { w ->
-                                                    val isPlayingWord = isPlaying &&
-                                                        playingSurah == w.surahNumber &&
+                                                    val isPlayingWord = playingSurah == w.surahNumber &&
                                                         playingAyah == w.ayahNumber
                                                     val isQuickSelectedWord = selectedAyahKey == (w.surahNumber to w.ayahNumber)
                                                     val isWordBookmarked = (w.surahNumber to w.ayahNumber) in bookmarkedAyahKeys ||
                                                         (savedSurah == w.surahNumber && savedAyah == w.ayahNumber)
 
                                                     val wordBg = when {
-                                                        isPlayingWord -> Color(0xFFF59E0B).copy(alpha = 0.34f)
+                                                        isPlayingWord -> Color(0xFFF59E0B).copy(alpha = if (isPlaying) 0.36f else 0.24f)
                                                         isQuickSelectedWord -> Color(0xFF059669).copy(alpha = 0.22f)
                                                         isWordBookmarked -> Color(0xFFD97706).copy(alpha = 0.16f)
                                                         else -> Color.Transparent
@@ -2937,7 +3109,7 @@ private fun MushafPrintedPageView(
                                                             if (w.isAyahEnd) {
                                                                 withStyle(
                                                                     SpanStyle(
-                                                                        color = frameGold,
+                                                                        color = if (isPlayingWord) Color(0xFFB45309) else frameGold,
                                                                         fontWeight = FontWeight.Bold
                                                                     )
                                                                 ) {
@@ -2989,6 +3161,9 @@ private fun MushafPrintedPageView(
                 } else {
                     val groupedBySurah = remember(pageData) {
                         pageData.ayahs.groupBy { it.surahNumber }
+                    }
+                    val surahBlockTopMap = remember(pageData.pageNumber, zoomScale) {
+                        mutableStateMapOf<Int, Int>()
                     }
 
                     Column(
@@ -3047,8 +3222,7 @@ private fun MushafPrintedPageView(
                                         ayah.numberInSurah,
                                         ayah.textUthmani
                                     )
-                                    val isCurrentlyRecited = isPlaying &&
-                                        playingSurah == ayah.surahNumber &&
+                                    val isCurrentlyRecited = playingSurah == ayah.surahNumber &&
                                         playingAyah == ayah.numberInSurah
                                     val isQuickSelected = selectedAyahKey == (ayah.surahNumber to ayah.numberInSurah)
                                     val isExplicitlyBookmarked = (ayah.surahNumber to ayah.numberInSurah) in bookmarkedAyahKeys
@@ -3057,7 +3231,7 @@ private fun MushafPrintedPageView(
                                         isCurrentlyRecited -> {
                                             activeStartOffset = length
                                             SpanStyle(
-                                                background = Color(0xFFF59E0B).copy(alpha = 0.34f),
+                                                background = Color(0xFFF59E0B).copy(alpha = if (isPlaying) 0.36f else 0.24f),
                                                 color = onSurface,
                                                 fontWeight = FontWeight.SemiBold
                                             )
@@ -3113,13 +3287,21 @@ private fun MushafPrintedPageView(
                                 mutableStateOf<TextLayoutResult?>(null)
                             }
 
-                            LaunchedEffect(isPlaying, playingSurah, playingAyah, textLayoutResult) {
+                            LaunchedEffect(
+                                playingSurah,
+                                playingAyah,
+                                textLayoutResult,
+                                surahBlockTopMap[surahNum],
+                                bringPlayingAyahIntoViewTick,
+                                localRecenterTick
+                            ) {
                                 val offset = activeStartOffset
                                 val layout = textLayoutResult
-                                if (isPlaying && playingSurah == surahNum && offset != null && layout != null) {
+                                if (playingSurah == surahNum && playingAyah != null && offset != null && layout != null) {
+                                    val blockTop = surahBlockTopMap[surahNum] ?: 0
                                     val clamped = offset.coerceIn(0, (layout.layoutInput.text.length - 1).coerceAtLeast(0))
-                                    val boxTop = layout.getBoundingBox(clamped).top.toInt()
-                                    bodyScrollState.animateScrollTo((boxTop - 120).coerceAtLeast(0))
+                                    val boxTop = blockTop + layout.getBoundingBox(clamped).top.toInt()
+                                    bodyScrollState.animateScrollTo((boxTop - 140).coerceAtLeast(0))
                                 }
                             }
 
@@ -3133,6 +3315,9 @@ private fun MushafPrintedPageView(
                                 onTextLayout = { textLayoutResult = it },
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .onGloballyPositioned { coords ->
+                                        surahBlockTopMap[surahNum] = coords.positionInParent().y.toInt()
+                                    }
                                     .pointerInput(pageData.pageNumber, surahNum, ayahTextRanges.size, edition, controlsVisible) {
                                         detectTapGestures(
                                             onTap = {
