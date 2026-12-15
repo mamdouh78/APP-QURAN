@@ -1,9 +1,16 @@
-name: Build Private Beta APK (Developer Only)
+name: Build Beta APK First (Test Release)
 
 on:
   push:
-    branches: [ beta, staging ]
+    branches: [ main, master, beta, staging ]
   workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-beta-release-apk
+  cancel-in-progress: true
 
 jobs:
   build-beta:
@@ -19,42 +26,60 @@ jobs:
           distribution: 'temurin'
           cache: 'gradle'
 
-
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
       - name: Create local.properties
         run: echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > local.properties
 
-      - name: Configure Signing Keystore
+      - name: Configure Signing Keystore & Version Metadata
+        id: keystore
         env:
           KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.RELEASE_STORE_PASSWORD }}
           ALIAS_NAME: ${{ secrets.RELEASE_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
+          VER_NAME=$(python3 -c 'import json, os; print(json.load(open("version.json"))["versionName"] if os.path.exists("version.json") else "latest")')
+          echo "version=$VER_NAME" >> "$GITHUB_OUTPUT"
+
           mkdir -p app
           if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$ALIAS_NAME" ]; then
             echo "$KEYSTORE_B64" | base64 --decode > app/upload-keystore.jks
             printf 'storeFile=app/upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
               "$STORE_PASS" "$ALIAS_NAME" "${KEY_PASS:-$STORE_PASS}" > keystore.properties
+          elif [ -f "app/rafiq-fixed-keystore.p12" ] && [ -f "keystore.properties" ]; then
+            echo "Using permanent repository keystore for consistent beta updates."
           else
-            echo "Generating fresh signing keystore using keytool for beta artifact..."
             keytool -genkey -v -keystore app/upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload-key -storepass rafiq123456 -keypass rafiq123456 -dname "CN=Rafiq, OU=Quran, O=Dev, L=Cairo, C=EG"
             printf 'storeFile=app/upload-keystore.jks\nstorePassword=rafiq123456\nkeyAlias=upload-key\nkeyPassword=rafiq123456\n' > keystore.properties
           fi
 
-      - name: Build Private Beta APK (com.rafiq.quran.beta)
+      - name: Build Beta APK (com.rafiq.quran.beta)
         run: ./gradlew assembleBetaRelease -x test -x lint --max-workers=1 --console=plain
 
-      - name: Prepare Private Beta Artifact
+      - name: Prepare Beta APK
         run: |
           mkdir -p beta-out
           cp app/build/outputs/apk/beta/release/app-beta-release.apk beta-out/RafiqAlQuran-beta.apk
+          ls -lh beta-out/RafiqAlQuran-beta.apk
 
-      - name: Upload Private Beta APK (Developer Artifact Only — Never Published to Users)
+      - name: Upload Beta APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RafiqAlQuran-Beta-APK
           path: beta-out/RafiqAlQuran-beta.apk
-          retention-days: 30
+          retention-days: 14
+
+      - name: Publish Beta Pre-Release (Side-by-Side Testing)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: beta-latest
+          name: "رفيق القرآن — الإصدار التجريبي v${{ steps.keystore.outputs.version }}-beta"
+          body: "إصدار تجريبي للاختبار أولاً (com.rafiq.quran.beta) — يُثبت بجانب التطبيق الرسمي ولا يُرسل كتحديث عام للمستخدمين حتى اعتماد النسخة النهائية."
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: beta-out/RafiqAlQuran-beta.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

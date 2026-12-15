@@ -166,8 +166,12 @@ class PrayerViewModel @Inject constructor(
     private var previewCutoffRunnable: Runnable? = null
     private var previewWatchdogRunnable: Runnable? = null
     private val previewAudioBoost = AudioBoostController(
-        defaultGainMillibels = AudioBoostController.ADHAN_SAFE_GAIN_MB,
-        enableDynamicsProcessing = false
+        defaultGainMillibels = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            AudioBoostController.ADHAN_BOOST_GAIN_MB
+        } else {
+            AudioBoostController.ADHAN_SAFE_GAIN_MB
+        },
+        enableDynamicsProcessing = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
     )
     private var locationSearchJob: Job? = null
 
@@ -811,7 +815,7 @@ class PrayerViewModel @Inject constructor(
         AudioBoostController.ensureAudibleStreamFloor(
             context = context,
             streamType = AudioManager.STREAM_MUSIC,
-            minFraction = 0.90f
+            minFraction = 0.98f
         )
 
         if (voice.isShortTakbirOnly) {
@@ -863,6 +867,21 @@ class PrayerViewModel @Inject constructor(
         previewHandler.postDelayed(watchdog, 4_500L)
 
         exo.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (audioSessionId > 0) {
+                    previewAudioBoost.attachToSession(audioSessionId)
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    exo.volume = 1.0f
+                    if (exo.audioSessionId > 0) {
+                        previewAudioBoost.attachToSession(exo.audioSessionId)
+                    }
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     reachedReady = true
@@ -923,7 +942,7 @@ class PrayerViewModel @Inject constructor(
         AudioBoostController.ensureAudibleStreamFloor(
             context = context,
             streamType = AudioManager.STREAM_MUSIC,
-            minFraction = 0.90f
+            minFraction = 0.98f
         )
         runCatching {
             player.setAudioAttributes(

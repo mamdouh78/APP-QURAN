@@ -1,13 +1,22 @@
-name: Build Private Beta APK (Developer Only)
+name: Build Beta APK & Windows EXE First (Test Release)
 
 on:
   push:
-    branches: [ beta, staging ]
+    branches: [ main, master, beta, staging ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: build-beta-release-apk-exe
+  cancel-in-progress: true
+
 jobs:
-  build-beta:
+  build-beta-apk:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.keystore.outputs.version }}
 
     steps:
       - name: Checkout repository
@@ -19,7 +28,6 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: 'gradle'
-
 
       - name: Grant execute permission for gradlew
         run: |
@@ -35,7 +43,7 @@ jobs:
           if [ -f "android/gradlew" ]; then WORKDIR="android"; fi
           echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > "$WORKDIR/local.properties"
 
-      - name: Configure Signing Keystore
+      - name: Configure Signing Keystore & Version Metadata
         id: keystore
         env:
           KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -47,31 +55,103 @@ jobs:
           if [ -f "android/gradlew" ]; then WORKDIR="android"; fi
           echo "workdir=$WORKDIR" >> "$GITHUB_OUTPUT"
 
+          VER_NAME=$(python3 -c 'import json, os; paths=[p for p in ("version.json","android/version.json") if os.path.exists(p)]; print(json.load(open(paths[0]))["versionName"] if paths else "latest")')
+          echo "version=$VER_NAME" >> "$GITHUB_OUTPUT"
+
           mkdir -p "$WORKDIR/app"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$ALIAS_NAME" ]; then
             echo "$KEYSTORE_B64" | base64 --decode > "$WORKDIR/app/upload-keystore.jks"
             printf 'storeFile=app/upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
               "$STORE_PASS" "$ALIAS_NAME" "${KEY_PASS:-$STORE_PASS}" > "$WORKDIR/keystore.properties"
+          elif [ -f "$WORKDIR/app/rafiq-fixed-keystore.p12" ] && [ -f "$WORKDIR/keystore.properties" ]; then
+            echo "Using permanent repository keystore for consistent beta updates."
           else
-            echo "Generating fresh signing keystore using keytool for beta artifact..."
             keytool -genkey -v -keystore "$WORKDIR/app/upload-keystore.jks" -keyalg RSA -keysize 2048 -validity 10000 -alias upload-key -storepass rafiq123456 -keypass rafiq123456 -dname "CN=Rafiq, OU=Quran, O=Dev, L=Cairo, C=EG"
             printf 'storeFile=app/upload-keystore.jks\nstorePassword=rafiq123456\nkeyAlias=upload-key\nkeyPassword=rafiq123456\n' > "$WORKDIR/keystore.properties"
           fi
 
-      - name: Build Private Beta APK (com.rafiq.quran.beta)
+      - name: Build Beta APK (com.rafiq.quran.beta)
         run: |
           cd "${{ steps.keystore.outputs.workdir }}"
           ./gradlew assembleBetaRelease -x test -x lint --max-workers=1 --console=plain
 
-      - name: Prepare Private Beta Artifact
+      - name: Prepare Beta APK
         run: |
           WORKDIR="${{ steps.keystore.outputs.workdir }}"
           mkdir -p beta-out
           cp "$WORKDIR/app/build/outputs/apk/beta/release/app-beta-release.apk" beta-out/RafiqAlQuran-beta.apk
+          ls -lh beta-out/RafiqAlQuran-beta.apk
 
-      - name: Upload Private Beta APK (Developer Artifact Only — Never Published to Users)
+      - name: Upload Beta APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RafiqAlQuran-Beta-APK
           path: beta-out/RafiqAlQuran-beta.apk
-          retention-days: 30
+          retention-days: 14
+
+  build-beta-exe:
+    runs-on: windows-latest
+    if: hashFiles('package.json', 'electron/main.cjs') != ''
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Dependencies & Electron Builder
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund electron@^33.2.1 electron-builder@^25.1.8
+
+      - name: Build Windows Portable Beta EXE
+        run: |
+          npm run build
+          npx electron-builder --win portable --x64 --config.win.artifactName="RafiqAlQuran-Windows-beta.exe"
+
+      - name: Verify Beta EXE Output
+        shell: pwsh
+        run: |
+          Get-Item "release-win\RafiqAlQuran-Windows-beta.exe" | Format-List Name, Length
+
+      - name: Upload Beta Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RafiqAlQuran-Beta-Windows-EXE
+          path: release-win/RafiqAlQuran-Windows-beta.exe
+          retention-days: 14
+
+  publish-beta-release:
+    runs-on: ubuntu-latest
+    needs: [ build-beta-apk, build-beta-exe ]
+    if: always() && needs.build-beta-apk.result == 'success'
+
+    steps:
+      - name: Download Beta APK Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: RafiqAlQuran-Beta-APK
+          path: release-files
+
+      - name: Download Beta Windows EXE Artifact
+        if: needs.build-beta-exe.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: RafiqAlQuran-Beta-Windows-EXE
+          path: release-files
+
+      - name: Publish Beta Pre-Release (APK + Windows EXE)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: beta-latest
+          name: "رفيق القرآن — الإصدار التجريبي v${{ needs.build-beta-apk.outputs.version }}-beta (APK + EXE)"
+          body: "إصدار تجريبي للاختبار أولاً: يحتوي على ملف الأندرويد (RafiqAlQuran-beta.apk) وملف الكمبيوتر لويندوز (RafiqAlQuran-Windows-beta.exe)."
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: release-files/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

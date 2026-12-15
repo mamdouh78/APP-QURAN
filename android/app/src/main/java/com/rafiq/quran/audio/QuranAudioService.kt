@@ -14,7 +14,10 @@ import androidx.media3.session.MediaSessionService
 class QuranAudioService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
-    private val audioBoostController = AudioBoostController(AudioBoostController.DEFAULT_MEDIA_GAIN_MB)
+    private val audioBoostController = AudioBoostController(
+        defaultGainMillibels = AudioBoostController.DEFAULT_MEDIA_GAIN_MB,
+        enableDynamicsProcessing = true
+    )
 
     override fun onCreate() {
         super.onCreate()
@@ -39,12 +42,24 @@ class QuranAudioService : MediaSessionService() {
                 audioBoostController.attachToSession(audioSessionId)
             }
 
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                player.volume = 1.0f
+                if (player.audioSessionId > 0) {
+                    audioBoostController.attachToSession(player.audioSessionId)
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     player.volume = 1.0f
                     if (player.audioSessionId > 0) {
                         audioBoostController.attachToSession(player.audioSessionId)
                     }
+                    AudioBoostController.ensureAudibleStreamFloor(
+                        context = this@QuranAudioService,
+                        streamType = AudioManager.STREAM_MUSIC,
+                        minFraction = 0.96f
+                    )
                 }
             }
 
@@ -57,7 +72,7 @@ class QuranAudioService : MediaSessionService() {
                     AudioBoostController.ensureAudibleStreamFloor(
                         context = this@QuranAudioService,
                         streamType = AudioManager.STREAM_MUSIC,
-                        minFraction = 0.88f
+                        minFraction = 0.96f
                     )
                 }
             }

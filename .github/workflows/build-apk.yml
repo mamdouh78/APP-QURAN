@@ -1,20 +1,22 @@
-name: Build & Publish Public Release APK
+name: Build & Publish Public Release APK & Windows EXE
 
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
+  push:
+    tags: [ 'v*' ]
 
 permissions:
   contents: write
 
 concurrency:
-  group: publish-public-release-apk
+  group: publish-public-release-apk-exe
   cancel-in-progress: true
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.keystore.outputs.version }}
 
     steps:
       - name: Checkout repository
@@ -26,7 +28,6 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: 'gradle'
-
 
       - name: Grant execute permission for gradlew
         run: |
@@ -74,23 +75,81 @@ jobs:
             exit 1
           fi
 
-      - name: Build Signed Public Release APK & AAB
+      - name: Build Signed Public Release APK
         run: |
           cd "${{ steps.keystore.outputs.workdir }}"
-          ./gradlew assembleProdRelease bundleProdRelease -x test -x lint --max-workers=1 --console=plain
+          ./gradlew assembleProdRelease -x test -x lint --max-workers=1 --console=plain
 
       - name: Prepare APK for Release
         run: |
           WORKDIR="${{ steps.keystore.outputs.workdir }}"
           mkdir -p release-out
           cp "$WORKDIR/app/build/outputs/apk/prod/release/app-prod-release.apk" release-out/RafiqAlQuran-latest.apk
-          cp "$WORKDIR/app/build/outputs/bundle/prodRelease/app-prod-release.aab" release-out/RafiqAlQuran-release.aab
+          ls -lh release-out/RafiqAlQuran-latest.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RafiqAlQuran-APK
-          path: release-out/*
+          path: release-out/RafiqAlQuran-latest.apk
+          retention-days: 14
+
+  build-exe:
+    runs-on: windows-latest
+    if: hashFiles('package.json', 'electron/main.cjs') != ''
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Dependencies & Electron Builder
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund electron@^33.2.1 electron-builder@^25.1.8
+
+      - name: Build Windows Portable EXE
+        run: |
+          npm run build
+          npx electron-builder --win portable --x64
+
+      - name: Verify Windows EXE Output
+        shell: pwsh
+        run: |
+          Get-Item "release-win\RafiqAlQuran-Windows.exe" | Format-List Name, Length
+
+      - name: Upload Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RafiqAlQuran-Windows-EXE
+          path: release-win/RafiqAlQuran-Windows.exe
+          retention-days: 14
+
+  publish-public-release:
+    runs-on: ubuntu-latest
+    needs: [ build-apk, build-exe ]
+    if: always() && needs.build-apk.result == 'success'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download APK Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: RafiqAlQuran-APK
+          path: release-files
+
+      - name: Download Windows EXE Artifact
+        if: needs.build-exe.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: RafiqAlQuran-Windows-EXE
+          path: release-files
 
       - name: Refresh Release Tag & Clear Stale Assets
         env:
@@ -100,16 +159,17 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -f latest && git push -f origin latest || true
           gh release delete-asset latest RafiqAlQuran-latest.apk -y || true
+          gh release delete-asset latest RafiqAlQuran-Windows.exe -y || true
           gh release delete-asset latest RafiqAlQuran-release.aab -y || true
 
-      - name: Publish to GitHub Releases
+      - name: Publish APK & Windows EXE to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "رفيق القرآن — الإصدار النهائي v${{ steps.keystore.outputs.version }}"
-          body: "الإصدار النهائي v${{ steps.keystore.outputs.version }} من تطبيق رفيق القرآن — يثبت فوق النسخة الحالية بدون حذف التطبيق أو بياناتك (توقيع رسمي ثابت)."
+          name: "رفيق القرآن — الإصدار النهائي v${{ needs.build-apk.outputs.version }} (APK + EXE)"
+          body: "الإصدار النهائي v${{ needs.build-apk.outputs.version }} من تطبيق رفيق القرآن:\n- للأندرويد: RafiqAlQuran-latest.apk (يثبت فوق النسخة الحالية بدون حذف بياناتك)\n- للكمبيوتر (Windows): RafiqAlQuran-Windows.exe (تشغيل مباشر بدون تثبيت)"
           make_latest: true
           overwrite_files: true
-          files: release-out/*
+          files: release-files/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

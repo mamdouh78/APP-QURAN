@@ -1,19 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  Award,
+  BookOpen,
+  Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   EyeOff,
+  HelpCircle,
+  ListFilter,
   Loader2,
   Mic,
   MicOff,
   RefreshCw,
   Search,
+  Sparkles,
   Volume2,
 } from 'lucide-react';
 import {
+  fetchPageByEdition,
   fetchPageAyahs,
   fetchSurahAyahs,
   FULL_SURAH_DIRECTORY,
+  MadinahPageLine,
+  MushafPageAyahItem,
   MushafPageItem,
 } from '../utils/mushafStore';
 import {
@@ -52,7 +64,8 @@ interface Props {
   };
 }
 
-type TargetMode = 'surah' | 'range' | 'page';
+type RecitationViewMode = 'mushaf' | 'detailed';
+type TargetMode = 'page' | 'surah' | 'range';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -81,19 +94,38 @@ interface SpeechRecognitionLike {
   stop: () => void;
 }
 
+const toArabicIndic = (n: number | string) =>
+  String(n).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+
 export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: Props) {
-  const [targetMode, setTargetMode] = useState<TargetMode>('surah');
-  const [surahSearch, setSurahSearch] = useState('');
-  const [selectedSurahNum, setSelectedSurahNum] = useState<number>(112);
+  // وضع العرض: الافتراضي هو "صفحة المصحف (الحفظ الغيبي كـ تطبيق قيام)"
+  const [viewMode, setViewMode] = useState<RecitationViewMode>('mushaf');
+  const [targetMode, setTargetMode] = useState<TargetMode>('page');
+
+  // الافتراضي صفحة ٥٢٦ (سورة النجم) تماماً كما في صورة المستخدم المرفقة
+  const [selectedPage, setSelectedPage] = useState<number>(526);
+  const [selectedSurahNum, setSelectedSurahNum] = useState<number>(53);
   const [startAyah, setStartAyah] = useState<number>(1);
-  const [endAyah, setEndAyah] = useState<number>(4);
-  const [selectedPage, setSelectedPage] = useState<number>(604);
-  const [hideText, setHideText] = useState<boolean>(true);
+  const [endAyah, setEndAyah] = useState<number>(62);
+
+  const [madinahLines, setMadinahLines] = useState<MadinahPageLine[] | null>(null);
+  const [loadingPage, setLoadingPage] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const [finalTranscript, setFinalTranscript] = useState<string>('');
   const [interimTranscript, setInterimTranscript] = useState<string>('');
   const [isListening, setIsListening] = useState<boolean>(false);
+  const [micLevel, setMicLevel] = useState<number>(0);
   const [micNote, setMicNote] = useState<string | null>(null);
+
+  const [revealedHints, setRevealedHints] = useState<Set<string>>(new Set());
+  const [hideText, setHideText] = useState<boolean>(true);
+  const [activeHintToast, setActiveHintToast] = useState<string | null>(null);
   const [summary, setSummary] = useState<RecitationSessionSummary | null>(null);
+
+  const [showSurahModal, setShowSurahModal] = useState<boolean>(false);
+  const [surahSearch, setSurahSearch] = useState<string>('');
+  const [showTypingBox, setShowTypingBox] = useState<boolean>(false);
 
   const [loadedSurahAyahs, setLoadedSurahAyahs] = useState<Record<number, AyahItem[]>>(() => {
     const map: Record<number, AyahItem[]> = {};
@@ -102,12 +134,7 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
     }
     return map;
   });
-  const [loadedPageAyahs, setLoadedPageAyahs] = useState<
-    Record<number, Array<{ surahName: string; numberInSurah: number; text: string }>>
-  >({});
-  const [loadingSurah, setLoadingSurah] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [micLevel, setMicLevel] = useState(0);
+  const [loadedPageAyahs, setLoadedPageAyahs] = useState<Record<number, MushafPageAyahItem[]>>({});
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const continuousActiveRef = useRef(false);
@@ -115,140 +142,109 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
   const micStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const meterFrameRef = useRef<number | null>(null);
-  const loadedSurahRef = useRef(loadedSurahAyahs);
-  const loadedPageRef = useRef(loadedPageAyahs);
+
   const targetAyahsRef = useRef<Array<{ surahName: string; numberInSurah: number; text: string }>>([]);
   const revealedCountRef = useRef(0);
-  loadedSurahRef.current = loadedSurahAyahs;
-  loadedPageRef.current = loadedPageAyahs;
-
-  const filteredDirectory = useMemo(() => {
-    const q = surahSearch.trim();
-    if (!q) return FULL_SURAH_DIRECTORY;
-    return FULL_SURAH_DIRECTORY.filter(
-      (s) => s.nameAr.includes(q) || String(s.number) === q
-    );
-  }, [surahSearch]);
 
   const selectedSurahEntry = useMemo(
-    () =>
-      FULL_SURAH_DIRECTORY.find((s) => s.number === selectedSurahNum) ??
-      FULL_SURAH_DIRECTORY[111],
+    () => FULL_SURAH_DIRECTORY.find((s) => s.number === selectedSurahNum) ?? FULL_SURAH_DIRECTORY[52],
     [selectedSurahNum]
   );
 
-  // تحميل آيات أي سورة أو أي صفحة (١–٦٠٤) للتسميع
+  const currentPrimarySurah = useMemo(() => {
+    if (targetMode === 'page') {
+      const pageData = loadedPageAyahs[selectedPage];
+      if (pageData && pageData.length > 0) {
+        return pageData[0].surahNameAr;
+      }
+      const dirEntry = FULL_SURAH_DIRECTORY.find((s) => s.startPage === selectedPage) ??
+        FULL_SURAH_DIRECTORY.slice().reverse().find((s) => s.startPage <= selectedPage);
+      return dirEntry?.nameAr ?? selectedSurahEntry.nameAr;
+    }
+    return selectedSurahEntry.nameAr;
+  }, [targetMode, loadedPageAyahs, selectedPage, selectedSurahEntry.nameAr]);
+
+  const currentJuz = useMemo(() => {
+    const pAyahs = loadedPageAyahs[selectedPage];
+    if (pAyahs && pAyahs.length > 0) return pAyahs[0].juz;
+    return Math.min(30, Math.max(1, Math.ceil(selectedPage / 20)));
+  }, [loadedPageAyahs, selectedPage]);
+
+  // تحميل الصفحة بخطوط المدينة المنورة الـ ١٥ أو بالآيات
   useEffect(() => {
     let cancelled = false;
+    setLoadingPage(true);
+    setLoadError(null);
 
     if (targetMode === 'page') {
-      const downloaded = downloadedMushafPages[selectedPage];
-      if (downloaded && downloaded.ayahs.length > 0) {
-        setLoadError(null);
-        setLoadingSurah(false);
-        return;
-      }
-      if (loadedPageRef.current[selectedPage]?.length) {
-        setLoadError(null);
-        setLoadingSurah(false);
-        return;
-      }
-      setLoadingSurah(true);
-      setLoadError(null);
-      void fetchPageAyahs(selectedPage, downloadedMushafPages)
-        .then((items) => {
+      void fetchPageByEdition(selectedPage, 'madinah-scanned', downloadedMushafPages)
+        .then((res) => {
           if (cancelled) return;
-          setLoadedPageAyahs((prev) => ({
-            ...prev,
-            [selectedPage]: items.map((a) => ({
-              surahName: a.surahNameAr,
-              numberInSurah: a.numberInSurah,
-              text: a.textUthmani,
-            })),
-          }));
+          setMadinahLines(res.madinahLines);
+          if (res.ayahs.length > 0) {
+            setLoadedPageAyahs((prev) => ({ ...prev, [selectedPage]: res.ayahs }));
+            const firstAyah = res.ayahs[0];
+            if (firstAyah) {
+              setSelectedSurahNum(firstAyah.surahNumber);
+            }
+          }
+        })
+        .catch(() => {
+          if (cancelled) return;
+          // Fallback to fetchPageAyahs
+          return fetchPageAyahs(selectedPage, downloadedMushafPages).then((items) => {
+            if (cancelled) return;
+            setLoadedPageAyahs((prev) => ({ ...prev, [selectedPage]: items }));
+            setMadinahLines(null);
+          });
         })
         .catch(() => {
           if (!cancelled) {
-            setLoadError('تعذر جلب آيات هذه الصفحة الآن، تأكد من الاتصال بالإنترنت.');
+            setLoadError('تعذر جلب بيانات هذه الصفحة الآن. تأكد من الاتصال بالإنترنت.');
           }
         })
         .finally(() => {
-          if (!cancelled) setLoadingSurah(false);
+          if (!cancelled) setLoadingPage(false);
         });
-      return () => {
-        cancelled = true;
-      };
+    } else {
+      // وضع السورة
+      void fetchSurahAyahs(selectedSurahNum, downloadedMushafPages)
+        .then((items) => {
+          if (cancelled) return;
+          const mapped: AyahItem[] = items.map((a) => ({
+            numberInSurah: a.numberInSurah,
+            text: a.textUthmani,
+            page: a.page,
+            juz: a.juz,
+          }));
+          setLoadedSurahAyahs((prev) => ({ ...prev, [selectedSurahNum]: mapped }));
+          setMadinahLines(null);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setLoadError('تعذر جلب آيات هذه السورة الآن. تأكد من الاتصال.');
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingPage(false);
+        });
     }
-
-    const existing = loadedSurahRef.current[selectedSurahNum];
-    if (existing && existing.length > 0 && Object.keys(downloadedMushafPages).length === 0) {
-      setLoadError(null);
-      setLoadingSurah(false);
-      return;
-    }
-
-    setLoadingSurah(true);
-    setLoadError(null);
-    void fetchSurahAyahs(selectedSurahNum, downloadedMushafPages)
-      .then((items) => {
-        if (cancelled) return;
-        const mapped: AyahItem[] = items.map((a) => ({
-          numberInSurah: a.numberInSurah,
-          text: a.textUthmani,
-          page: a.page,
-          juz: a.juz,
-        }));
-        setLoadedSurahAyahs((prev) => ({ ...prev, [selectedSurahNum]: mapped }));
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setLoadError('تعذر جلب آيات هذه السورة الآن، تأكد من الاتصال أو نزّل المصحف الكامل.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingSurah(false);
-      });
 
     return () => {
       cancelled = true;
     };
-  }, [selectedSurahNum, selectedPage, targetMode, downloadedMushafPages]);
+  }, [selectedPage, selectedSurahNum, targetMode, downloadedMushafPages]);
 
-  const stopMicMeter = () => {
-    if (meterFrameRef.current !== null) {
-      cancelAnimationFrame(meterFrameRef.current);
-      meterFrameRef.current = null;
-    }
-    micStreamRef.current?.getTracks().forEach((t) => t.stop());
-    micStreamRef.current = null;
-    void audioCtxRef.current?.close().catch(() => undefined);
-    audioCtxRef.current = null;
-    setMicLevel(0);
-  };
-
-  useEffect(() => {
-    return () => {
-      continuousActiveRef.current = false;
-      if (restartTimerRef.current !== null) {
-        window.clearTimeout(restartTimerRef.current);
-      }
-      recognitionRef.current?.stop();
-      stopMicMeter();
-    };
-  }, []);
-
+  // قائمة الآيات المستهدفة للجلسة
   const targetAyahs = useMemo(() => {
     if (targetMode === 'page') {
-      const downloadedPage = downloadedMushafPages[selectedPage];
-      if (downloadedPage && downloadedPage.ayahs.length > 0) {
-        return downloadedPage.ayahs.map((a) => ({
+      const pageAyahs = loadedPageAyahs[selectedPage];
+      if (pageAyahs && pageAyahs.length > 0) {
+        return pageAyahs.map((a) => ({
           surahName: a.surahNameAr,
           numberInSurah: a.numberInSurah,
           text: a.textUthmani,
         }));
-      }
-      if (loadedPageAyahs[selectedPage]?.length) {
-        return loadedPageAyahs[selectedPage];
       }
       return surahs.flatMap((surah) =>
         surah.ayahs
@@ -281,7 +277,6 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
     }));
   }, [
     targetMode,
-    downloadedMushafPages,
     loadedPageAyahs,
     selectedPage,
     surahs,
@@ -297,7 +292,6 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
     return [finalTranscript.trim(), interimTranscript.trim()].filter(Boolean).join(' ');
   }, [finalTranscript, interimTranscript]);
 
-  // مقارنة حية كلمة بكلمة أثناء التسميع
   const liveProgress = useMemo(
     () => compareLiveWordByWord(targetAyahs, combinedTranscript),
     [targetAyahs, combinedTranscript]
@@ -305,22 +299,61 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
   revealedCountRef.current = liveProgress.revealedCount;
 
   const expectedWordsList = useMemo(
-    () =>
-      targetAyahs.flatMap((a) =>
-        a.text
-          .trim()
-          .split(/\s+/)
-          .filter(Boolean)
-      ),
+    () => targetAyahs.flatMap((a) => a.text.trim().split(/\s+/).filter(Boolean)),
     [targetAyahs]
   );
+
+  // حساب مؤشر الكلمة المسمّعة لكل آية في الصفحة
+  const ayahWordBounds = useMemo(() => {
+    let wordCursor = 0;
+    return targetAyahs.map((ayah) => {
+      const words = ayah.text.trim().split(/\s+/).filter(Boolean);
+      const start = wordCursor;
+      const end = wordCursor + words.length;
+      wordCursor = end;
+      return {
+        surahName: ayah.surahName,
+        numberInSurah: ayah.numberInSurah,
+        start,
+        end,
+        wordCount: words.length,
+        words,
+      };
+    });
+  }, [targetAyahs]);
+
+  // إدارة الميكروفون
+  const stopMicMeter = () => {
+    if (meterFrameRef.current !== null) {
+      cancelAnimationFrame(meterFrameRef.current);
+      meterFrameRef.current = null;
+    }
+    micStreamRef.current?.getTracks().forEach((t) => t.stop());
+    micStreamRef.current = null;
+    void audioCtxRef.current?.close().catch(() => undefined);
+    audioCtxRef.current = null;
+    setMicLevel(0);
+  };
+
+  useEffect(() => {
+    return () => {
+      continuousActiveRef.current = false;
+      if (restartTimerRef.current !== null) {
+        window.clearTimeout(restartTimerRef.current);
+      }
+      recognitionRef.current?.stop();
+      stopMicMeter();
+    };
+  }, []);
 
   const startMicMeter = async () => {
     try {
       if (!navigator.mediaDevices?.getUserMedia) return;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       micStreamRef.current = stream;
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       audioCtxRef.current = ctx;
@@ -341,7 +374,7 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
       };
       meterFrameRef.current = requestAnimationFrame(tick);
     } catch {
-      // ignore if preview iframe blocks getUserMedia
+      // preview iframe restrictions
     }
   };
 
@@ -355,7 +388,9 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
     if (!RecognitionCtor) {
       continuousActiveRef.current = false;
       setIsListening(false);
-      setMicNote('متصفح المعاينة لا يدعم Web Speech؛ استخدم الكتابة الحية أو أزرار التسميع بالأسفل (وفي أندرويد يعمل الميكروفون الأصلي مباشرة).');
+      setMicNote(
+        'المتصفح لا يدعم Web Speech في نافذة المعاينة؛ استخدم أزرار التسميع بالأسفل للتجربة الفورية (ويعمل الميكروفون بالأندرويد مباشرة).'
+      );
       return;
     }
 
@@ -410,8 +445,8 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
       stopMicMeter();
       setMicNote(
         ev.error === 'not-allowed' || ev.error === 'service-not-allowed'
-          ? 'تم تقييد إذن الميكروفون في نافذة المعاينة؛ استخدم الكتابة الحية أو أزرار الاختبار بالأسفل (وفي أندرويد يعمل الميكروفون مباشرة).'
-          : 'تعذر تشغيل التعرف الصوتي في المتصفح؛ استخدم الكتابة الحية أو أزرار التسميع بالأسفل.'
+          ? 'تم تقييد إذن الميكروفون في المعاينة؛ استخدم أزرار التسميع الفوري بالأسفل (وفي تطبيق الهاتف يعمل الميكروفون الرسمي مباشرة).'
+          : 'تعذر تشغيل الصوت في المتصفح؛ استخدم أزرار التسميع الفوري أدناه.'
       );
     };
 
@@ -433,12 +468,12 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
     try {
       recognition.start();
       setIsListening(true);
-      setMicNote('الميكروفون نشط الآن — اقرأ وسنكتب كل كلمة فور نطقها مع تلوين الأخطاء بالأحمر...');
+      setMicNote('الميكروفون نشط الآن — اتلُ الآيات غيباً وستظهر الكلمات في صفحة المصحف فور نطقها...');
     } catch {
       continuousActiveRef.current = false;
       setIsListening(false);
       stopMicMeter();
-      setMicNote('اضغط داخل خانة الكتابة أو استخدم أزرار التسميع بالأسفل للتجربة كلمة بكلمة.');
+      setMicNote('استخدم أزرار التجربة السريعة بالأسفل لكشف الكلمات والآيات فوراً.');
     }
   };
 
@@ -452,7 +487,9 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
       stopMicMeter();
       setIsListening(false);
       if (interimTranscript.trim()) {
-        setFinalTranscript((prev) => [prev.trim(), interimTranscript.trim()].filter(Boolean).join(' '));
+        setFinalTranscript((prev) =>
+          [prev.trim(), interimTranscript.trim()].filter(Boolean).join(' ')
+        );
       }
       setInterimTranscript('');
       return;
@@ -462,12 +499,12 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
     startRecognitionInstance();
   };
 
-  // أزرار مساعدة لتجربة التسميع كلمة بكلمة أو آية كاملة
-  const handleSimulateNextWord = (withMistake: boolean) => {
+  // أزرار المساعدة والمحاكاة الفورية
+  const handleSimulateNextWord = (withMistake = false) => {
     const nextIdx = liveProgress.revealedCount;
     if (nextIdx >= expectedWordsList.length) return;
     const correctWord = expectedWordsList[nextIdx];
-    const spoken = withMistake ? 'كلمة' : correctWord;
+    const spoken = withMistake ? 'خطأ' : correctWord;
     setFinalTranscript((prev) => [prev.trim(), spoken].filter(Boolean).join(' '));
   };
 
@@ -491,9 +528,23 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
     }
   };
 
-  const handleEvaluate = () => {
-    if (!combinedTranscript.trim() || targetAyahs.length === 0) return;
-    setSummary(compareRecitationSession(targetAyahs, combinedTranscript));
+  // كشف أو إخفاء آية محددة عند الضغط على رمز رقمها في الصفحة دون إفساد التسلسل الصوتي
+  const handleAyahMarkerClick = (surahNumber: number, ayahNumber: number) => {
+    const key = `${surahNumber}_${ayahNumber}`;
+    setRevealedHints((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+        setActiveHintToast(`تم إخفاء الآية ${toArabicIndic(ayahNumber)} مجدداً للاختبار`);
+      } else {
+        next.add(key);
+        const target = ayahWordBounds.find((b) => b.numberInSurah === ayahNumber);
+        const preview = target ? `«${target.words.slice(0, 3).join(' ')}...»` : '';
+        setActiveHintToast(`تم كشف الآية ${toArabicIndic(ayahNumber)} ${preview}`.trim());
+      }
+      return next;
+    });
+    setTimeout(() => setActiveHintToast(null), 3200);
   };
 
   const handleReset = () => {
@@ -506,345 +557,822 @@ export function RecitationPhoneTab({ surahs, downloadedMushafPages, palette }: P
     setIsListening(false);
     setFinalTranscript('');
     setInterimTranscript('');
+    setRevealedHints(new Set());
     setSummary(null);
     setMicNote(null);
   };
 
+  const handleEvaluate = () => {
+    if (!combinedTranscript.trim() || targetAyahs.length === 0) return;
+    setSummary(compareRecitationSession(targetAyahs, combinedTranscript));
+  };
+
+  const handlePrevPage = () => {
+    if (selectedPage > 1) {
+      setSelectedPage((p) => p - 1);
+      handleReset();
+    }
+  };
+
+  const handleNextPage = () => {
+    if (selectedPage < 604) {
+      setSelectedPage((p) => p + 1);
+      handleReset();
+    }
+  };
+
+  const filteredSurahs = useMemo(() => {
+    const q = surahSearch.trim();
+    if (!q) return FULL_SURAH_DIRECTORY;
+    return FULL_SURAH_DIRECTORY.filter(
+      (s) => s.nameAr.includes(q) || String(s.number) === q
+    );
+  }, [surahSearch]);
+
+  // حساب مؤشر الكلمات المتتابع لصفحة الـ ١٥ سطراً
+  let madinahRunningWordIndex = 0;
+
   return (
-    <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3">
-      {/* تحديد السورة أو النطاق */}
-      <div className={`rounded-xl p-3 border ${palette.card} space-y-2.5`}>
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-bold">تسميع القرآن (١١٤ سورة)</span>
-          <button
-            type="button"
-            onClick={() => setHideText((h) => !h)}
-            className={`inline-flex items-center gap-1 text-[11px] font-medium ${palette.accent}`}
-          >
-            {hideText ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-            <span>{hideText ? 'إظهار الآيات' : 'إخفاء الآيات'}</span>
-          </button>
-        </div>
+    <div
+      className="flex-1 flex flex-col h-full overflow-hidden bg-slate-950 text-slate-100"
+      data-theme-accent={palette.accent}
+    >
+      {/* الشريط العلوي الأنيق للتسميع (سورة، صفحة، نطاق، تبديل العرض) */}
+      <div className="px-3 py-2 bg-slate-900 border-b border-slate-800 space-y-1.5 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            {targetMode === 'page' && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleNextPage}
+                  disabled={selectedPage >= 604}
+                  title="الصفحة التالية"
+                  className="p-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white disabled:opacity-30"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrevPage}
+                  disabled={selectedPage <= 1}
+                  title="الصفحة السابقة"
+                  className="p-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white disabled:opacity-30"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+              </>
+            )}
 
-        <div className="flex items-center gap-1.5">
-          {(
-            [
-              { id: 'surah', label: 'سورة' },
-              { id: 'range', label: 'نطاق آيات' },
-              { id: 'page', label: 'صفحة' },
-            ] as const
-          ).map((mode) => (
             <button
-              key={mode.id}
               type="button"
-              onClick={() => {
-                setTargetMode(mode.id);
-                handleReset();
-              }}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium ${
-                targetMode === mode.id ? palette.chipActive : palette.chipIdle
-              }`}
+              onClick={() => setShowSurahModal(true)}
+              className="px-2.5 py-1 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 hover:bg-emerald-900/60"
             >
-              {mode.label}
+              <span>سورة {currentPrimarySurah}</span>
+              <span className="text-[10px] text-emerald-400 font-normal">
+                {targetMode === 'page'
+                  ? `· صـ ${toArabicIndic(selectedPage)}`
+                  : targetMode === 'range'
+                  ? `· ${toArabicIndic(startAyah)}–${toArabicIndic(endAyah)}`
+                  : `· كاملة`}
+              </span>
+              <ChevronRight className="w-3 h-3 rotate-90 opacity-70" />
             </button>
-          ))}
+          </div>
+
+          {/* أزرار التبديل والتحكم */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setHideText((v) => !v)}
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 border transition ${
+                hideText
+                  ? 'bg-slate-800 text-slate-300 border-slate-700 hover:text-white'
+                  : 'bg-emerald-600/20 text-emerald-300 border-emerald-500/40'
+              }`}
+              title={hideText ? 'إظهار الآيات للمراجعة' : 'إخفاء الآيات للاختبار'}
+            >
+              {hideText ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              <span>{hideText ? 'إظهار' : 'إخفاء'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setViewMode((m) => (m === 'mushaf' ? 'detailed' : 'mushaf'))}
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition ${
+                viewMode === 'mushaf'
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                  : 'bg-slate-800 text-slate-300 hover:text-white'
+              }`}
+              title="التبديل بين مصحف التسميع الغيبي ولوحة التحليل"
+            >
+              {viewMode === 'mushaf' ? (
+                <>
+                  <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+                  <span>المصحف</span>
+                </>
+              ) : (
+                <>
+                  <ListFilter className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>تحليل</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleReset}
+              title="إعادة التسميع من البداية"
+              className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
-        {targetMode !== 'page' ? (
-          <div className="space-y-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute right-2.5 top-2 opacity-50" />
-              <input
-                type="text"
-                value={surahSearch}
-                onChange={(e) => setSurahSearch(e.target.value)}
-                placeholder="ابحث باسم السورة أو رقمها (١-١١٤)..."
-                className="w-full pr-8 pl-2 py-1.5 text-[11px] rounded-lg border border-black/15 bg-transparent focus:outline-none focus:ring-1 focus:ring-teal-600"
-              />
-            </div>
+        {/* شريط تحديد نوع النطاق: صفحة من المصحف / سورة كاملة / من آية إلى آية */}
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center gap-1 bg-slate-950/80 p-0.5 rounded-lg border border-slate-800">
+            {(
+              [
+                { id: 'page', label: 'صفحة' },
+                { id: 'surah', label: 'سورة كاملة' },
+                { id: 'range', label: 'تحديد الآيات' },
+              ] as Array<{ id: TargetMode; label: string }>
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setTargetMode(opt.id);
+                  if (opt.id === 'surah') {
+                    setStartAyah(1);
+                    setEndAyah(selectedSurahEntry.ayahCount);
+                  }
+                  handleReset();
+                }}
+                className={`px-2 py-1 rounded-md font-semibold transition ${
+                  targetMode === opt.id
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
 
-            <select
-              aria-label="قائمة السور"
-              value={selectedSurahNum}
-              onChange={(e) => {
-                const num = Number(e.target.value);
-                const entry = FULL_SURAH_DIRECTORY.find((s) => s.number === num);
-                setSelectedSurahNum(num);
-                setStartAyah(1);
-                setEndAyah(entry?.ayahCount ?? 7);
-                setTargetMode('surah');
-                handleReset();
-              }}
-              className="w-full px-2.5 py-2 rounded-lg border border-black/20 dark:border-white/20 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-xs font-semibold"
-            >
-              {filteredDirectory.map((s) => (
-                <option key={s.number} value={s.number} className="text-slate-900 bg-white">
-                  {s.number}. سورة {s.nameAr} ({s.ayahCount} آية)
-                </option>
-              ))}
-            </select>
-
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <label className="flex flex-col gap-1">
-                <span className={palette.muted}>من الآية:</span>
+          {targetMode !== 'page' && (
+            <div className="flex items-center gap-1.5">
+              <label className="flex items-center gap-1 text-slate-400">
+                <span>من</span>
                 <select
                   value={startAyah}
                   onChange={(e) => {
-                    const nextStart = Number(e.target.value) || 1;
+                    const nextStart = Number(e.target.value);
                     const nextEnd = Math.max(nextStart, endAyah);
                     setStartAyah(nextStart);
                     setEndAyah(nextEnd);
                     setTargetMode(
-                      nextStart === 1 && nextEnd === selectedSurahEntry.ayahCount ? 'surah' : 'range'
+                      nextStart === 1 && nextEnd === selectedSurahEntry.ayahCount
+                        ? 'surah'
+                        : 'range'
                     );
                     handleReset();
                   }}
-                  className="w-full px-2 py-1.5 rounded-lg border border-black/20 dark:border-white/20 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-xs font-semibold tabular-nums"
+                  className="bg-slate-800 text-emerald-300 border border-slate-700 rounded-md px-1.5 py-0.5 text-[11px] font-bold"
                 >
                   {Array.from({ length: selectedSurahEntry.ayahCount }, (_, idx) => idx + 1).map(
                     (num) => (
-                      <option key={num} value={num} className="text-slate-900 bg-white">
-                        الآية {num}
+                      <option key={num} value={num}>
+                        {toArabicIndic(num)}
                       </option>
                     )
                   )}
                 </select>
               </label>
 
-              <label className="flex flex-col gap-1">
-                <span className={palette.muted}>إلى الآية:</span>
+              <label className="flex items-center gap-1 text-slate-400">
+                <span>إلى</span>
                 <select
                   value={endAyah}
                   onChange={(e) => {
-                    const nextEnd = Math.max(startAyah, Number(e.target.value) || startAyah);
+                    const nextEnd = Number(e.target.value);
                     setEndAyah(nextEnd);
                     setTargetMode(
-                      startAyah === 1 && nextEnd === selectedSurahEntry.ayahCount ? 'surah' : 'range'
+                      startAyah === 1 && nextEnd === selectedSurahEntry.ayahCount
+                        ? 'surah'
+                        : 'range'
                     );
                     handleReset();
                   }}
-                  className="w-full px-2 py-1.5 rounded-lg border border-black/20 dark:border-white/20 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-xs font-semibold tabular-nums"
+                  className="bg-slate-800 text-emerald-300 border border-slate-700 rounded-md px-1.5 py-0.5 text-[11px] font-bold"
                 >
                   {Array.from(
                     { length: Math.max(1, selectedSurahEntry.ayahCount - startAyah + 1) },
                     (_, idx) => startAyah + idx
                   ).map((num) => (
-                    <option key={num} value={num} className="text-slate-900 bg-white">
-                      الآية {num}
+                    <option key={num} value={num}>
+                      {toArabicIndic(num)}
                     </option>
                   ))}
                 </select>
               </label>
             </div>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2 text-xs">
-            <span>رقم الصفحة (١–٦٠٤):</span>
-            <input
-              type="number"
-              min={1}
-              max={604}
-              value={selectedPage}
-              onChange={(e) => {
-                setSelectedPage(Math.min(604, Math.max(1, Number(e.target.value) || 1)));
-                handleReset();
-              }}
-              className="w-20 px-2 py-1 rounded border border-black/15 bg-transparent text-center tabular-nums"
-            />
-          </div>
-        )}
-
-        {loadingSurah && (
-          <div className="flex items-center gap-1.5 text-[11px] text-teal-700 dark:text-teal-400">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            <span>جاري تحميل آيات سورة {selectedSurahEntry.nameAr}...</span>
-          </div>
-        )}
-        {loadError && <p className="text-[11px] text-red-600">{loadError}</p>}
+          )}
+        </div>
       </div>
 
-      {/* إظهار الآيات فقط إذا ضغط المستخدم "إظهار الآيات" */}
-      {!hideText && targetAyahs.length > 0 && (
-        <div className={`rounded-xl p-3 border ${palette.card} space-y-1.5 max-h-40 overflow-y-auto`}>
-          {targetAyahs.map((item) => (
-            <p key={`${item.surahName}_${item.numberInSurah}`} className="font-quran text-base leading-relaxed">
-              {item.text} <span className={`text-xs ${palette.accent}`}>﴿{item.numberInSurah}﴾</span>
-            </p>
-          ))}
+      {/* تنبيه كشف آية سريع إذا وُجد */}
+      {activeHintToast && (
+        <div className="bg-amber-500/20 border-b border-amber-500/30 text-amber-300 px-3 py-1 text-center text-xs font-semibold flex items-center justify-center gap-1.5 animate-fadeIn">
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>{activeHintToast}</span>
         </div>
       )}
 
-      {/* لوحة TarteelView التفاعلية كلمة بكلمة أثناء التسميع */}
-      <div className={`rounded-xl p-3 border border-teal-700/40 ${palette.card} space-y-2`}>
-        <div className="flex items-center justify-between text-xs font-bold">
-          <span>
-            TarteelView ·{' '}
-            {targetMode === 'page' ? `صفحة ${selectedPage}` : selectedSurahEntry.nameAr}
-          </span>
-          <span className={`tabular-nums text-[11px] ${palette.accent}`}>
-            {liveProgress.revealedCount} / {liveProgress.totalExpectedWords} كلمة
-            {liveProgress.errorCount > 0 ? ` · أخطاء ${liveProgress.errorCount}` : ''}
-          </span>
-        </div>
-
-        {liveProgress.liveWords.length === 0 ? (
-          <p className={`text-[11px] leading-5 ${palette.muted}`}>
-            النص مخفي تماماً — ابدأ التلاوة بالميكروفون أو الكتابة، وستُكتب كل كلمة هنا فور نطقها مع تلوين الأخطاء باللون الأحمر وتوضيح الصواب.
-          </p>
-        ) : (
-          <p dir="rtl" className="font-quran text-[18px] leading-[2.25] text-justify">
-            {liveProgress.liveWords.map((w, idx) => (
-              <span key={w.index}>
-                {idx > 0 && ' '}
-                {w.status === 'MATCHED' ? (
-                  <span className="px-1 rounded bg-emerald-100/80 text-emerald-800 font-semibold">
-                    {w.expectedWord}
-                  </span>
-                ) : w.status === 'MISMATCHED' ? (
-                  <span className="inline-flex items-baseline gap-1 px-1.5 rounded bg-red-100 border border-red-400">
-                    <span className="line-through text-red-600 text-[15px]">{w.spokenWord}</span>
-                    <span className="font-bold text-red-800 text-[16px]">
-                      (الصواب: {w.expectedWord})
-                    </span>
-                  </span>
-                ) : w.status === 'MISSING' ? (
-                  <span className="px-1.5 rounded bg-red-100 border border-red-400 text-red-700 font-bold text-[15px]">
-                    [ناقص: {w.expectedWord}]
-                  </span>
-                ) : (
-                  <span className="px-1 rounded bg-red-50 border border-red-300 text-red-600 line-through text-[15px]">
-                    [زائد: {w.spokenWord}]
-                  </span>
-                )}
+      {/* مساحة العرض الرئيسية */}
+      <div className="flex-1 overflow-y-auto px-2 py-2 flex flex-col items-center">
+        {loadingPage ? (
+          <div className="py-24 flex flex-col items-center justify-center gap-2 text-xs text-emerald-400">
+            <Loader2 className="w-7 h-7 animate-spin text-emerald-500" />
+            <span>جاري تجهيز صفحة التسميع {toArabicIndic(selectedPage)}...</span>
+          </div>
+        ) : loadError ? (
+          <div className="py-16 text-center text-xs text-red-400 px-4 space-y-2">
+            <p>{loadError}</p>
+            <button
+              type="button"
+              onClick={() => setSelectedPage(526)}
+              className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs"
+            >
+              العودة لسورة النجم (صفحة ٥٢٦)
+            </button>
+          </div>
+        ) : viewMode === 'mushaf' ? (
+          /* =======================================================================
+             وضع صفحة المصحف الغيبي (مصحف الحفظ كـ تطبيق قيام تماماً)
+             ======================================================================= */
+          <div className="w-full max-w-[420px] mx-auto bg-[#FAF7EE] text-[#1D242B] dark:bg-[#131B1E] dark:text-[#EAE6D9] rounded-2xl border-2 border-[#C9A243]/60 shadow-xl overflow-hidden flex flex-col my-1 transition-colors">
+            {/* إطار الترويسة العلوية للمصحف: الجزء والصفحة/النطاق والسورة */}
+            <div className="px-3 py-1.5 border-b border-[#C9A243]/30 bg-gradient-to-r from-[#C9A243]/15 via-transparent to-[#C9A243]/15 flex items-center justify-between text-[11px] font-amiri font-bold text-[#8F6B29] dark:text-[#E2C376]">
+              <span>
+                {targetMode === 'page'
+                  ? `الجزء ${toArabicIndic(currentJuz)}`
+                  : `${toArabicIndic(targetAyahs.length)} آية`}
               </span>
-            ))}
-          </p>
+              <span className="text-[12px] bg-[#C9A243]/20 px-2 py-0.5 rounded-full border border-[#C9A243]/30">
+                {targetMode === 'page'
+                  ? `صفحة ${toArabicIndic(selectedPage)}`
+                  : targetMode === 'range'
+                  ? `الآيات ${toArabicIndic(startAyah)}–${toArabicIndic(endAyah)}`
+                  : 'السورة كاملة'}
+              </span>
+              <span>سورة {currentPrimarySurah}</span>
+            </div>
+
+            {/* صفحة المصحف الـ ١٥ سطراً أو النص المقروء */}
+            <div
+              dir="rtl"
+              className="p-3.5 font-quran select-none flex-1 flex flex-col justify-between min-h-[460px] text-[15px] leading-[2.15]"
+            >
+              {madinahLines && madinahLines.length > 0 ? (
+                /* عرض الـ ١٥ سطراً لمصحف المدينة المنورة */
+                <div className="space-y-[3px] flex flex-col justify-between h-full">
+                  {madinahLines.map((line) => {
+                    if (line.kind === 'surah-header') {
+                      return (
+                        <div
+                          key={line.lineNumber}
+                          className="my-1 rounded-xl border border-[#C9A243] bg-gradient-to-l from-[#C9A243]/25 via-[#0B4F44]/15 to-[#C9A243]/25 px-2.5 py-1 text-center shadow-sm"
+                        >
+                          <div className="flex items-center justify-between text-[11px] font-amiri font-bold text-[#8F6B29] dark:text-[#F3DF9D]">
+                            <span className="text-amber-600 dark:text-amber-400">❁ ❁</span>
+                            <span className="text-sm font-bold text-emerald-800 dark:text-emerald-300">
+                              سُورَةُ {line.surahNameAr} ({toArabicIndic(line.ayahCount ?? 0)} آية)
+                            </span>
+                            <span className="text-amber-600 dark:text-amber-400">❁ ❁</span>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    if (line.kind === 'bismillah') {
+                      return (
+                        <div
+                          key={line.lineNumber}
+                          className="text-center font-uthmani font-bold text-[16px] py-1 text-slate-800 dark:text-amber-100"
+                        >
+                          بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
+                        </div>
+                      );
+                    }
+
+                    if (line.kind === 'empty' || !line.words) {
+                      return <div key={line.lineNumber} className="h-4" />;
+                    }
+
+                    const isShortPage = selectedPage <= 2;
+
+                    return (
+                      <div
+                        key={line.lineNumber}
+                        className={`flex items-center w-full whitespace-nowrap leading-[2.1] ${
+                          isShortPage ? 'justify-center gap-2' : 'justify-between gap-[2px]'
+                        }`}
+                      >
+                        {line.words.map((w, wIdx) => {
+                          const ayahKey = `${w.surahNumber}_${w.numberInSurah}`;
+                          if (w.isEndMarker) {
+                            // رمز رقم الآية: يظل ظاهراً دائماً كالمصحف تماماً!
+                            const isAyahCompleted =
+                              madinahRunningWordIndex > 0 &&
+                              liveProgress.revealedCount >= madinahRunningWordIndex;
+                            const isAyahHinted = revealedHints.has(ayahKey);
+
+                            return (
+                              <button
+                                key={`${line.lineNumber}_${wIdx}`}
+                                type="button"
+                                onClick={() => handleAyahMarkerClick(w.surahNumber, w.numberInSurah)}
+                                title={`الآية ${w.numberInSurah} - اضغط للكشف أو الإخفاء`}
+                                className={`inline-flex items-center justify-center font-uthmani font-bold text-[13px] px-1 py-0.5 rounded-full transition-all cursor-pointer ${
+                                  isAyahCompleted
+                                    ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/20 ring-1 ring-emerald-500/40 shadow-sm'
+                                    : isAyahHinted
+                                    ? 'text-amber-600 dark:text-amber-300 bg-amber-500/20 ring-1 ring-amber-500/40'
+                                    : 'text-[#8F6B29] dark:text-[#C9A243] bg-black/5 dark:bg-white/5 hover:bg-[#C9A243]/20 ring-1 ring-[#C9A243]/30'
+                                }`}
+                              >
+                                {'\uFD3F'}
+                                {toArabicIndic(w.numberInSurah)}
+                                {'\uFD3E'}
+                              </button>
+                            );
+                          }
+
+                          // كلمة من كلمات الآية
+                          const thisWordIndex = madinahRunningWordIndex++;
+                          const isRevealed =
+                            thisWordIndex < liveProgress.revealedCount ||
+                            revealedHints.has(ayahKey) ||
+                            !hideText;
+                          const isActiveWord =
+                            thisWordIndex === liveProgress.revealedCount - 1 && isListening;
+                          const isNextTarget =
+                            thisWordIndex === liveProgress.revealedCount && isListening;
+
+                          const liveToken =
+                            thisWordIndex < liveProgress.liveWords.length
+                              ? liveProgress.liveWords[thisWordIndex]
+                              : null;
+                          const isMismatched = liveToken?.status === 'MISMATCHED';
+
+                          return (
+                            <span
+                              key={`${line.lineNumber}_${wIdx}`}
+                              className="relative inline-block transition-opacity duration-200"
+                            >
+                              {isRevealed ? (
+                                <span
+                                  className={`px-[1px] rounded ${
+                                    isMismatched
+                                      ? 'bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 font-bold border-b border-red-500'
+                                      : 'text-slate-900 dark:text-slate-100 font-medium'
+                                  }`}
+                                >
+                                  {w.text}
+                                  {isActiveWord && (
+                                    <span
+                                      className="inline-block w-1.5 h-3.5 bg-emerald-500 mx-0.5 rounded-sm animate-pulse align-middle"
+                                      title="موضع التلاوة الحالي"
+                                    />
+                                  )}
+                                </span>
+                              ) : (
+                                /* الكلمة غير المقروءة تظل مخفية تماماً ولكنها تحتفظ بحجمها الطبيعي لضبط مواقع أرقام الآيات! */
+                                <span
+                                  className={`select-none pointer-events-none px-[1px] ${
+                                    isNextTarget
+                                      ? 'opacity-25 border-b border-dashed border-emerald-500 text-emerald-600'
+                                      : 'opacity-0'
+                                  }`}
+                                  aria-hidden="true"
+                                >
+                                  {w.text}
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                /* وضع السورة الكاملة أو نطاق الآيات المحدد */
+                <div className="space-y-2">
+                  {targetMode !== 'page' && (
+                    <div className="rounded-xl border border-[#C9A243] bg-gradient-to-l from-[#C9A243]/20 via-[#0B4F44]/10 to-[#C9A243]/20 px-2.5 py-1 text-center text-xs font-amiri font-bold text-emerald-800 dark:text-emerald-300">
+                      ❁ سُورَةُ {selectedSurahEntry.nameAr} ·{' '}
+                      {targetMode === 'range'
+                        ? `من الآية ${toArabicIndic(startAyah)} إلى ${toArabicIndic(endAyah)}`
+                        : `كاملة (${toArabicIndic(targetAyahs.length)} آية)`}{' '}
+                      ❁
+                    </div>
+                  )}
+                  <div className="leading-[2.35] text-justify space-y-1">
+                    {targetAyahs.map((ayah) => {
+                      const bound = ayahWordBounds.find((b) => b.numberInSurah === ayah.numberInSurah);
+                      const words = ayah.text.trim().split(/\s+/).filter(Boolean);
+                      const ayahKey = `${selectedSurahNum}_${ayah.numberInSurah}`;
+                      const isAyahCompleted = Boolean(
+                        bound && liveProgress.revealedCount >= bound.end
+                      );
+                      const isAyahHinted = revealedHints.has(ayahKey);
+
+                      return (
+                        <span key={`${ayah.surahName}_${ayah.numberInSurah}`} className="inline">
+                          {words.map((word, wordIdx) => {
+                            const currentAbsIdx = (bound?.start ?? 0) + wordIdx;
+                            const isRevealed =
+                              currentAbsIdx < liveProgress.revealedCount ||
+                              isAyahHinted ||
+                              !hideText;
+                            const isActive =
+                              currentAbsIdx === liveProgress.revealedCount - 1 && isListening;
+
+                            return isRevealed ? (
+                              <span
+                                key={wordIdx}
+                                className="text-slate-900 dark:text-slate-100 font-medium px-0.5"
+                              >
+                                {word}
+                                {isActive && (
+                                  <span className="inline-block w-1.5 h-3.5 bg-emerald-500 mx-0.5 rounded-sm animate-pulse align-middle" />
+                                )}
+                                {' '}
+                              </span>
+                            ) : (
+                              <span
+                                key={wordIdx}
+                                className="opacity-0 select-none pointer-events-none px-0.5"
+                                aria-hidden="true"
+                              >
+                                {word}{' '}
+                              </span>
+                            );
+                          })}
+
+                          {/* رقم الآية ظاهر دائماً */}
+                          <button
+                            type="button"
+                            onClick={() => handleAyahMarkerClick(selectedSurahNum, ayah.numberInSurah)}
+                            className={`inline-flex items-center justify-center font-uthmani font-bold text-xs px-1 py-0.5 mx-0.5 rounded-full transition ${
+                              isAyahCompleted
+                                ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/20'
+                                : isAyahHinted
+                                ? 'text-amber-600 dark:text-amber-300 bg-amber-500/20'
+                                : 'text-[#8F6B29] dark:text-[#C9A243] bg-black/5 dark:bg-white/5 hover:bg-amber-500/20'
+                            }`}
+                          >
+                            {'\uFD3F'}
+                            {toArabicIndic(ayah.numberInSurah)}
+                            {'\uFD3E'}
+                          </button>
+                          {' '}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* شريط الإحصائية في أسفل الصفحة */}
+            <div className="px-3 py-1.5 border-t border-[#C9A243]/30 bg-[#C9A243]/10 flex items-center justify-between text-[11px] font-bold text-[#8F6B29] dark:text-[#E2C376]">
+              <div className="flex items-center gap-1.5">
+                <span>تم تسميع:</span>
+                <span className="text-emerald-700 dark:text-emerald-400 font-bold tabular-nums">
+                  {toArabicIndic(liveProgress.revealedCount)} / {toArabicIndic(liveProgress.totalExpectedWords)} كلمة
+                </span>
+              </div>
+              {liveProgress.errorCount > 0 && (
+                <div className="text-red-600 dark:text-red-400 font-semibold">
+                  {toArabicIndic(liveProgress.errorCount)} أخطاء
+                </div>
+              )}
+              {liveProgress.isCompleted && (
+                <div className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
+                  <Check className="w-3.5 h-3.5" />
+                  <span>اكتملت الصفحة</span>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          /* =======================================================================
+             الوضع التحليلي التفصيلي (TarteelView الإحصائي والمقارنة الكاملة)
+             ======================================================================= */
+          <div className="w-full max-w-[420px] mx-auto space-y-3">
+            <div className="rounded-xl p-3 bg-slate-900 border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold text-emerald-400">
+                <span>المقارنة المباشرة كلمة بكلمة</span>
+                <span className="tabular-nums">
+                  {liveProgress.revealedCount} / {liveProgress.totalExpectedWords} كلمة
+                </span>
+              </div>
+
+              {liveProgress.liveWords.length === 0 ? (
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  الصفحة مخفية — ابدأ التلاوة بالصوت أو الكتابة، وسيظهر تقييم الكلمات ومقارنة الأخطاء هنا لحظياً.
+                </p>
+              ) : (
+                <p dir="rtl" className="font-quran text-[16px] leading-[2.2] text-justify">
+                  {liveProgress.liveWords.map((w, idx) => (
+                    <span key={w.index}>
+                      {idx > 0 && ' '}
+                      {w.status === 'MATCHED' ? (
+                        <span className="px-1 rounded bg-emerald-500/20 text-emerald-300 font-semibold">
+                          {w.expectedWord}
+                        </span>
+                      ) : w.status === 'MISMATCHED' ? (
+                        <span className="inline-flex items-baseline gap-1 px-1.5 rounded bg-red-950/60 border border-red-500/50">
+                          <span className="line-through text-red-400 text-[14px]">
+                            {w.spokenWord}
+                          </span>
+                          <span className="font-bold text-emerald-300 text-[15px]">
+                            (الصواب: {w.expectedWord})
+                          </span>
+                        </span>
+                      ) : w.status === 'MISSING' ? (
+                        <span className="px-1.5 rounded bg-red-950/50 border border-red-500/40 text-red-300 font-bold text-[14px]">
+                          [ناقص: {w.expectedWord}]
+                        </span>
+                      ) : (
+                        <span className="px-1 rounded bg-red-950/30 border border-red-500/30 text-red-400 line-through text-[14px]">
+                          [زائد: {w.spokenWord}]
+                        </span>
+                      )}
+                    </span>
+                  ))}
+                </p>
+              )}
+            </div>
+
+            {/* ملخص التقييم إذا طُلب */}
+            {summary && (
+              <div className="rounded-xl p-3 bg-emerald-950/40 border border-emerald-500/30 space-y-2">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span className="text-emerald-300 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    <span>ملخص جلسة التسميع</span>
+                  </span>
+                  <span className="text-emerald-400 font-bold tabular-nums">
+                    التطابق: {summary.accuracyPercent}%
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300">
+                  صحيح: {summary.matchedWords} من {summary.totalExpectedWords} · غير مطابق:{' '}
+                  {summary.mismatchedWords} · ناقص: {summary.missingWords}
+                </p>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
-      {/* الميكروفون وإدخال التلاوة المباشر */}
-      <div className={`rounded-xl p-3 border ${palette.card} space-y-2.5`}>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-bold">الميكروفون أو الكتابة المباشرة</span>
-          <button
-            type="button"
-            onClick={handleToggleMic}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium text-white ${
-              isListening ? 'bg-red-600' : 'bg-teal-700'
-            }`}
-          >
-            {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-            <span>{isListening ? 'إيقاف الاستماع' : 'ابدأ التسميع بالصوت'}</span>
-          </button>
-        </div>
-
+      {/* لوحة التحكم السفلية العائمة للتسميع الصوتي */}
+      <div className="p-3 bg-slate-900 border-t border-slate-800 space-y-2 shrink-0">
+        {/* شريط الإدخال ومستوى الصوت وملاحظة الميكروفون */}
         {isListening && (
-          <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-            <div
-              className="h-full bg-emerald-600 transition-all duration-75"
-              style={{ width: `${Math.max(10, micLevel)}%` }}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px] text-emerald-400">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
+                <span>جاري الاستماع لتلاوتك العطرة...</span>
+              </span>
+              <span className="tabular-nums">{micLevel}%</span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-amber-400 transition-all duration-75"
+                style={{ width: `${Math.max(12, micLevel)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {micNote && (
+          <p className="text-[11px] text-amber-300/90 text-center leading-4 bg-amber-500/10 py-1 px-2 rounded-lg border border-amber-500/20">
+            {micNote}
+          </p>
+        )}
+
+        {/* خانة الكتابة اليدوية (مخفية اختيارياً) */}
+        {showTypingBox && (
+          <div className="space-y-1">
+            <textarea
+              rows={2}
+              value={combinedTranscript}
+              onChange={(e) => {
+                setInterimTranscript('');
+                setFinalTranscript(e.target.value);
+              }}
+              placeholder="اكتب التلاوة هنا كلمة بكلمة لمقارنتها فوراً مع الآيات..."
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 p-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
             />
           </div>
         )}
 
-        {micNote && <p className={`text-[11px] leading-4 ${palette.muted}`}>{micNote}</p>}
-
-        <textarea
-          rows={2}
-          value={combinedTranscript}
-          onChange={(e) => {
-            setInterimTranscript('');
-            setFinalTranscript(e.target.value);
-          }}
-          placeholder="اتلُ بصوتك أو اكتب التلاوة هنا كلمة بكلمة..."
-          className="w-full rounded-lg border border-black/15 bg-transparent p-2 text-xs leading-relaxed focus:outline-none focus:ring-1 focus:ring-teal-600"
-        />
-
-        {/* أزرار اختبار سريعة لكلمة صحيحة أو آية كاملة أو كلمة خاطئة لإظهار التصحيح الأحمر مباشرة */}
-        <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+        {/* أزرار التجربة السريعة والمحاكاة في نافذة المعاينة */}
+        <div className="grid grid-cols-4 gap-1.5 text-[11px]">
           <button
             type="button"
             onClick={() => handleSimulateNextWord(false)}
-            disabled={expectedWordsList.length === 0 || liveProgress.revealedCount >= expectedWordsList.length}
-            className={`py-1.5 px-1.5 rounded-lg inline-flex items-center justify-center gap-1 ${palette.chipIdle} disabled:opacity-40`}
+            disabled={liveProgress.revealedCount >= expectedWordsList.length}
+            className="py-1 px-1.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700 flex items-center justify-center gap-1 disabled:opacity-40"
+            title="نطق الكلمة التالية"
           >
-            <Volume2 className="w-3 h-3 shrink-0" />
+            <Volume2 className="w-3 h-3 text-emerald-400 shrink-0" />
             <span className="truncate">نطق كلمة</span>
           </button>
+
           <button
             type="button"
             onClick={handleSimulateNextAyah}
-            disabled={expectedWordsList.length === 0 || liveProgress.revealedCount >= expectedWordsList.length}
-            className={`py-1.5 px-1.5 rounded-lg inline-flex items-center justify-center gap-1 ${palette.chipIdle} disabled:opacity-40`}
+            disabled={liveProgress.revealedCount >= expectedWordsList.length}
+            className="py-1 px-1.5 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700 flex items-center justify-center gap-1 disabled:opacity-40"
+            title="نطق آية كاملة"
           >
+            <Sparkles className="w-3 h-3 text-amber-400 shrink-0" />
             <span className="truncate">نطق آية</span>
           </button>
+
           <button
             type="button"
             onClick={() => handleSimulateNextWord(true)}
-            disabled={expectedWordsList.length === 0 || liveProgress.revealedCount >= expectedWordsList.length}
-            className="py-1.5 px-1.5 rounded-lg bg-red-600/10 text-red-700 dark:text-red-400 border border-red-600/30 disabled:opacity-40 truncate"
+            disabled={liveProgress.revealedCount >= expectedWordsList.length}
+            className="py-1 px-1.5 rounded-lg bg-red-950/40 text-red-300 hover:bg-red-900/40 border border-red-500/30 flex items-center justify-center gap-1 disabled:opacity-40"
+            title="تجربة خطأ لمشاهدة التلوين بالأحمر والتصحيح"
           >
-            تجربة خطأ
+            <AlertCircle className="w-3 h-3 text-red-400 shrink-0" />
+            <span className="truncate">تجربة خطأ</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowTypingBox((b) => !b)}
+            className={`py-1 px-1.5 rounded-lg border text-center transition truncate ${
+              showTypingBox
+                ? 'bg-emerald-600/20 text-emerald-300 border-emerald-500'
+                : 'bg-slate-800 text-slate-300 border-slate-700'
+            }`}
+          >
+            {showTypingBox ? 'إخفاء الكتابة' : 'كتابة نص'}
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* الزر الرئيسي الأوسط للميكروفون والتسميع */}
+        <div className="flex items-center justify-center gap-3 pt-1">
+          <button
+            type="button"
+            onClick={handleSimulateNextAyah}
+            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 border border-slate-700"
+            title="كشف آية تالية كمساعدة"
+          >
+            <HelpCircle className="w-4 h-4 text-amber-400" />
+            <span>كشف آية</span>
+          </button>
+
+          {/* زر الميكروفون الدائري المميز */}
+          <button
+            type="button"
+            onClick={handleToggleMic}
+            className={`px-5 py-2.5 rounded-full font-bold text-xs flex items-center gap-2 shadow-lg transition-all transform active:scale-95 ${
+              isListening
+                ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white ring-4 ring-red-500/30 animate-pulse'
+                : 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white hover:brightness-110 shadow-emerald-950/50'
+            }`}
+          >
+            {isListening ? (
+              <>
+                <MicOff className="w-4 h-4" />
+                <span>إيقاف التسميع</span>
+              </>
+            ) : (
+              <>
+                <Mic className="w-4 h-4" />
+                <span>ابدأ التسميع بالصوت</span>
+              </>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={handleEvaluate}
             disabled={!combinedTranscript.trim()}
-            className="flex-1 py-1.5 rounded-lg bg-teal-700 text-white text-xs font-medium hover:bg-teal-800 transition-colors disabled:opacity-40"
+            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 border border-slate-700 disabled:opacity-40"
+            title="عرض التقييم النهائي"
           >
-            ملخص التسميع
-          </button>
-          <button
-            type="button"
-            onClick={handleReset}
-            aria-label="إعادة"
-            className={`px-2.5 py-1.5 rounded-lg text-xs ${palette.chipIdle}`}
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <Award className="w-4 h-4 text-emerald-400" />
+            <span>تقييم</span>
           </button>
         </div>
       </div>
 
-      {/* نتيجة التقييم الشاملة */}
-      {summary && (
-        <div className="space-y-2.5 pb-2">
-          <div className="rounded-xl p-3 bg-teal-700/10 border border-teal-700/30">
-            <div className="flex items-center justify-between text-xs font-bold">
-              <span>ملخص التسميع</span>
-              <span className="text-teal-700 dark:text-teal-400 tabular-nums">
-                التطابق {summary.accuracyPercent}%
-              </span>
+      {/* نافذة اختيار السورة أو الصفحة */}
+      {showSurahModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 animate-fadeIn">
+          <div className="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+              <h3 className="text-sm font-bold text-emerald-400">
+                اختر السورة أو الصفحة للتسميع
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowSurahModal(false)}
+                className="text-xs text-slate-400 hover:text-white px-2 py-1"
+              >
+                ✕
+              </button>
             </div>
-            <div className={`text-[11px] mt-1 tabular-nums ${palette.muted}`}>
-              صحيح: {summary.matchedWords}/{summary.totalExpectedWords} · أخطاء بالأحمر:{' '}
-              {summary.mismatchedWords} · ناقص: {summary.missingWords}
-            </div>
-          </div>
 
-          {summary.ayahResults.map((res) => (
-            <div
-              key={`${res.surahNameAr}_${res.ayahNumber}`}
-              className={`rounded-xl p-3 border ${palette.card} space-y-2`}
+            {/* زر سريع لتجربة سورة النجم (صفحة ٥٢٦ كما بالصورة) */}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedPage(526);
+                setSelectedSurahNum(53);
+                setStartAyah(1);
+                setEndAyah(62);
+                setTargetMode('page');
+                setShowSurahModal(false);
+                handleReset();
+              }}
+              className="w-full p-2.5 rounded-xl bg-gradient-to-l from-amber-500/20 via-emerald-500/20 to-teal-500/20 border border-amber-500/40 text-right flex items-center justify-between"
             >
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold">
-                  سورة {res.surahNameAr} · آية {res.ayahNumber}
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 ${
-                    res.isFullyMatched ? 'text-emerald-600' : 'text-red-600'
+              <div>
+                <div className="text-xs font-bold text-amber-300">
+                  سورة النجم (صفحة ٥٢٦) — كما في الصورة المرفقة
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  تسميع غيبي بصفحة المصحف المخفية مع بقاء أرقام الآيات
+                </div>
+              </div>
+              <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+            </button>
+
+            {/* حقل البحث */}
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute right-2.5 top-2.5 text-slate-400" />
+              <input
+                type="text"
+                value={surahSearch}
+                onChange={(e) => setSurahSearch(e.target.value)}
+                placeholder="ابحث باسم السورة أو رقمها (١-١١٤)..."
+                className="w-full pr-8 pl-3 py-2 text-xs rounded-xl bg-slate-950 border border-slate-800 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              />
+            </div>
+
+            {/* قائمة السور مع رقم الصفحة */}
+            <div className="flex-1 overflow-y-auto space-y-1 divide-y divide-slate-800/40">
+              {filteredSurahs.map((s) => (
+                <button
+                  key={s.number}
+                  type="button"
+                  onClick={() => {
+                    setSelectedPage(s.startPage);
+                    setSelectedSurahNum(s.number);
+                    setStartAyah(1);
+                    setEndAyah(s.ayahCount);
+                    if (targetMode === 'range') {
+                      setTargetMode('surah');
+                    }
+                    setShowSurahModal(false);
+                    handleReset();
+                  }}
+                  className={`w-full p-2 text-right rounded-lg flex items-center justify-between text-xs transition ${
+                    selectedSurahNum === s.number
+                      ? 'bg-emerald-600/20 text-emerald-300 font-bold'
+                      : 'hover:bg-slate-800 text-slate-200'
                   }`}
                 >
-                  {res.isFullyMatched && <CheckCircle2 className="w-3 h-3" />}
-                  <span>{res.isFullyMatched ? 'مطابقة تامة' : 'تحتاج مراجعة'}</span>
-                </span>
-              </div>
+                  <div className="flex items-center gap-2">
+                    <span className="w-6 text-center text-slate-400 text-[11px] tabular-nums">
+                      {toArabicIndic(s.number)}
+                    </span>
+                    <span>سورة {s.nameAr}</span>
+                    <span className="text-[10px] text-slate-400">({toArabicIndic(s.ayahCount)} آية)</span>
+                  </div>
+                  <span className="text-[11px] text-amber-400/80 font-mono">
+                    صـ {toArabicIndic(s.startPage)}
+                  </span>
+                </button>
+              ))}
             </div>
-          ))}
+          </div>
         </div>
       )}
     </div>

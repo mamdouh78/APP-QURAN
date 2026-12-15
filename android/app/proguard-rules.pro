@@ -33,21 +33,27 @@
     public static kotlin.enums.EnumEntries getEntries();
 }
 
-# Hilt / Dagger
--keep class dagger.hilt.** { *; }
--keep class javax.inject.** { *; }
+# Hilt / Dagger (consumer rules already handle internal Dagger graphs)
 -keep @dagger.hilt.EntryPoint interface * { *; }
 -keep @dagger.hilt.android.AndroidEntryPoint class * { *; }
 -keep @dagger.hilt.android.HiltAndroidApp class * { *; }
 -keep @dagger.hilt.android.lifecycle.HiltViewModel class * { *; }
 
 # Room
--keep class * extends androidx.room.RoomDatabase { *; }
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
+}
 -dontwarn androidx.room.paging.**
 
-# Media3 / ExoPlayer
--keep class androidx.media3.** { *; }
+# Media3 / ExoPlayer (consumer rules already keep active Media3 components; allow R8 to strip unused DASH/HLS/UI classes)
 -dontwarn androidx.media3.**
+
+# Strip verbose debug logs in release
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
 
 # WorkManager
 -keep class * extends androidx.work.Worker {

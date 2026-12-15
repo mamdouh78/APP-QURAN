@@ -117,6 +117,8 @@ import {
   findMutashabihatForAyah,
   MUTASHABIHAT_GROUPS,
 } from '../data/mutashabihatCatalog';
+import { prepareAudioForLoudPlayback } from '../utils/webAudioBoost';
+import { AppIcon } from './AppIcon';
 
 type BottomNavTab = 'home' | 'mushaf' | 'radio' | 'favorites' | 'more';
 type ActiveScreen =
@@ -282,7 +284,9 @@ function buildEveryAyahUrl(
   return `https://everyayah.com/data/${folder}/${s3}${a3}.mp3`;
 }
 
-export function Phase1PhoneSimulator() {
+export function Phase1PhoneSimulator({
+  isDesktopApp = false,
+}: { isDesktopApp?: boolean } = {}) {
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>('home');
 
   // Theme & Appearance states
@@ -690,6 +694,7 @@ export function Phase1PhoneSimulator() {
         audio.onplaying = null;
         audio.ontimeupdate = null;
         audio.pause();
+        prepareAudioForLoudPlayback(audio, src, 'adhan');
         audio.src = src;
         audio.currentTime = 0;
 
@@ -1078,6 +1083,7 @@ export function Phase1PhoneSimulator() {
         if (audioPlaybackTokenRef.current !== myToken) return;
         if (!triedFallback && url !== fallbackUrl) {
           triedFallback = true;
+          prepareAudioForLoudPlayback(audio, fallbackUrl, 'reciter');
           audio.src = fallbackUrl;
           audio.play().catch(() => {
             if (audioPlaybackTokenRef.current === myToken) {
@@ -1088,6 +1094,7 @@ export function Phase1PhoneSimulator() {
           setIsAyahAudioPlaying(false);
         }
       };
+      prepareAudioForLoudPlayback(audio, url, 'reciter');
       audio.src = url;
       setPlayingAyahKey(key);
       setIsAyahAudioPlaying(true);
@@ -1330,6 +1337,7 @@ export function Phase1PhoneSimulator() {
         radioAudioRef.current = new Audio();
       }
       const audio = radioAudioRef.current;
+      prepareAudioForLoudPlayback(audio, url, 'reciter');
       audio.src = url;
       audio.onplaying = () => {
         setConnState('متصل');
@@ -1776,12 +1784,24 @@ export function Phase1PhoneSimulator() {
     : '';
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Phone Device Frame */}
-      <div className="lg:col-span-5 flex justify-center">
-        <div className="relative w-full max-w-[395px] h-[790px] rounded-[42px] border-[7px] border-slate-800 bg-slate-900 shadow-[0_24px_70px_rgba(0,0,0,0.6)] overflow-hidden flex flex-col">
-          {/* Top Phone Status Bar & Speaker Notch (hidden when reading Mushaf page-only) */}
-          {activeScreen !== 'mushaf' && (
+    <div
+      className={
+        isDesktopApp
+          ? 'h-full w-full flex flex-col lg:flex-row overflow-hidden bg-slate-950'
+          : 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start'
+      }
+    >
+      {/* Phone Device Frame or Full Desktop App Canvas */}
+      <div className={isDesktopApp ? 'flex-1 h-full flex justify-center overflow-hidden' : 'lg:col-span-5 flex justify-center'}>
+        <div
+          className={
+            isDesktopApp
+              ? 'relative w-full h-full bg-slate-900 overflow-hidden flex flex-col'
+              : 'relative w-full max-w-[395px] h-[790px] rounded-[42px] border-[7px] border-slate-800 bg-slate-900 shadow-[0_24px_70px_rgba(0,0,0,0.6)] overflow-hidden flex flex-col'
+          }
+        >
+          {/* Top Phone Status Bar & Speaker Notch (hidden on Desktop EXE and Mushaf page-only) */}
+          {!isDesktopApp && activeScreen !== 'mushaf' && (
             <div className={`${palette.primaryBg} text-white px-5 pt-2.5 pb-2 flex items-center justify-between text-[11px] shrink-0`}>
               <span className="font-semibold tabular-nums">٩:٤١</span>
               <div className="w-20 h-3.5 rounded-full bg-black/50" />
@@ -4050,23 +4070,38 @@ export function Phase1PhoneSimulator() {
       </div>
 
       {/* Desktop Companion Control Panel */}
-      <div className="lg:col-span-7 space-y-5">
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <div
+        className={
+          isDesktopApp
+            ? 'w-full lg:w-72 shrink-0 bg-slate-900 border-t lg:border-t-0 lg:border-r border-slate-800 p-4 overflow-y-auto space-y-4'
+            : 'lg:col-span-7 space-y-5'
+        }
+      >
+        <div className={isDesktopApp ? 'space-y-3' : 'bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4'}>
           <div className="flex items-center justify-between flex-wrap gap-2">
-            <div>
-              <h2 className="text-base font-bold text-emerald-400">
-                التنقل السريع داخل محاكي رفيق القرآن (الإصدار النهائي v2.6.3)
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                انتقل مباشرة إلى أي شاشة في التطبيق واختبر التكرار والأذان والمتشابهات
-              </p>
+            <div className="flex items-center gap-2.5">
+              {isDesktopApp && <AppIcon className="w-9 h-9 rounded-xl shrink-0" />}
+              <div>
+                <h2 className="text-base font-bold text-emerald-400">
+                  {isDesktopApp
+                    ? 'رفيق القرآن الكريم'
+                    : 'التنقل السريع داخل محاكي رفيق القرآن (الإصدار النهائي v2.6.3)'}
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {isDesktopApp
+                    ? 'نسخة الكمبيوتر (Windows) · صوت مضخم للمقرئين والأذان'
+                    : 'انتقل مباشرة إلى أي شاشة في التطبيق واختبر التكرار والأذان والمتشابهات'}
+                </p>
+              </div>
             </div>
-            <span className="text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-3 py-1 rounded-full font-semibold">
-              النسخة النهائية الرسمية · منهج أهل السنة والأزهر
-            </span>
+            {!isDesktopApp && (
+              <span className="text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-3 py-1 rounded-full font-semibold">
+                النسخة النهائية الرسمية · منهج أهل السنة والأزهر
+              </span>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <div className={isDesktopApp ? 'grid grid-cols-3 lg:grid-cols-1 gap-1.5' : 'grid grid-cols-2 sm:grid-cols-3 gap-2.5'}>
             {(
               [
                 { id: 'home', label: 'الشاشة الرئيسية', icon: Home },
@@ -4087,7 +4122,7 @@ export function Phase1PhoneSimulator() {
                   key={shortcut.id}
                   type="button"
                   onClick={() => setActiveScreen(shortcut.id)}
-                  className={`p-3 rounded-xl border text-right flex items-center gap-2.5 text-xs font-semibold transition ${
+                  className={`p-2.5 rounded-xl border text-right flex items-center gap-2.5 text-xs font-semibold transition ${
                     active
                       ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300'
                       : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-700'
@@ -4101,52 +4136,54 @@ export function Phase1PhoneSimulator() {
           </div>
         </div>
 
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-          <h3 className="text-sm font-bold text-emerald-300">
-            تحديثات الإصدار الجديد (v2.6.3)
-          </h3>
-          <ul className="space-y-2 text-xs text-slate-300 leading-6 list-disc list-inside">
-            <li>
-              <strong className="text-white">التلاوة المتواصلة وتخيير السورة في الصفحة:</strong> عند احتواء الصفحة على أكثر من سورة يظهر اختيار السورة المراد تشغيلها، مع مواصلة التلاوة وتقليب الصفحات تلقائياً عند نهاية السورة وتظليل وتتبّع الآية المقروءة باستمرار.
-            </li>
-            <li>
-              <strong className="text-white">مراجعة وتوسيع متشابهات القرآن الكريم:</strong> توسيع وتدقيق المتشابهات إلى {toArabicIndic(MUTASHABIHAT_GROUPS.length)} موضوعاً موثقاً بالرسم العثماني (بما فيها آيات أظلم ممن افترى، وسيروا في الأرض، ولقد يسرنا القرآن للذكر، وغيرها) مع البحث بدون تشكيل والانتقال المباشر لصفحة المصحف.
-            </li>
-            <li>
-              <strong className="text-white">إصلاح التكرار ومنع تداخل الآيات:</strong> قفل الجلسة برمز متابعة لمنع تداخل الأصوات، ومواصلة التلاوة لباقي آيات <strong className="text-white">نفس السورة</strong> بعد التكرار دون قفز مفاجئ لسورة جديدة.
-            </li>
-            <li>
-              <strong className="text-white">مراجعة وتحديث المؤذنين (٢٢ مؤذناً فريداً):</strong> استبدال الروابط المكررة بتسجيلات فريدة عالية الجودة، وضبط الأذان المختصر (٧.٥ ثوانٍ)، وتحسين جدولة الصلوات الخمس والعمل في الخلفية.
-            </li>
-            <li>
-              ظهور <strong className="text-white">قائمة اختيارات سريعة عند لمس أي آية</strong> (تشغيل، تكرار، تفسير، حفظ) مع الانتقال المباشر لصفحة الآية في المصحف.
-            </li>
-            <li>
-              تطوير بطاقة <strong className="text-white">آية وتدبر اليوم</strong> لتتجدد تلقائياً كل يوم مع زر <strong className="text-white">اختيار عشوائي</strong> من ٣٠ آية وتدبراً أزهرياً موثقاً والانتقال المباشر لصفحة الآية في المصحف.
-            </li>
-            <li>
-              عرض <strong className="text-white">التاريخ الهجري مع التاريخ الميلادي واليوم الموافق</strong> معاً في بطاقة اليوم ولكل مناسبة في التقويم الهجري والمناسبات.
-            </li>
-            <li>
-              إضافة <strong className="text-white">خواطر الإمام محمد متولي الشعراوي</strong> لقائمة كتب التفسير مع التوافق الكامل مع مراجع أهل السنة والأزهر الشريف.
-            </li>
-            <li>
-              ضبط محرك القراءة الصوتية للتفسير والكتب ليعمل <strong className="text-white">بصوت رجالي واضح ونطق عربي فصيح</strong> مع معالجة التشكيل والرموز القرآنية.
-            </li>
-            <li>
-              تصميم أزرار تحكم <strong className="text-white">راديو المصحف الكلاسيكية</strong> (السابقة - تشغيل/إيقاف - التالية - تحديث الرابط).
-            </li>
-            <li>
-              تفعيل <strong className="text-white">التكرار المتقدم للآيات والسور</strong> (تحديد آية أو نطاق آيات، أعداد التكرار ٢ / ٣ / ٤ / ٦ / ١٠ / ∞، والتكملة التلقائية للآيات والسورة التالية).
-            </li>
-            <li>
-              توفير <strong className="text-white">وضع كامل الشاشة للمصحف</strong>، و<strong className="text-white">تقليب الصفحات بالسحب بالإصبع</strong>، و<strong className="text-white">تكبير وتصغير الخط</strong> داخل المصحف.
-            </li>
-            <li>
-              دمج قسم <strong className="text-white">المكتبة الإسلامية المقروءة والمسموعة</strong> (رياض الصالحين، الأربعون النووية، الشمائل المحمدية، الأدب المفرد، حصن المسلم، فقه العبادات الميسر) مع <strong className="text-white">التفسير والمفضلة</strong> في تبويب واحد متكامل.
-            </li>
-          </ul>
-        </div>
+        {!isDesktopApp && (
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <h3 className="text-sm font-bold text-emerald-300">
+              تحديثات الإصدار الجديد (v2.6.3)
+            </h3>
+            <ul className="space-y-2 text-xs text-slate-300 leading-6 list-disc list-inside">
+              <li>
+                <strong className="text-white">التلاوة المتواصلة وتخيير السورة في الصفحة:</strong> عند احتواء الصفحة على أكثر من سورة يظهر اختيار السورة المراد تشغيلها، مع مواصلة التلاوة وتقليب الصفحات تلقائياً عند نهاية السورة وتظليل وتتبّع الآية المقروءة باستمرار.
+              </li>
+              <li>
+                <strong className="text-white">مراجعة وتوسيع متشابهات القرآن الكريم:</strong> توسيع وتدقيق المتشابهات إلى {toArabicIndic(MUTASHABIHAT_GROUPS.length)} موضوعاً موثقاً بالرسم العثماني (بما فيها آيات أظلم ممن افترى، وسيروا في الأرض، ولقد يسرنا القرآن للذكر، وغيرها) مع البحث بدون تشكيل والانتقال المباشر لصفحة المصحف.
+              </li>
+              <li>
+                <strong className="text-white">إصلاح التكرار ومنع تداخل الآيات:</strong> قفل الجلسة برمز متابعة لمنع تداخل الأصوات، ومواصلة التلاوة لباقي آيات <strong className="text-white">نفس السورة</strong> بعد التكرار دون قفز مفاجئ لسورة جديدة.
+              </li>
+              <li>
+                <strong className="text-white">مراجعة وتحديث المؤذنين (٢٢ مؤذناً فريداً):</strong> استبدال الروابط المكررة بتسجيلات فريدة عالية الجودة، وضبط الأذان المختصر (٧.٥ ثوانٍ)، وتحسين جدولة الصلوات الخمس والعمل في الخلفية.
+              </li>
+              <li>
+                ظهور <strong className="text-white">قائمة اختيارات سريعة عند لمس أي آية</strong> (تشغيل، تكرار، تفسير، حفظ) مع الانتقال المباشر لصفحة الآية في المصحف.
+              </li>
+              <li>
+                تطوير بطاقة <strong className="text-white">آية وتدبر اليوم</strong> لتتجدد تلقائياً كل يوم مع زر <strong className="text-white">اختيار عشوائي</strong> من ٣٠ آية وتدبراً أزهرياً موثقاً والانتقال المباشر لصفحة الآية في المصحف.
+              </li>
+              <li>
+                عرض <strong className="text-white">التاريخ الهجري مع التاريخ الميلادي واليوم الموافق</strong> معاً في بطاقة اليوم ولكل مناسبة في التقويم الهجري والمناسبات.
+              </li>
+              <li>
+                إضافة <strong className="text-white">خواطر الإمام محمد متولي الشعراوي</strong> لقائمة كتب التفسير مع التوافق الكامل مع مراجع أهل السنة والأزهر الشريف.
+              </li>
+              <li>
+                ضبط محرك القراءة الصوتية للتفسير والكتب ليعمل <strong className="text-white">بصوت رجالي واضح ونطق عربي فصيح</strong> مع معالجة التشكيل والرموز القرآنية.
+              </li>
+              <li>
+                تصميم أزرار تحكم <strong className="text-white">راديو المصحف الكلاسيكية</strong> (السابقة - تشغيل/إيقاف - التالية - تحديث الرابط).
+              </li>
+              <li>
+                تفعيل <strong className="text-white">التكرار المتقدم للآيات والسور</strong> (تحديد آية أو نطاق آيات، أعداد التكرار ٢ / ٣ / ٤ / ٦ / ١٠ / ∞، والتكملة التلقائية للآيات والسورة التالية).
+              </li>
+              <li>
+                توفير <strong className="text-white">وضع كامل الشاشة للمصحف</strong>، و<strong className="text-white">تقليب الصفحات بالسحب بالإصبع</strong>، و<strong className="text-white">تكبير وتصغير الخط</strong> داخل المصحف.
+              </li>
+              <li>
+                دمج قسم <strong className="text-white">المكتبة الإسلامية المقروءة والمسموعة</strong> (رياض الصالحين، الأربعون النووية، الشمائل المحمدية، الأدب المفرد، حصن المسلم، فقه العبادات الميسر) مع <strong className="text-white">التفسير والمفضلة</strong> في تبويب واحد متكامل.
+              </li>
+            </ul>
+          </div>
+        )}
       </div>
 
       {showDeveloperModal && (

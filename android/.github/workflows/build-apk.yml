@@ -1,9 +1,9 @@
 name: Build & Publish Public Release APK
 
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
+  push:
+    tags: [ 'v*' ]
 
 permissions:
   contents: write
@@ -59,20 +59,21 @@ jobs:
             exit 1
           fi
 
-      - name: Build Signed Public Release APK & AAB
-        run: ./gradlew assembleProdRelease bundleProdRelease -x test -x lint --max-workers=1 --console=plain
+      - name: Build Signed Public Release APK
+        run: ./gradlew assembleProdRelease -x test -x lint --max-workers=1 --console=plain
 
       - name: Prepare APK for Artifact & Release
         run: |
           mkdir -p release-out
           cp app/build/outputs/apk/prod/release/app-prod-release.apk release-out/RafiqAlQuran-latest.apk
-          cp app/build/outputs/bundle/prodRelease/app-prod-release.aab release-out/RafiqAlQuran-release.aab
+          ls -lh release-out/RafiqAlQuran-latest.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RafiqAlQuran-APK
-          path: release-out/*
+          path: release-out/RafiqAlQuran-latest.apk
+          retention-days: 14
 
       - name: Refresh Release Tag & Clear Stale Assets
         env:

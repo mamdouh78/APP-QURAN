@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
 
 /**
  * أداة رفع وتعزيز وضوح الصوت في التطبيق (التلاوات، الراديو، الأذان، التفسير المسموع).
- * تدمج LoudnessEnhancer (+17.5 إلى +24 dB) مع DynamicsProcessing (مكبر وضابط قمم رقمي بدون تشويش)
+ * تدمج LoudnessEnhancer (+24 إلى +27 dB) مع DynamicsProcessing (مكبر وضابط قمم رقمي بدون تشويش)
  * على أندرويد 9+، بالإضافة لرفع حد قناة الصوت لضمان خروج صوت قوي ومرتفع ونقي.
  */
 class AudioBoostController(
@@ -48,8 +48,8 @@ class AudioBoostController(
         runCatching {
             val enhancer = LoudnessEnhancer(audioSessionId)
             enhancer.setTargetGain(gainMillibels)
-            val enableResult = enhancer.setEnabled(true)
-            if (enableResult == android.media.audiofx.AudioEffect.SUCCESS || enhancer.enabled) {
+            enhancer.enabled = true
+            if (enhancer.enabled) {
                 loudnessEnhancer = enhancer
             } else {
                 enhancer.release()
@@ -58,8 +58,10 @@ class AudioBoostController(
 
         if (enableDynamicsProcessing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             runCatching {
-                val inputGainDb = if (isAdhanProfile) 7.0f else 5.0f
-                val postGainDb = if (isAdhanProfile) 6.0f else 4.5f
+                val inputGainDb = if (isAdhanProfile) 11.5f else 9.0f
+                val postGainDb = if (isAdhanProfile) 7.0f else 5.5f
+                val limiterThresholdDb = if (isAdhanProfile) -1.5f else -2.0f
+                val limiterRatio = if (isAdhanProfile) 8.0f else 6.0f
                 val config = DynamicsProcessing.Config.Builder(
                     DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
                     2,
@@ -77,10 +79,10 @@ class AudioBoostController(
                             true,
                             true,
                             0,
-                            2.0f,
+                            1.5f,
                             75.0f,
-                            6.0f,
-                            -2.0f,
+                            limiterRatio,
+                            limiterThresholdDb,
                             postGainDb
                         )
                     )
@@ -113,9 +115,9 @@ class AudioBoostController(
     }
 
     companion object {
-        const val DEFAULT_MEDIA_GAIN_MB = 1750 // +17.5 dB تعلية قوية ونقية للتلاوات والراديو
-        const val ADHAN_SAFE_GAIN_MB = 850 // +8.5 dB تعلية آمنة للأذان والمعاينة دون تحفيز كتم الحماية في بعض الأجهزة
-        const val ADHAN_BOOST_GAIN_MB = 2400 // +24.0 dB تعلية قصوى عند دعم DynamicsProcessing
+        const val DEFAULT_MEDIA_GAIN_MB = 2400 // +24.0 dB تعلية قوية ونقية للتلاوات والمقرئين والراديو
+        const val ADHAN_SAFE_GAIN_MB = 1600 // +16.0 dB تعلية قوية وآمنة للأجهزة الأقدم من أندرويد 9
+        const val ADHAN_BOOST_GAIN_MB = 2700 // +27.0 dB تعلية قصوى للأذان مع DynamicsProcessing Limiter بدون تشويش
 
         private val MALE_ARABIC_VOICE_HINTS = listOf(
             "ard-local",

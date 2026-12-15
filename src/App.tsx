@@ -4,11 +4,21 @@ import { AppIcon } from './components/AppIcon';
 import { CodeExplorer } from './components/CodeExplorer';
 import { Phase1PhoneSimulator } from './components/Phase1PhoneSimulator';
 import { RoadmapView } from './components/RoadmapView';
+import { isDesktopElectron } from './utils/webAudioBoost';
 
 type StudioTab = 'simulator' | 'code' | 'roadmap';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<StudioTab>('simulator');
+  const isDesktopApp = isDesktopElectron();
+
+  if (isDesktopApp) {
+    return (
+      <div className="h-screen w-screen bg-slate-950 text-slate-100 overflow-hidden">
+        <Phase1PhoneSimulator isDesktopApp />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">

@@ -62,6 +62,7 @@ import {
   resolveBestMuezzinAudioSrc,
   scanCachedMuezzins,
 } from '../utils/muezzinAudioCache';
+import { prepareAudioForLoudPlayback } from '../utils/webAudioBoost';
 
 const MANUAL_OFFSET_STORAGE_KEY = 'rafiq_qibla_manual_offset';
 
@@ -362,6 +363,7 @@ export function PrayerPhoneTab({
       if (previewSessionTokenRef.current !== token) return;
       clearWatchdog();
       audio.pause();
+      prepareAudioForLoudPlayback(audio, src, 'adhan');
       audio.src = src;
       audio.currentTime = 0;
       audio.oncanplay = () => clearWatchdog();

@@ -59,8 +59,12 @@ class AdhanPlaybackService : Service() {
     private var rawMediaPlayer: MediaPlayer? = null
     private var backupRingtone: Ringtone? = null
     private val audioBoostController = AudioBoostController(
-        defaultGainMillibels = AudioBoostController.ADHAN_SAFE_GAIN_MB,
-        enableDynamicsProcessing = false
+        defaultGainMillibels = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            AudioBoostController.ADHAN_BOOST_GAIN_MB
+        } else {
+            AudioBoostController.ADHAN_SAFE_GAIN_MB
+        },
+        enableDynamicsProcessing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
     )
     private var audioWakeLock: PowerManager.WakeLock? = null
     private var faceDownDetector: FaceDownSensorDetector? = null
@@ -485,6 +489,11 @@ class AdhanPlaybackService : Service() {
     }
 
     private fun resolveAudibleStreamAndUsage(): Pair<Int, Int> {
+        AudioBoostController.ensureAudibleStreamFloor(
+            context = this,
+            streamType = AudioManager.STREAM_MUSIC,
+            minFraction = 1.0f
+        )
         val alarmAudible = AudioBoostController.ensureAudibleStreamFloor(
             context = this,
             streamType = AudioManager.STREAM_ALARM,
@@ -493,11 +502,6 @@ class AdhanPlaybackService : Service() {
         if (alarmAudible) {
             return AudioManager.STREAM_ALARM to C.USAGE_ALARM
         }
-        AudioBoostController.ensureAudibleStreamFloor(
-            context = this,
-            streamType = AudioManager.STREAM_MUSIC,
-            minFraction = 0.95f
-        )
         return AudioManager.STREAM_MUSIC to C.USAGE_MEDIA
     }
 
@@ -580,6 +584,12 @@ class AdhanPlaybackService : Service() {
         }
 
         exo.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (audioSessionId > 0) {
+                    audioBoostController.attachToSession(audioSessionId)
+                }
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
                     exo.volume = 1.0f

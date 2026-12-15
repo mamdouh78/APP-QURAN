@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.rafiq.quran.audio.QuranSpeechRecognizerManager
 import com.rafiq.quran.audio.SpeechRecognitionState
 import com.rafiq.quran.data.model.Ayah
+import com.rafiq.quran.data.model.MadinahPageLine
 import com.rafiq.quran.data.model.SurahDirectoryItem
 import com.rafiq.quran.data.offline.MushafDownloadManager
 import com.rafiq.quran.data.repository.QuranRepository
@@ -27,9 +28,9 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 enum class RecitationTargetMode(val titleAr: String) {
+    PAGE("صفحة من المصحف"),
     SURAH("سورة كاملة"),
-    RANGE("نطاق آيات"),
-    PAGE("صفحة من المصحف")
+    RANGE("نطاق آيات")
 }
 
 enum class RecitationInputMode(val titleAr: String) {
@@ -37,19 +38,27 @@ enum class RecitationInputMode(val titleAr: String) {
     TYPING("التسميع بالكتابة")
 }
 
+enum class RecitationViewMode(val titleAr: String) {
+    MUSHAF_PAGE("صفحة المصحف"),
+    DETAILED_DIFF("التحليل التفصيلي")
+}
+
 data class RecitationUiState(
     val surahDirectory: List<SurahDirectoryItem> = emptyList(),
     val surahSearchQuery: String = "",
     val availablePages: List<Int> = emptyList(),
-    val targetMode: RecitationTargetMode = RecitationTargetMode.SURAH,
+    val targetMode: RecitationTargetMode = RecitationTargetMode.PAGE,
     val inputMode: RecitationInputMode = RecitationInputMode.VOICE,
-    val selectedSurahNumber: Int = 112,
-    val selectedSurahNameAr: String = "الإخلاص",
-    val selectedSurahAyahCount: Int = 4,
+    val recitationViewMode: RecitationViewMode = RecitationViewMode.MUSHAF_PAGE,
+    val selectedSurahNumber: Int = 53,
+    val selectedSurahNameAr: String = "النجم",
+    val selectedSurahAyahCount: Int = 62,
     val startAyah: Int = 1,
-    val endAyah: Int = 4,
-    val selectedPage: Int = 604,
+    val endAyah: Int = 62,
+    val selectedPage: Int = 526,
     val targetAyahs: List<Pair<String, Ayah>> = emptyList(),
+    val madinahLines: List<MadinahPageLine>? = null,
+    val hintedAyahKeys: Set<String> = emptySet(),
     val isLoadingTarget: Boolean = false,
     val targetErrorMessage: String? = null,
     val hideOriginalText: Boolean = true,
@@ -72,13 +81,16 @@ class RecitationViewModel @Inject constructor(
     private val allPages = repository.getAvailablePages()
 
     private val _surahSearchQuery = MutableStateFlow("")
-    private val _targetMode = MutableStateFlow(RecitationTargetMode.SURAH)
+    private val _targetMode = MutableStateFlow(RecitationTargetMode.PAGE)
     private val _inputMode = MutableStateFlow(RecitationInputMode.VOICE)
-    private val _selectedSurahNumber = MutableStateFlow(112)
+    private val _recitationViewMode = MutableStateFlow(RecitationViewMode.MUSHAF_PAGE)
+    private val _selectedSurahNumber = MutableStateFlow(53)
     private val _startAyah = MutableStateFlow(1)
-    private val _endAyah = MutableStateFlow(4)
-    private val _selectedPage = MutableStateFlow(604)
+    private val _endAyah = MutableStateFlow(62)
+    private val _selectedPage = MutableStateFlow(526)
     private val _targetAyahs = MutableStateFlow<List<Pair<String, Ayah>>>(emptyList())
+    private val _madinahLines = MutableStateFlow<List<MadinahPageLine>?>(null)
+    private val _hintedAyahKeys = MutableStateFlow<Set<String>>(emptySet())
     private val _isLoadingTarget = MutableStateFlow(false)
     private val _targetErrorMessage = MutableStateFlow<String?>(null)
     private val _hideOriginalText = MutableStateFlow(true)
@@ -90,7 +102,6 @@ class RecitationViewModel @Inject constructor(
         loadTargetAyahs()
     }
 
-    // عزل حساب المقارنة عن اهتزازات مستوى الصوت rmsDb وتشغيله على Dispatchers.Default
     private val partialTranscriptFlow: Flow<String> = speechManager.state
         .map { it.partialTranscript }
         .distinctUntilChanged()
@@ -134,44 +145,58 @@ class RecitationViewModel @Inject constructor(
         .distinctUntilChanged()
 
     val uiState: StateFlow<RecitationUiState> = combine(
-        _surahSearchQuery,
-        filteredDirectoryFlow,
-        _targetMode,
-        _inputMode,
-        _selectedSurahNumber,
-        _startAyah,
-        _endAyah,
-        _selectedPage,
-        _targetAyahs,
-        _isLoadingTarget,
-        _targetErrorMessage,
-        _hideOriginalText,
-        _transcriptInput,
-        liveComparisonFlow,
-        speechManager.state,
-        _summary,
-        _hasMicPermission
-    ) { values ->
-        val searchQuery = values[0] as String
+        combine(
+            _surahSearchQuery,
+            filteredDirectoryFlow,
+            _targetMode,
+            _inputMode,
+            _selectedSurahNumber,
+            _startAyah,
+            _endAyah,
+            _selectedPage,
+            _targetAyahs
+        ) { a, b, c, d, e, f, g, h, i ->
+            listOf(a, b, c, d, e, f, g, h, i)
+        },
+        combine(
+            _isLoadingTarget,
+            _targetErrorMessage,
+            _hideOriginalText,
+            _transcriptInput,
+            liveComparisonFlow,
+            speechManager.state,
+            _summary,
+            _hasMicPermission,
+            _madinahLines
+        ) { j, k, l, m, n, o, p, q, r ->
+            listOf(j, k, l, m, n, o, p, q, r)
+        },
+        _recitationViewMode,
+        _hintedAyahKeys
+    ) { group1, group2, viewMode, hintedKeys ->
+        val searchQuery = group1[0] as String
         @Suppress("UNCHECKED_CAST")
-        val filteredDirectory = values[1] as List<SurahDirectoryItem>
-        val targetMode = values[2] as RecitationTargetMode
-        val inputMode = values[3] as RecitationInputMode
-        val surahNum = values[4] as Int
-        val startAyah = values[5] as Int
-        val endAyah = values[6] as Int
-        val page = values[7] as Int
+        val filteredDirectory = group1[1] as List<SurahDirectoryItem>
+        val targetMode = group1[2] as RecitationTargetMode
+        val inputMode = group1[3] as RecitationInputMode
+        val surahNum = group1[4] as Int
+        val startAyah = group1[5] as Int
+        val endAyah = group1[6] as Int
+        val page = group1[7] as Int
         @Suppress("UNCHECKED_CAST")
-        val targets = values[8] as List<Pair<String, Ayah>>
-        val isLoading = values[9] as Boolean
-        val targetError = values[10] as String?
-        val hideOriginal = values[11] as Boolean
-        val transcript = values[12] as String
+        val targets = group1[8] as List<Pair<String, Ayah>>
+
+        val isLoading = group2[0] as Boolean
+        val targetError = group2[1] as String?
+        val hideOriginal = group2[2] as Boolean
+        val transcript = group2[3] as String
         @Suppress("UNCHECKED_CAST")
-        val comparison = values[13] as Pair<String, LiveRecitationProgress?>
-        val speechState = values[14] as SpeechRecognitionState
-        val summary = values[15] as RecitationSessionSummary?
-        val hasPerm = values[16] as Boolean
+        val comparison = group2[4] as Pair<String, LiveRecitationProgress?>
+        val speechState = group2[5] as SpeechRecognitionState
+        val summary = group2[6] as RecitationSessionSummary?
+        val hasPerm = group2[7] as Boolean
+        @Suppress("UNCHECKED_CAST")
+        val lines = group2[8] as List<MadinahPageLine>?
 
         val surahEntry = allSurahDirectory.firstOrNull { it.number == surahNum } ?: allSurahDirectory.first()
 
@@ -181,6 +206,7 @@ class RecitationViewModel @Inject constructor(
             availablePages = allPages,
             targetMode = targetMode,
             inputMode = inputMode,
+            recitationViewMode = viewMode,
             selectedSurahNumber = surahNum,
             selectedSurahNameAr = surahEntry.nameAr,
             selectedSurahAyahCount = surahEntry.ayahCount,
@@ -188,6 +214,8 @@ class RecitationViewModel @Inject constructor(
             endAyah = endAyah,
             selectedPage = page,
             targetAyahs = targets,
+            madinahLines = lines,
+            hintedAyahKeys = hintedKeys,
             isLoadingTarget = isLoading,
             targetErrorMessage = targetError,
             hideOriginalText = hideOriginal,
@@ -219,6 +247,7 @@ class RecitationViewModel @Inject constructor(
             val resolved: List<Pair<String, Ayah>> = when (mode) {
                 RecitationTargetMode.SURAH,
                 RecitationTargetMode.RANGE -> {
+                    _madinahLines.value = null
                     val surahEntry = allSurahDirectory.firstOrNull { it.number == surahNum }
                     val ayahs = mushafDownloadManager.getSurahAyahs(surahNum)
                     val safeStart = _startAyah.value.coerceIn(1, ayahs.size.coerceAtLeast(1))
@@ -230,7 +259,16 @@ class RecitationViewModel @Inject constructor(
                 }
 
                 RecitationTargetMode.PAGE -> {
+                    val lines = mushafDownloadManager.getCachedMadinah15LinesSync(pageNum)
+                        ?: mushafDownloadManager.getMadinah15LinePage(pageNum)
+                    _madinahLines.value = lines
+
                     val pageData = mushafDownloadManager.getPage(pageNum)
+                    val primarySurahNum = pageData.ayahs.firstOrNull()?.surahNumber ?: pageData.primarySurahNumber
+                    if (primarySurahNum in 1..114) {
+                        _selectedSurahNumber.value = primarySurahNum
+                    }
+
                     if (pageData.ayahs.isNotEmpty()) {
                         pageData.ayahs.map {
                             it.surahNameAr to Ayah(
@@ -266,6 +304,11 @@ class RecitationViewModel @Inject constructor(
 
     fun selectTargetMode(mode: RecitationTargetMode) {
         _targetMode.value = mode
+        if (mode == RecitationTargetMode.SURAH) {
+            val entry = allSurahDirectory.firstOrNull { it.number == _selectedSurahNumber.value }
+            _startAyah.value = 1
+            _endAyah.value = entry?.ayahCount ?: 1
+        }
         resetSession()
         loadTargetAyahs()
     }
@@ -282,6 +325,9 @@ class RecitationViewModel @Inject constructor(
         _selectedSurahNumber.value = entry.number
         _startAyah.value = 1
         _endAyah.value = entry.ayahCount
+        if (_targetMode.value == RecitationTargetMode.PAGE) {
+            _selectedPage.value = entry.startPage
+        }
         resetSession()
         loadTargetAyahs()
     }
@@ -303,6 +349,7 @@ class RecitationViewModel @Inject constructor(
     }
 
     fun selectPage(page: Int) {
+        _targetMode.value = RecitationTargetMode.PAGE
         _selectedPage.value = page.coerceIn(1, 604)
         resetSession()
         loadTargetAyahs()
@@ -319,9 +366,7 @@ class RecitationViewModel @Inject constructor(
     fun startVoiceRecitation() {
         speechManager.clearError()
         speechManager.startListening(
-            onPartialResult = {
-                // التحديث اللحظي يمر عبر partialTranscriptFlow المحسّن مباشرة
-            },
+            onPartialResult = {},
             onFinalResult = { candidates ->
                 val targets = _targetAyahs.value
                 val revealed = uiState.value.liveProgress?.revealedCount ?: 0
@@ -382,7 +427,48 @@ class RecitationViewModel @Inject constructor(
         }
         speechManager.clearError()
         _transcriptInput.value = ""
+        _hintedAyahKeys.value = emptySet()
         _summary.value = null
+    }
+
+    fun setRecitationViewMode(mode: RecitationViewMode) {
+        _recitationViewMode.value = mode
+    }
+
+    fun nextPage() {
+        val next = (_selectedPage.value + 1).coerceAtMost(604)
+        selectPage(next)
+    }
+
+    fun prevPage() {
+        val prev = (_selectedPage.value - 1).coerceAtLeast(1)
+        selectPage(prev)
+    }
+
+    fun revealNextAyah() {
+        val targets = _targetAyahs.value
+        val progress = uiState.value.liveProgress
+        val revealedWords = progress?.revealedCount ?: 0
+        var wordCounter = 0
+        for ((_, ayah) in targets) {
+            val words = ayah.textUthmani.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            val nextCounter = wordCounter + words.size
+            if (nextCounter > revealedWords) {
+                val remaining = words.drop((revealedWords - wordCounter).coerceAtLeast(0))
+                if (remaining.isNotEmpty()) {
+                    val added = remaining.joinToString(" ")
+                    val cur = _transcriptInput.value.trim()
+                    _transcriptInput.value = if (cur.isBlank()) added else "$cur $added"
+                }
+                break
+            }
+            wordCounter = nextCounter
+        }
+    }
+
+    fun toggleAyahHint(ayahKey: String) {
+        val current = _hintedAyahKeys.value
+        _hintedAyahKeys.value = if (ayahKey in current) current - ayahKey else current + ayahKey
     }
 
     override fun onCleared() {
