@@ -84,6 +84,20 @@ function getAppIconPath() {
 }
 
 async function createWindow() {
+  // جعل مجلد البيانات والتحميلات (الملفات الصوتية، المصاحف، المؤذنين، الإعدادات) بجوار ملف التشغيل .exe
+  if (process.defaultApp || process.env.NODE_ENV === 'development') {
+    app.setPath('userData', path.join(app.getPath('userData'), '..', 'RafiqAlQuran_Data'));
+  } else {
+    const exeDir = path.dirname(process.execPath);
+    const adjacentFolder = path.join(exeDir, 'تحميلات_وبيانات_رفيق_القرآن');
+    if (!fs.existsSync(adjacentFolder)) {
+      try {
+        fs.mkdirSync(adjacentFolder, { recursive: true });
+      } catch (_) {}
+    }
+    app.setPath('userData', adjacentFolder);
+  }
+
   const serverUrl = await createDistServer();
   const iconPath = getAppIconPath();
 

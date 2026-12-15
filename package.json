@@ -3,6 +3,8 @@
   "private": true,
   "version": "2.6.3",
   "type": "module",
+  "description": "Comprehensive Islamic Quran application with audio boost, prayer times, and recitations",
+  "author": "Rafiq Al-Quran",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
@@ -25,6 +27,8 @@
     "@vitejs/plugin-react": "^6.3.1",
     "autoprefixer": "^10.4.19",
     "compression": "^1.8.2",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "express": "^5.3.0",
     "postcss": "^8.4.38",
     "tailwindcss": "^3.4.3",
@@ -33,7 +37,7 @@
   },
   "build": {
     "appId": "com.rafiq.quran.desktop",
-    "productName": "RafiqAlQuran",
+    "productName": "رفيق القرآن الكريم",
     "directories": {
       "buildResources": "build",
       "output": "release-win"
@@ -55,6 +59,7 @@
         }
       ],
       "icon": "build/icon.ico",
+      "createDesktopShortcut": true,
       "artifactName": "RafiqAlQuran-Windows.${ext}"
     }
   }
