@@ -96,30 +96,29 @@ jobs:
 
   build-exe:
     runs-on: windows-latest
-    if: hashFiles('package.json', 'electron/main.cjs') != ''
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Install Dependencies & Electron Builder
+        shell: pwsh
         run: |
           npm install --no-audit --no-fund
           npm install --no-save --no-audit --no-fund electron@^33.2.1 electron-builder@^25.1.8
 
       - name: Build Windows Portable EXE
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           npm run build
           npx electron-builder --win portable --x64
-
-      - name: Verify Windows EXE Output
-        shell: pwsh
-        run: |
           Get-Item "release-win\RafiqAlQuran-Windows.exe" | Format-List Name, Length
 
       - name: Upload Windows EXE Artifact

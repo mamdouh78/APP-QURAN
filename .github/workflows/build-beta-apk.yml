@@ -91,30 +91,34 @@ jobs:
 
   build-beta-exe:
     runs-on: windows-latest
-    if: hashFiles('package.json', 'electron/main.cjs') != ''
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Install Dependencies & Electron Builder
+        shell: pwsh
         run: |
+          if (-not (Test-Path "package.json") -or -not (Test-Path "electron\main.cjs")) {
+            Write-Host "Skipping EXE build: desktop entry files not found."
+            exit 0
+          }
           npm install --no-audit --no-fund
           npm install --no-save --no-audit --no-fund electron@^33.2.1 electron-builder@^25.1.8
 
       - name: Build Windows Portable Beta EXE
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           npm run build
-          npx electron-builder --win portable --x64 --config.win.artifactName="RafiqAlQuran-Windows-beta.exe"
-
-      - name: Verify Beta EXE Output
-        shell: pwsh
-        run: |
+          npx electron-builder --win portable --x64
+          Move-Item -Force "release-win\RafiqAlQuran-Windows.exe" "release-win\RafiqAlQuran-Windows-beta.exe"
           Get-Item "release-win\RafiqAlQuran-Windows-beta.exe" | Format-List Name, Length
 
       - name: Upload Beta Windows EXE Artifact

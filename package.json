@@ -41,7 +41,9 @@
     "files": [
       "dist/**/*",
       "!dist/RafiqAlQuran-Complete-Project.zip",
-      "electron/**/*"
+      "!dist/assets/aistudio/**",
+      "electron/**/*",
+      "!node_modules/**/*"
     ],
     "win": {
       "target": [

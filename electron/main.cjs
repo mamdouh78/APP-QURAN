@@ -76,6 +76,8 @@ function createDistServer() {
 }
 
 function getAppIconPath() {
+  const localIcon = path.join(__dirname, 'icon.png');
+  if (fs.existsSync(localIcon)) return localIcon;
   const pngPath = path.join(__dirname, '..', 'build', 'icon.png');
   if (fs.existsSync(pngPath)) return pngPath;
   return path.join(__dirname, '..', 'dist', 'app-icon.jpg');
