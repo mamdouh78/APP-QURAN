@@ -157,11 +157,9 @@ object AppUpdateChecker {
                         val rawDownloadUrl = json.optString("downloadUrl", "").trim()
                         val resolvedUrl = if (
                             rawDownloadUrl.isBlank() ||
-                            rawDownloadUrl.contains("mamdouhidris78/RafiqAlQuran") ||
-                            !isTrustedUpdateUrl(rawDownloadUrl)
+                            !isTrustedUpdateUrl(rawDownloadUrl, requireApkExtension = true)
                         ) {
-                            fetchLatestReleaseApkUrl(slug)
-                                ?: "https://github.com/$slug/releases/download/latest/RafiqAlQuran-latest.apk"
+                            "https://github.com/$slug/releases/download/latest/RafiqAlQuran-latest.apk"
                         } else {
                             rawDownloadUrl
                         }
