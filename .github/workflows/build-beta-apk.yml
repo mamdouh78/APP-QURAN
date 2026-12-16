@@ -1,4 +1,4 @@
-name: Build Beta APK & Windows EXE First (Test Release)
+name: Build Beta Android APK Release
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-beta-release-apk-exe
+  group: build-beta-android-release
   cancel-in-progress: true
 
 jobs:
@@ -89,49 +89,9 @@ jobs:
           path: beta-out/RafiqAlQuran-beta.apk
           retention-days: 14
 
-  build-beta-exe:
-    runs-on: windows-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Install Dependencies & Electron Builder
-        shell: pwsh
-        run: |
-          if (-not (Test-Path "package.json") -or -not (Test-Path "electron\main.cjs")) {
-            Write-Host "Skipping EXE build: desktop entry files not found."
-            exit 0
-          }
-          npm install --no-audit --no-fund
-          npm install --no-save --no-audit --no-fund electron@^33.2.1 electron-builder@^25.1.8
-
-      - name: Build Windows Portable Beta EXE
-        shell: pwsh
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: |
-          npm run build
-          npx electron-builder --win portable --x64
-          $exeFile = Get-ChildItem "release-win\*.exe" | Select-Object -First 1
-          Copy-Item $exeFile.FullName "release-win\RafiqAlQuran-Windows-beta.exe" -Force
-          Get-Item "release-win\RafiqAlQuran-Windows-beta.exe" | Format-List Name, Length
-
-      - name: Upload Beta Windows EXE Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: RafiqAlQuran-Beta-Windows-EXE
-          path: release-win/RafiqAlQuran-Windows-beta.exe
-          retention-days: 14
-
   publish-beta-release:
     runs-on: ubuntu-latest
-    needs: [ build-beta-apk, build-beta-exe ]
+    needs: [ build-beta-apk ]
     if: always() && needs.build-beta-apk.result == 'success'
 
     steps:
@@ -139,24 +99,17 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: RafiqAlQuran-Beta-APK
-          path: release-files
+          path: beta-release-files
 
-      - name: Download Beta Windows EXE Artifact
-        if: needs.build-beta-exe.result == 'success'
-        uses: actions/download-artifact@v4
-        with:
-          name: RafiqAlQuran-Beta-Windows-EXE
-          path: release-files
-
-      - name: Publish Beta Pre-Release (APK + Windows EXE)
+      - name: Publish Beta Pre-Release (Android APK)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: beta-latest
-          name: "رفيق القرآن — الإصدار التجريبي v${{ needs.build-beta-apk.outputs.version }}-beta (APK + EXE)"
-          body: "إصدار تجريبي للاختبار أولاً: يحتوي على ملف الأندرويد (RafiqAlQuran-beta.apk) وملف الكمبيوتر لويندوز (RafiqAlQuran-Windows-beta.exe)."
+          name: "رفيق القرآن — الإصدار التجريبي v${{ needs.build-beta-apk.outputs.version }}-beta (Android APK)"
+          body: "إصدار تجريبي للأندرويد: يحتوي على ملف التثبيت (RafiqAlQuran-beta.apk)."
           prerelease: true
           make_latest: false
           overwrite_files: true
-          files: release-files/*
+          files: beta-release-files/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

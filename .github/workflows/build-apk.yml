@@ -1,4 +1,4 @@
-name: Build & Publish Public Release APK & Windows EXE
+name: Build & Publish Android APK Release
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: publish-public-release-apk-exe
+  group: publish-android-apk-release
   cancel-in-progress: true
 
 jobs:
@@ -60,15 +60,12 @@ jobs:
 
           mkdir -p "$WORKDIR/app"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$ALIAS_NAME" ]; then
-            echo "Using provided Release Keystore secrets..."
             echo "$KEYSTORE_B64" | base64 --decode > "$WORKDIR/app/upload-keystore.jks"
             printf 'storeFile=app/upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
               "$STORE_PASS" "$ALIAS_NAME" "${KEY_PASS:-$STORE_PASS}" > "$WORKDIR/keystore.properties"
-            keytool -list -keystore "$WORKDIR/app/upload-keystore.jks" -storepass "$STORE_PASS" | grep -E "Alias|SHA256" || true
             echo "has_release_key=true" >> "$GITHUB_OUTPUT"
           elif [ -f "$WORKDIR/app/rafiq-fixed-keystore.p12" ] && [ -f "$WORKDIR/keystore.properties" ]; then
-            echo "Using permanent repository keystore ($WORKDIR/app/rafiq-fixed-keystore.p12) for 100% signature consistency."
-            keytool -list -storetype PKCS12 -keystore "$WORKDIR/app/rafiq-fixed-keystore.p12" -storepass rafiq123456 | grep -E "Alias|SHA256" || true
+            echo "Using permanent repository keystore for 100% signature consistency."
             echo "has_release_key=true" >> "$GITHUB_OUTPUT"
           else
             echo "ERROR: Permanent keystore missing and RELEASE_KEYSTORE_BASE64 secret not configured!"
@@ -94,47 +91,9 @@ jobs:
           path: release-out/RafiqAlQuran-latest.apk
           retention-days: 14
 
-  build-exe:
-    runs-on: windows-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Install Dependencies & Electron Builder
-        shell: pwsh
-        run: |
-          npm install --no-audit --no-fund
-          npm install --no-save --no-audit --no-fund electron@^33.2.1 electron-builder@^25.1.8
-
-      - name: Build Windows Portable EXE
-        shell: pwsh
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: |
-          npm run build
-          npx electron-builder --win portable --x64
-          $exeFile = Get-ChildItem "release-win\*.exe" | Select-Object -First 1
-          if ($exeFile.Name -ne "RafiqAlQuran-Windows.exe") {
-            Copy-Item $exeFile.FullName "release-win\RafiqAlQuran-Windows.exe"
-          }
-          Get-Item "release-win\RafiqAlQuran-Windows.exe" | Format-List Name, Length
-
-      - name: Upload Windows EXE Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: RafiqAlQuran-Windows-EXE
-          path: release-win/RafiqAlQuran-Windows.exe
-          retention-days: 14
-
   publish-public-release:
     runs-on: ubuntu-latest
-    needs: [ build-apk, build-exe ]
+    needs: [ build-apk ]
     if: always() && needs.build-apk.result == 'success'
 
     steps:
@@ -147,14 +106,7 @@ jobs:
           name: RafiqAlQuran-APK
           path: release-files
 
-      - name: Download Windows EXE Artifact
-        if: needs.build-exe.result == 'success'
-        uses: actions/download-artifact@v4
-        with:
-          name: RafiqAlQuran-Windows-EXE
-          path: release-files
-
-      - name: Refresh Release Tag & Clear Stale Assets
+      - name: Refresh Release Tag & Clear Stale APK Asset
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -162,15 +114,13 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -f latest && git push -f origin latest || true
           gh release delete-asset latest RafiqAlQuran-latest.apk -y || true
-          gh release delete-asset latest RafiqAlQuran-Windows.exe -y || true
-          gh release delete-asset latest RafiqAlQuran-release.aab -y || true
 
-      - name: Publish APK & Windows EXE to GitHub Releases
+      - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "رفيق القرآن — الإصدار النهائي v${{ needs.build-apk.outputs.version }} (APK + EXE)"
-          body: "الإصدار النهائي v${{ needs.build-apk.outputs.version }} من تطبيق رفيق القرآن:\n- للأندرويد: RafiqAlQuran-latest.apk (يثبت فوق النسخة الحالية بدون حذف بياناتك)\n- للكمبيوتر (Windows): RafiqAlQuran-Windows.exe (تشغيل مباشر بدون تثبيت)"
+          name: "رفيق القرآن — الإصدار النهائي v${{ needs.build-apk.outputs.version }} (Android APK)"
+          body: "الإصدار النهائي v${{ needs.build-apk.outputs.version }} من تطبيق رفيق القرآن للأندرويد:\n- ملف التثبيت: RafiqAlQuran-latest.apk (يثبت فوق النسخة الحالية بدون حذف بياناتك)."
           make_latest: true
           overwrite_files: true
           files: release-files/*
