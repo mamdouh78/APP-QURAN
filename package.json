@@ -59,7 +59,6 @@
         }
       ],
       "icon": "build/icon.ico",
-      "createDesktopShortcut": true,
       "artifactName": "RafiqAlQuran-Windows.${ext}"
     }
   }

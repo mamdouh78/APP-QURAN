@@ -119,6 +119,10 @@ jobs:
         run: |
           npm run build
           npx electron-builder --win portable --x64
+          $exeFile = Get-ChildItem "release-win\*.exe" | Select-Object -First 1
+          if ($exeFile.Name -ne "RafiqAlQuran-Windows.exe") {
+            Copy-Item $exeFile.FullName "release-win\RafiqAlQuran-Windows.exe"
+          }
           Get-Item "release-win\RafiqAlQuran-Windows.exe" | Format-List Name, Length
 
       - name: Upload Windows EXE Artifact

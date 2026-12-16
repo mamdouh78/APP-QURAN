@@ -118,7 +118,8 @@ jobs:
         run: |
           npm run build
           npx electron-builder --win portable --x64
-          Move-Item -Force "release-win\RafiqAlQuran-Windows.exe" "release-win\RafiqAlQuran-Windows-beta.exe"
+          $exeFile = Get-ChildItem "release-win\*.exe" | Select-Object -First 1
+          Copy-Item $exeFile.FullName "release-win\RafiqAlQuran-Windows-beta.exe" -Force
           Get-Item "release-win\RafiqAlQuran-Windows-beta.exe" | Format-List Name, Length
 
       - name: Upload Beta Windows EXE Artifact
