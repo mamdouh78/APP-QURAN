@@ -209,7 +209,14 @@ object AppUpdateChecker {
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
             val name = asset.optString("name", "")
-            if (name.endsWith(".apk", ignoreCase = true)) {
+            if (name.equals("RafiqAlQuran-latest.apk", ignoreCase = true)) {
+                return asset.optString("browser_download_url", "").takeIf { it.isNotBlank() }
+            }
+        }
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            val name = asset.optString("name", "")
+            if (name.endsWith(".apk", ignoreCase = true) && !name.contains("beta", ignoreCase = true)) {
                 return asset.optString("browser_download_url", "").takeIf { it.isNotBlank() }
             }
         }
