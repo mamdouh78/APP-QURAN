@@ -4085,7 +4085,7 @@ export function Phase1PhoneSimulator({
                 <h2 className="text-base font-bold text-emerald-400">
                   {isDesktopApp
                     ? 'رفيق القرآن الكريم'
-                    : 'التنقل السريع داخل محاكي رفيق القرآن (الإصدار النهائي v2.6.3)'}
+                    : 'التنقل السريع داخل محاكي رفيق القرآن (الإصدار النهائي v2.6.5)'}
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
                   {isDesktopApp
@@ -4139,7 +4139,7 @@ export function Phase1PhoneSimulator({
         {!isDesktopApp && (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
             <h3 className="text-sm font-bold text-emerald-300">
-              تحديثات الإصدار الجديد (v2.6.3)
+              تحديثات الإصدار الجديد (v2.6.5)
             </h3>
             <ul className="space-y-2 text-xs text-slate-300 leading-6 list-disc list-inside">
               <li>

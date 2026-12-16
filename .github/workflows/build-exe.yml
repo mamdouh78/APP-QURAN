@@ -3,6 +3,7 @@ name: Build & Publish Windows EXE Release
 on:
   workflow_dispatch:
   push:
+    branches: [ main, master ]
     tags: [ 'win-v*' ]
 
 permissions:
