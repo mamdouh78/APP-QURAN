@@ -144,116 +144,104 @@ class RecitationViewModel @Inject constructor(
         }
         .distinctUntilChanged()
 
-    val uiState: StateFlow<RecitationUiState> = combine(
-        _surahSearchQuery,
-        filteredDirectoryFlow,
-        _targetMode,
-        _inputMode,
-        _selectedSurahNumber,
-        _startAyah,
-        _endAyah
-    ) { searchQuery, filteredDirectory, targetMode, inputMode, surahNum, startAyah, endAyah ->
-        Triple(searchQuery, filteredDirectory, Triple(targetMode, inputMode, Triple(surahNum, startAyah, endAyah)))
-    }.combine(_selectedPage) { t3, page ->
-        t3 to page
-    }.combine(_targetAyahs) { pair, targets ->
-        pair to targets
-    }.combine(_isLoadingTarget) { pair, isLoading ->
-        pair to isLoading
-    }.combine(_targetErrorMessage) { pair, targetError ->
-        pair to targetError
-    }.combine(_hideOriginalText) { pair, hideOriginal ->
-        pair to hideOriginal
-    }.combine(liveComparisonFlow) { pair, comparison ->
-        pair to comparison
-    }.combine(speechManager.state) { pair, speechState ->
-        pair to speechState
-    }.combine(_summary) { pair, summary ->
-        pair to summary
-    }.combine(_hasMicPermission) { pair, hasPerm ->
-        pair to hasPerm
-    }.combine(_madinahLines) { pair, lines ->
-        pair to lines
-    }.combine(_recitationViewMode) { pair, viewMode ->
-        pair to viewMode
-    }.combine(_hintedAyahKeys) { nested, hintedKeys ->
-        val part1 = nested.first
-        val viewMode = nested.second
-
-        val part2 = part1.first
-        val lines = part1.second
-
-        val part3 = part2.first
-        val hasPerm = part2.second
-
-        val part4 = part3.first
-        val summary = part3.second
-
-        val part5 = part4.first
-        val speechState = part4.second
-
-        val part6 = part5.first
-        val comparison = part5.second
-
-        val part7 = part6.first
-        val hideOriginal = part6.second
-
-        val part8 = part7.first
-        val targetError = part7.second
-
-        val part9 = part8.first
-        val isLoading = part8.second
-
-        val part10 = part9.first
-        val targets = part9.second
-
-        val part11 = part10.first
-        val page = part10.second
-
-        val q = part11.first
-        val filteredDir = part11.second.first
-        val tMode = part11.second.second.first
-        val iMode = part11.second.second.second.first
-        val sNum = part11.second.second.second.second.first
-        val sAyah = part11.second.second.second.second.second.first
-        val eAyah = part11.second.second.second.second.second.second
-
-        val surahEntry = allSurahDirectory.firstOrNull { it.number == sNum } ?: allSurahDirectory.first()
-
-        RecitationUiState(
-            surahDirectory = filteredDir,
-            surahSearchQuery = q,
-            availablePages = allPages,
-            targetMode = tMode,
-            inputMode = iMode,
-            recitationViewMode = viewMode,
-            selectedSurahNumber = sNum,
-            selectedSurahNameAr = surahEntry.nameAr,
-            selectedSurahAyahCount = surahEntry.ayahCount,
-            startAyah = sAyah,
-            endAyah = eAyah,
-            selectedPage = page,
-            targetAyahs = targets,
-            madinahLines = lines,
-            hintedAyahKeys = hintedKeys,
-            isLoadingTarget = isLoading,
-            targetErrorMessage = targetError,
-            hideOriginalText = hideOriginal,
-            transcriptInput = comparison.first,
-            liveCombinedTranscript = comparison.first,
-            liveProgress = comparison.second,
-            speechState = speechState,
-            summary = summary,
-            hasMicPermission = hasPerm
-        )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = RecitationUiState(
-            surahDirectory = allSurahDirectory,
-            availablePages = allPages
-        )
+    private data class CombinedRecitationState(
+        val q: String,
+        val filteredDir: List<SurahDirectoryItem>,
+        val tMode: RecitationTargetMode,
+        val iMode: RecitationInputMode,
+        val sNum: Int,
+        val sAyah: Int,
+        val eAyah: Int,
+        val page: Int,
+        val targets: List<Pair<String, Ayah>>,
+        val isLoading: Boolean,
+        val targetError: String?,
+        val hideOriginal: Boolean,
+        val comparison: Pair<String, LiveRecitationProgress?>,
+        val speechState: SpeechRecognitionState,
+        val summary: RecitationSessionSummary?,
+        val hasPerm: Boolean,
+        val lines: List<MadinahPageLine>?,
+        val viewMode: RecitationViewMode,
+        val hintedKeys: Set<String>
     )
+
+    private data class FlowGroup1(val q: String, val filteredDir: List<SurahDirectoryItem>, val tMode: RecitationTargetMode, val iMode: RecitationInputMode, val sNum: Int)
+    private data class FlowGroup2(val sAyah: Int, val eAyah: Int, val page: Int, val targets: List<Pair<String, Ayah>>, val isLoading: Boolean)
+    private data class FlowGroup3(val targetError: String?, val hideOriginal: Boolean, val comparison: Pair<String, LiveRecitationProgress?>, val speechState: SpeechRecognitionState, val summary: RecitationSessionSummary?)
+    private data class FlowGroup4(val hasPerm: Boolean, val lines: List<MadinahPageLine>?, val viewMode: RecitationViewMode, val hintedKeys: Set<String>)
+
+    val uiState: StateFlow<RecitationUiState> = combine(
+        combine(_surahSearchQuery, filteredDirectoryFlow, _targetMode, _inputMode, _selectedSurahNumber) { q, dir, tMode, iMode, sNum ->
+            FlowGroup1(q, dir, tMode, iMode, sNum)
+        },
+        combine(_startAyah, _endAyah, _selectedPage, _targetAyahs, _isLoadingTarget) { sAyah, eAyah, page, targets, isLoading ->
+            FlowGroup2(sAyah, eAyah, page, targets, isLoading)
+        },
+        combine(_targetErrorMessage, _hideOriginalText, liveComparisonFlow, speechManager.state, _summary) { err, hide, comp, speechState, sum ->
+            FlowGroup3(err, hide, comp, speechState, sum)
+        },
+        combine(_hasMicPermission, _madinahLines, _recitationViewMode, _hintedAyahKeys) { perm, lines, vMode, hinted ->
+            FlowGroup4(perm, lines, vMode, hinted)
+        }
+    ) { g1, g2, g3, g4 ->
+        CombinedRecitationState(
+            q = g1.q,
+            filteredDir = g1.filteredDir,
+            tMode = g1.tMode,
+            iMode = g1.iMode,
+            sNum = g1.sNum,
+            sAyah = g2.sAyah,
+            eAyah = g2.eAyah,
+            page = g2.page,
+            targets = g2.targets,
+            isLoading = g2.isLoading,
+            targetError = g3.targetError,
+            hideOriginal = g3.hideOriginal,
+            comparison = g3.comparison,
+            speechState = g3.speechState,
+            summary = g3.summary,
+            hasPerm = g4.hasPerm,
+            lines = g4.lines,
+            viewMode = g4.viewMode,
+            hintedKeys = g4.hintedKeys
+        )
+    }.map { state ->
+         val surahEntry = allSurahDirectory.firstOrNull { it.number == state.sNum } ?: allSurahDirectory.first()
+         RecitationUiState(
+             surahDirectory = state.filteredDir,
+             surahSearchQuery = state.q,
+             availablePages = allPages,
+             targetMode = state.tMode,
+             inputMode = state.iMode,
+             recitationViewMode = state.viewMode,
+             selectedSurahNumber = state.sNum,
+             selectedSurahNameAr = surahEntry.nameAr,
+             selectedSurahAyahCount = surahEntry.ayahCount,
+             startAyah = state.sAyah,
+             endAyah = state.eAyah,
+             selectedPage = state.page,
+             targetAyahs = state.targets,
+             madinahLines = state.lines,
+             hintedAyahKeys = state.hintedKeys,
+             isLoadingTarget = state.isLoading,
+             targetErrorMessage = state.targetError,
+             hideOriginalText = state.hideOriginal,
+             transcriptInput = state.comparison.first,
+             liveCombinedTranscript = state.comparison.first,
+             liveProgress = state.comparison.second,
+             speechState = state.speechState,
+             summary = state.summary,
+             hasMicPermission = state.hasPerm
+         )
+     }.stateIn(
+         scope = viewModelScope,
+         started = SharingStarted.WhileSubscribed(5_000),
+         initialValue = RecitationUiState(
+             surahDirectory = allSurahDirectory,
+             availablePages = allPages
+         )
+     )
 
     private fun loadTargetAyahs() {
         val mode = _targetMode.value
