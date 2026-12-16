@@ -365,8 +365,8 @@ object AppUpdateChecker {
                 @Suppress("DEPRECATION")
                 archiveInfo.versionCode.toLong()
             }
-            if (archiveVersionCode <= BuildConfig.VERSION_CODE.toLong()) {
-                return@runCatching "ملف التحديث المنشور على GitHub Releases ما زال للإصدار الحالي أو أقدم ($archiveVersionCode). انتظر اكتمال بناء الإصدار الجديد في GitHub Actions ثم حاول مجدداً."
+            if (archiveVersionCode < BuildConfig.VERSION_CODE.toLong()) {
+                return@runCatching "ملف التحديث المنشور على GitHub Releases ما زال للإصدار أقدم من الإصدار الحالي ($archiveVersionCode). انتظر اكتمال بناء الإصدار الجديد في GitHub Actions ثم حاول مجدداً."
             }
             if (expectedVersionCode > 0 && archiveVersionCode < expectedVersionCode.toLong()) {
                 return@runCatching "ملف التحديث المتاح في Releases ما زال لإصدار أقدم ($archiveVersionCode) بينما الإصدار المعلن ($expectedVersionCode). انتظر انتهاء البناء في GitHub Actions ثم حاول مجدداً."
