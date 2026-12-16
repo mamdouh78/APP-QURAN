@@ -89,7 +89,49 @@ object AppUpdateChecker {
             var lastHttpError: Int? = null
             var sawSuccessResponse = false
 
-            // 1) البحث عبر ملف version.json في فرع main ثم master (مع تجاهل الكاش)
+            // 1) التحقق من أحدث إصدار في GitHub Releases API مباشرة أولاً (المصدر الموثوق للـ APK)
+            val releaseOutcome = runCatching {
+                val apiUrl = "https://api.github.com/repos/$slug/releases/latest"
+                val req = Request.Builder()
+                    .url(apiUrl)
+                    .header("Accept", "application/vnd.github+json")
+                    .header("Cache-Control", "no-cache")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        lastHttpError = resp.code
+                        return@use null
+                    }
+                    sawSuccessResponse = true
+                    val json = JSONObject(resp.body?.string() ?: return@use null)
+                    val tagName = json.optString("tag_name", "").removePrefix("v").trim()
+                    val parsedCode = parseVersionCode(tagName)
+                    if (parsedCode <= currentVersionCode) return@use null
+
+                    val apkUrl = extractApkUrl(json)?.takeIf { isTrustedUpdateUrl(it, requireApkExtension = true) }
+                    val rawHtmlUrl = json.optString("html_url", "https://github.com/$slug/releases/latest")
+                    val htmlUrl = if (isTrustedUpdateUrl(rawHtmlUrl)) {
+                        rawHtmlUrl
+                    } else {
+                        "https://github.com/$slug/releases/latest"
+                    }
+                    val notes = json.optString("body", "").ifBlank {
+                        "يتوفر إصدار جديد ($tagName) جاهز للتثبيت فوق النسخة الحالية."
+                    }
+                    UpdateInfo(
+                        latestVersionName = tagName.ifBlank { "الأحدث" },
+                        latestVersionCode = parsedCode,
+                        releaseNotes = notes,
+                        downloadUrl = apkUrl ?: htmlUrl
+                    )
+                }
+            }.getOrNull()
+
+            if (releaseOutcome != null) {
+                return@withContext UpdateCheckResult.Available(releaseOutcome)
+            }
+
+            // 2) البحث عبر ملف version.json في فرع main ثم master كاحتياطي
             val cacheBuster = System.currentTimeMillis()
             for (branch in listOf("main", "master")) {
                 val url = "https://raw.githubusercontent.com/$slug/$branch/version.json?t=$cacheBuster"
@@ -134,48 +176,6 @@ object AppUpdateChecker {
                 if (outcome != null) {
                     return@withContext UpdateCheckResult.Available(outcome)
                 }
-            }
-
-            // 2) التحقق من أحدث إصدار في GitHub Releases API مباشرة
-            val releaseOutcome = runCatching {
-                val apiUrl = "https://api.github.com/repos/$slug/releases/latest"
-                val req = Request.Builder()
-                    .url(apiUrl)
-                    .header("Accept", "application/vnd.github+json")
-                    .header("Cache-Control", "no-cache")
-                    .build()
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        lastHttpError = resp.code
-                        return@use null
-                    }
-                    sawSuccessResponse = true
-                    val json = JSONObject(resp.body?.string() ?: return@use null)
-                    val tagName = json.optString("tag_name", "").removePrefix("v").trim()
-                    val parsedCode = parseVersionCode(tagName)
-                    if (parsedCode <= currentVersionCode) return@use null
-
-                    val apkUrl = extractApkUrl(json)?.takeIf { isTrustedUpdateUrl(it, requireApkExtension = true) }
-                    val rawHtmlUrl = json.optString("html_url", "https://github.com/$slug/releases/latest")
-                    val htmlUrl = if (isTrustedUpdateUrl(rawHtmlUrl)) {
-                        rawHtmlUrl
-                    } else {
-                        "https://github.com/$slug/releases/latest"
-                    }
-                    val notes = json.optString("body", "").ifBlank {
-                        "يتوفر إصدار جديد ($tagName) جاهز للتثبيت فوق النسخة الحالية."
-                    }
-                    UpdateInfo(
-                        latestVersionName = tagName.ifBlank { "الأحدث" },
-                        latestVersionCode = parsedCode,
-                        releaseNotes = notes,
-                        downloadUrl = apkUrl ?: htmlUrl
-                    )
-                }
-            }.getOrNull()
-
-            if (releaseOutcome != null) {
-                return@withContext UpdateCheckResult.Available(releaseOutcome)
             }
 
             if (sawSuccessResponse) {
