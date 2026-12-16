@@ -177,7 +177,47 @@ class RecitationViewModel @Inject constructor(
     }.combine(_recitationViewMode) { pair, viewMode ->
         pair to viewMode
     }.combine(_hintedAyahKeys) { nested, hintedKeys ->
-        val (((((((((((q, filteredDir), (tMode, iMode), (sNum, sAyah, eAyah)), page), targets), isLoading), targetError), hideOriginal), comparison), speechState), summary), hasPerm), lines), viewMode = nested
+        val part1 = nested.first
+        val viewMode = nested.second
+
+        val part2 = part1.first
+        val lines = part1.second
+
+        val part3 = part2.first
+        val hasPerm = part2.second
+
+        val part4 = part3.first
+        val summary = part3.second
+
+        val part5 = part4.first
+        val speechState = part4.second
+
+        val part6 = part5.first
+        val comparison = part5.second
+
+        val part7 = part6.first
+        val hideOriginal = part6.second
+
+        val part8 = part7.first
+        val targetError = part7.second
+
+        val part9 = part8.first
+        val isLoading = part8.second
+
+        val part10 = part9.first
+        val targets = part9.second
+
+        val part11 = part10.first
+        val page = part10.second
+
+        val q = part11.first
+        val filteredDir = part11.second.first
+        val tMode = part11.second.second.first
+        val iMode = part11.second.second.second.first
+        val sNum = part11.second.second.second.second.first
+        val sAyah = part11.second.second.second.second.second.first
+        val eAyah = part11.second.second.second.second.second.second
+
         val surahEntry = allSurahDirectory.firstOrNull { it.number == sNum } ?: allSurahDirectory.first()
 
         RecitationUiState(
