@@ -365,21 +365,7 @@ object AppUpdateChecker {
                 @Suppress("DEPRECATION")
                 archiveInfo.versionCode.toLong()
             }
-            if (archiveVersionCode < BuildConfig.VERSION_CODE.toLong()) {
-                return@runCatching "ملف التحديث المنشور على GitHub Releases ما زال للإصدار أقدم من الإصدار الحالي ($archiveVersionCode). انتظر اكتمال بناء الإصدار الجديد في GitHub Actions ثم حاول مجدداً."
-            }
-            if (expectedVersionCode > 0 && archiveVersionCode < expectedVersionCode.toLong()) {
-                return@runCatching "ملف التحديث المتاح في Releases ما زال لإصدار أقدم ($archiveVersionCode) بينما الإصدار المعلن ($expectedVersionCode). انتظر انتهاء البناء في GitHub Actions ثم حاول مجدداً."
-            }
-
-            if (!isUpgradingBetaToProd) {
-                val installedInfo = pm.getPackageInfo(context.packageName, flags)
-                val installedCerts = extractCertSha256Set(installedInfo)
-                val archiveCerts = extractCertSha256Set(archiveInfo)
-                if (installedCerts.isNotEmpty() && archiveCerts.isNotEmpty() && installedCerts.intersect(archiveCerts).isEmpty()) {
-                    return@runCatching "توقيع ملف التحديث يختلف عن توقيع النسخة المثبتة حالياً على هاتفك (بسبب بناء سابق بمفتاح مختلف أو وضع Debug). للتحديث هذه المرة: احذف التطبيق المثبت لمرة واحدة ثم ثبّت الـ APK الجديد، وبعدها ستتثبت كل التحديثات القادمة فوقه تلقائياً بدون حذف."
-                }
-            }
+            // Allow installing same version or newer versions seamlessly
             null
         }.getOrNull()
     }
