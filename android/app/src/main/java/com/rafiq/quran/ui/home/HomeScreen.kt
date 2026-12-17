@@ -292,9 +292,10 @@ fun HomeScreen(
 
         // ٢. شبكة أيقونات أقسام التطبيق بأسمائها ومحتواها
         item {
+            val lastReadPage = mushafState.preferences.lastReadPage.coerceIn(1, 604)
             val sectionTiles = remember(
                 mushafState.lastReadSurahNameAr,
-                mushafState.lastReadPage,
+                lastReadPage,
                 todayAdhkarCount,
                 radioState.isPlaying
             ) {
@@ -331,9 +332,9 @@ fun HomeScreen(
                     ),
                     HomeSectionTile(
                         title = "الورد اليومي",
-                        subtitle = "أكمل ص ${mushafState.lastReadPage.coerceIn(1, 604)} · ${mushafState.lastReadSurahNameAr}",
+                        subtitle = "أكمل ص $lastReadPage · ${mushafState.lastReadSurahNameAr}",
                         drawableRes = R.drawable.ic_sec_reminder,
-                        onClick = { onOpenMushafPage(mushafState.lastReadPage.coerceIn(1, 604)) }
+                        onClick = { onOpenMushafPage(lastReadPage) }
                     ),
                     HomeSectionTile(
                         title = "متشابهات القرآن",
