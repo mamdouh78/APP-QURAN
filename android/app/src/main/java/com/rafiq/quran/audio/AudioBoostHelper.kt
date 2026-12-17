@@ -13,9 +13,9 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * أداة رفع وتعزيز وضوح الصوت في التطبيق (التلاوات، الراديو، الأذان، التفسير المسموع).
- * تدمج LoudnessEnhancer (+24 إلى +27 dB) مع DynamicsProcessing (مكبر وضابط قمم رقمي بدون تشويش)
- * على أندرويد 9+، بالإضافة لرفع حد قناة الصوت لضمان خروج صوت قوي ومرتفع ونقي.
+ * أداة تحسين وضوح ونقاء الصوت في التطبيق (التلاوات، الراديو، الأذان، التفسير المسموع).
+ * تستخدم DynamicsProcessing على أندرويد 9+ مع محدّد قمم حقيقي (0 dB post-gain) لمنع الخروشة والتشويش،
+ * أو تعزيزاً معتدلاً (+3.5 إلى +4.5 dB) عبر LoudnessEnhancer عند عدم توفر DynamicsProcessing.
  */
 class AudioBoostController(
     private val defaultGainMillibels: Int = DEFAULT_MEDIA_GAIN_MB,
@@ -30,13 +30,14 @@ class AudioBoostController(
         val isAdhanProfile = gainMillibels >= ADHAN_BOOST_GAIN_MB
 
         if (attachedSessionId == audioSessionId && (loudnessEnhancer != null || dynamicsProcessing != null)) {
-            runCatching {
-                loudnessEnhancer?.setTargetGain(gainMillibels)
-                loudnessEnhancer?.enabled = true
-            }
-            if (enableDynamicsProcessing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (dynamicsProcessing != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 runCatching {
                     (dynamicsProcessing as? DynamicsProcessing)?.enabled = true
+                }
+            } else {
+                runCatching {
+                    loudnessEnhancer?.setTargetGain(gainMillibels.coerceAtMost(MAX_SAFE_ENHANCER_MB))
+                    loudnessEnhancer?.enabled = true
                 }
             }
             return
@@ -45,23 +46,10 @@ class AudioBoostController(
         release()
         attachedSessionId = audioSessionId
 
-        runCatching {
-            val enhancer = LoudnessEnhancer(audioSessionId)
-            enhancer.setTargetGain(gainMillibels)
-            enhancer.enabled = true
-            if (enhancer.enabled) {
-                loudnessEnhancer = enhancer
-            } else {
-                enhancer.release()
-            }
-        }
-
+        var dynamicsAttached = false
         if (enableDynamicsProcessing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            runCatching {
-                val inputGainDb = if (isAdhanProfile) 11.5f else 9.0f
-                val postGainDb = if (isAdhanProfile) 7.0f else 5.5f
-                val limiterThresholdDb = if (isAdhanProfile) -1.5f else -2.0f
-                val limiterRatio = if (isAdhanProfile) 8.0f else 6.0f
+            dynamicsAttached = runCatching {
+                val inputGainDb = if (isAdhanProfile) 4.0f else 2.5f
                 val config = DynamicsProcessing.Config.Builder(
                     DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
                     2,
@@ -79,17 +67,38 @@ class AudioBoostController(
                             true,
                             true,
                             0,
-                            1.5f,
-                            75.0f,
-                            limiterRatio,
-                            limiterThresholdDb,
-                            postGainDb
+                            3.0f,
+                            160.0f,
+                            20.0f,
+                            -1.5f,
+                            0.0f
                         )
                     )
                 }.build()
 
-                dynamicsProcessing = DynamicsProcessing(0, audioSessionId, config).apply {
+                val dp = DynamicsProcessing(0, audioSessionId, config).apply {
                     enabled = true
+                }
+                if (dp.enabled) {
+                    dynamicsProcessing = dp
+                    true
+                } else {
+                    dp.release()
+                    false
+                }
+            }.getOrDefault(false)
+        }
+
+        // عدم تكديس LoudnessEnhancer فوق DynamicsProcessing منعاً للتشويش والخروشة؛ يُفعّل فقط كبديل
+        if (!dynamicsAttached) {
+            runCatching {
+                val enhancer = LoudnessEnhancer(audioSessionId)
+                enhancer.setTargetGain(gainMillibels.coerceAtMost(MAX_SAFE_ENHANCER_MB))
+                enhancer.enabled = true
+                if (enhancer.enabled) {
+                    loudnessEnhancer = enhancer
+                } else {
+                    enhancer.release()
                 }
             }
         }
@@ -115,9 +124,10 @@ class AudioBoostController(
     }
 
     companion object {
-        const val DEFAULT_MEDIA_GAIN_MB = 2400 // +24.0 dB تعلية قوية ونقية للتلاوات والمقرئين والراديو
-        const val ADHAN_SAFE_GAIN_MB = 1600 // +16.0 dB تعلية قوية وآمنة للأجهزة الأقدم من أندرويد 9
-        const val ADHAN_BOOST_GAIN_MB = 2700 // +27.0 dB تعلية قصوى للأذان مع DynamicsProcessing Limiter بدون تشويش
+        const val DEFAULT_MEDIA_GAIN_MB = 300 // +3.0 dB تعلية نقية وآمنة للتلاوات والراديو بدون تشويش
+        const val ADHAN_SAFE_GAIN_MB = 350 // +3.5 dB تعلية صافية للأجهزة الأقدم من أندرويد 9
+        const val ADHAN_BOOST_GAIN_MB = 450 // +4.5 dB حد آمن مع معالجة القمم الصافية
+        const val MAX_SAFE_ENHANCER_MB = 500 // +5.0 dB سقف أقصى لمنع التشويش الرقمي (Clipping)
 
         private val MALE_ARABIC_VOICE_HINTS = listOf(
             "ard-local",

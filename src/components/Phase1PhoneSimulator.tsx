@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Bookmark,
   BookOpen,
   ChevronDown,
   ChevronLeft,
@@ -326,11 +327,69 @@ export function Phase1PhoneSimulator({
   const [showNextPrayerNotif, setShowNextPrayerNotif] = useState(true);
   const [showDeveloperModal, setShowDeveloperModal] = useState(false);
 
-  // Wird reminder state
-  const [wirdEnabled, setWirdEnabled] = useState(true);
-  const [wirdTime, setWirdTime] = useState('20:00');
-  const [wirdMessage, setWirdMessage] = useState(DEFAULT_WIRD_REMINDER_MESSAGE);
-  const [wirdDays, setWirdDays] = useState<number[]>(ALL_WIRD_DAYS);
+  // Wird & Adhkar reminder state (persisted in localStorage)
+  const [wirdEnabled, setWirdEnabled] = useState(() => {
+    try {
+      const saved = localStorage.getItem('rafiq_wird_enabled');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [wirdTime, setWirdTime] = useState(() => {
+    try {
+      return localStorage.getItem('rafiq_wird_time') || '20:00';
+    } catch {
+      return '20:00';
+    }
+  });
+  const [wirdMessage, setWirdMessage] = useState(() => {
+    try {
+      return localStorage.getItem('rafiq_wird_message') || DEFAULT_WIRD_REMINDER_MESSAGE;
+    } catch {
+      return DEFAULT_WIRD_REMINDER_MESSAGE;
+    }
+  });
+  const [wirdDays, setWirdDays] = useState<number[]>(() => {
+    try {
+      const raw = localStorage.getItem('rafiq_wird_days');
+      if (raw) {
+        const parsed = JSON.parse(raw) as number[];
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore parse failure
+    }
+    return ALL_WIRD_DAYS;
+  });
+  const [morningAdhkarEnabled, setMorningAdhkarEnabled] = useState(() => {
+    try {
+      return localStorage.getItem('rafiq_morning_adhkar_enabled') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [morningAdhkarTime, setMorningAdhkarTime] = useState(() => {
+    try {
+      return localStorage.getItem('rafiq_morning_adhkar_time') || '06:00';
+    } catch {
+      return '06:00';
+    }
+  });
+  const [eveningAdhkarEnabled, setEveningAdhkarEnabled] = useState(() => {
+    try {
+      return localStorage.getItem('rafiq_evening_adhkar_enabled') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [eveningAdhkarTime, setEveningAdhkarTime] = useState(() => {
+    try {
+      return localStorage.getItem('rafiq_evening_adhkar_time') || '17:00';
+    } catch {
+      return '17:00';
+    }
+  });
   const [toastBanner, setToastBanner] = useState<string | null>(null);
   const [prayerPrefsVersion, setPrayerPrefsVersion] = useState(0);
   const [prayerNowMs, setPrayerNowMs] = useState(() => Date.now());
@@ -434,7 +493,45 @@ export function Phase1PhoneSimulator({
   const [liveTafsirText, setLiveTafsirText] = useState<string>('');
   const [loadingTafsir, setLoadingTafsir] = useState<boolean>(false);
   const [showSurahPickerModal, setShowSurahPickerModal] = useState<boolean>(false);
+  const [mushafIndexTab, setMushafIndexTab] = useState<'surahs' | 'juz' | 'bookmarks'>('surahs');
   const [surahPickerSearch, setSurahPickerSearch] = useState<string>('');
+  const [pageBookmarks, setPageBookmarks] = useState<
+    Array<{ page: number; surahNameAr: string; savedAt: string }>
+  >(() => {
+    try {
+      const raw = localStorage.getItem('rafiq_mushaf_page_bookmarks_v1');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const togglePageBookmark = useCallback((pageNum: number, surahName: string) => {
+    setPageBookmarks((prev) => {
+      const exists = prev.some((b) => b.page === pageNum);
+      const next = exists
+        ? prev.filter((b) => b.page !== pageNum)
+        : [
+            { page: pageNum, surahNameAr: surahName, savedAt: new Date().toLocaleDateString('ar-EG') },
+            ...prev,
+          ];
+      try {
+        localStorage.setItem('rafiq_mushaf_page_bookmarks_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage quota
+      }
+      return next;
+    });
+  }, []);
+  const JUZ_START_PAGES = useMemo(
+    () => [
+      1, 22, 42, 62, 82, 102, 121, 142, 162, 182,
+      201, 222, 242, 262, 282, 302, 322, 342, 362, 382,
+      402, 422, 442, 462, 482, 502, 522, 542, 562, 582,
+    ],
+    []
+  );
   const [showMultiSurahPlayModal, setShowMultiSurahPlayModal] = useState<boolean>(false);
   const currentPageRef = useRef<number>(1);
   currentPageRef.current = currentPage;
@@ -583,6 +680,73 @@ export function Phase1PhoneSimulator({
       setToastBanner((curr) => (curr === msg ? null : curr));
     }, 3200);
   }, []);
+
+  const requestDesktopNotifPermission = useCallback(() => {
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      if (Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+    }
+  }, []);
+
+  const fireDesktopAndInAppReminder = useCallback(
+    (title: string, body: string, tag: string, targetScreen?: 'mushaf' | 'adhkar') => {
+      showNotice(`${title}: ${body}`);
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        if (Notification.permission === 'granted') {
+          try {
+            const notif = new Notification(title, { body, tag });
+            notif.onclick = () => {
+              window.focus();
+              if (targetScreen) {
+                if (targetScreen === 'mushaf') setShowSurahPickerModal(false);
+                setActiveScreen(targetScreen);
+              }
+            };
+          } catch {
+            // ignore notification errors in restricted contexts
+          }
+        } else if (Notification.permission === 'default') {
+          Notification.requestPermission()
+            .then((perm) => {
+              if (perm === 'granted') {
+                try {
+                  new Notification(title, { body, tag });
+                } catch {
+                  // ignore
+                }
+              }
+            })
+            .catch(() => {});
+        }
+      }
+    },
+    [showNotice]
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('rafiq_wird_enabled', wirdEnabled ? '1' : '0');
+      localStorage.setItem('rafiq_wird_time', wirdTime);
+      localStorage.setItem('rafiq_wird_message', wirdMessage);
+      localStorage.setItem('rafiq_wird_days', JSON.stringify(wirdDays));
+      localStorage.setItem('rafiq_morning_adhkar_enabled', morningAdhkarEnabled ? '1' : '0');
+      localStorage.setItem('rafiq_morning_adhkar_time', morningAdhkarTime);
+      localStorage.setItem('rafiq_evening_adhkar_enabled', eveningAdhkarEnabled ? '1' : '0');
+      localStorage.setItem('rafiq_evening_adhkar_time', eveningAdhkarTime);
+    } catch {
+      // ignore storage errors
+    }
+  }, [
+    wirdEnabled,
+    wirdTime,
+    wirdMessage,
+    wirdDays,
+    morningAdhkarEnabled,
+    morningAdhkarTime,
+    eveningAdhkarEnabled,
+    eveningAdhkarTime,
+  ]);
 
   const stopAdhanAlert = useCallback(() => {
     adhanAlertTokenRef.current += 1;
@@ -908,6 +1072,92 @@ export function Phase1PhoneSimulator({
       voice.id === 'short_takbir'
     );
   }, [Math.floor(prayerNowMs / 5000), prayerPrefsVersion, shortAdhan, playAdhanAlert]);
+
+  // فحص مواعيد تذكير الورد اليومي وأذكار الصباح والمساء كل دقيقة وإرسال إشعار سطح المكتب/المتصفح
+  useEffect(() => {
+    const now = new Date(prayerNowMs);
+    const minuteKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const currentHm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+    if (wirdEnabled && wirdDays.includes(now.getDay()) && currentHm === wirdTime) {
+      let lastKey = '';
+      try {
+        lastKey = localStorage.getItem('rafiq_last_wird_notif_min') || '';
+      } catch {
+        lastKey = '';
+      }
+      if (lastKey !== minuteKey) {
+        try {
+          localStorage.setItem('rafiq_last_wird_notif_min', minuteKey);
+        } catch {
+          // ignore
+        }
+        fireDesktopAndInAppReminder(
+          'موعد وردك اليومي من القرآن الكريم',
+          wirdMessage.trim() || DEFAULT_WIRD_REMINDER_MESSAGE,
+          'rafiq-wird-reminder',
+          'mushaf'
+        );
+      }
+    }
+
+    if (morningAdhkarEnabled && currentHm === morningAdhkarTime) {
+      let lastKey = '';
+      try {
+        lastKey = localStorage.getItem('rafiq_last_morning_adhkar_min') || '';
+      } catch {
+        lastKey = '';
+      }
+      if (lastKey !== minuteKey) {
+        try {
+          localStorage.setItem('rafiq_last_morning_adhkar_min', minuteKey);
+        } catch {
+          // ignore
+        }
+        fireDesktopAndInAppReminder(
+          'موعد أذكار الصباح',
+          'أصبحنا وأصبح الملك لله — لا تنسَ قراءة أذكار الصباح لتحصين يومك بالذكر والبركة.',
+          'rafiq-morning-adhkar',
+          'adhkar'
+        );
+      }
+    }
+
+    if (eveningAdhkarEnabled && currentHm === eveningAdhkarTime) {
+      let lastKey = '';
+      try {
+        lastKey = localStorage.getItem('rafiq_last_evening_adhkar_min') || '';
+      } catch {
+        lastKey = '';
+      }
+      if (lastKey !== minuteKey) {
+        try {
+          localStorage.setItem('rafiq_last_evening_adhkar_min', minuteKey);
+        } catch {
+          // ignore
+        }
+        fireDesktopAndInAppReminder(
+          'موعد أذكار المساء',
+          'أمسينا وأمسى الملك لله — حافظ على أذكار المساء لتنعم بالسكينة والطمأنينة.',
+          'rafiq-evening-adhkar',
+          'adhkar'
+        );
+      }
+    }
+  }, [
+    Math.floor(prayerNowMs / 10000),
+    wirdEnabled,
+    wirdDays,
+    wirdTime,
+    wirdMessage,
+    morningAdhkarEnabled,
+    morningAdhkarTime,
+    eveningAdhkarEnabled,
+    eveningAdhkarTime,
+    fireDesktopAndInAppReminder,
+  ]);
 
   const homeFivePrayers = useMemo(
     () =>
@@ -1457,7 +1707,7 @@ export function Phase1PhoneSimulator({
     stats: 'إحصائيات القراءة والختمة',
     mutashabihat: 'متشابهات القرآن وضوابط الحفظ',
     asma: 'أسماء الله الحسنى',
-    'wird-reminder': 'إعدادات تذكير الورد',
+    'wird-reminder': 'تذكير الورد اليومي والأذكار',
     settings: 'المظهر والإعدادات',
     storage: 'إدارة التخزين والذاكرة',
   };
@@ -1901,7 +2151,10 @@ export function Phase1PhoneSimulator({
                 quickRadioPlaying={isPlayingLive}
                 quickRadioStatus={connState}
                 onToggleQuickRadio={toggleLiveRadio}
-                onOpenMushaf={() => setActiveScreen('mushaf')}
+                onOpenMushaf={() => {
+                  setActiveScreen('mushaf');
+                  setShowSurahPickerModal(true);
+                }}
                 onOpenKhatmahPlan={() => setActiveScreen('stats')}
                 onOpenPrayer={() => setActiveScreen('prayer')}
                 onOpenAdhkar={() => setActiveScreen('adhkar')}
@@ -1910,7 +2163,18 @@ export function Phase1PhoneSimulator({
                 onOpenCalendar={() => setActiveScreen('calendar')}
                 onOpenStats={() => setActiveScreen('stats')}
                 onOpenAsma={() => setActiveScreen('asma')}
-                onOpenAyahPage={() => setActiveScreen('mushaf')}
+                onOpenFavorites={() => setActiveScreen('favorites')}
+                onOpenMutashabihat={() => setActiveScreen('mutashabihat')}
+                onOpenWirdReminder={() => setActiveScreen('wird-reminder')}
+                onContinueWird={() => {
+                  setShowSurahPickerModal(false);
+                  setActiveScreen('mushaf');
+                }}
+                onOpenAyahPage={(page) => {
+                  setCurrentPage(page);
+                  setShowSurahPickerModal(false);
+                  setActiveScreen('mushaf');
+                }}
                 onOpenSettings={() => setActiveScreen('settings')}
                 onOpenDeveloperInfo={() => setShowDeveloperModal(true)}
               />
@@ -3593,92 +3857,280 @@ export function Phase1PhoneSimulator({
                   );
                 })()}
 
-                {/* Surah Picker Modal (114 Surahs index with instant search & jump) */}
-                {showSurahPickerModal && (
-                  <div
-                    onClick={() => setShowSurahPickerModal(false)}
-                    className="absolute inset-0 z-40 bg-black/60 flex flex-col justify-end"
-                  >
+                {/* Mushaf Index Modal (114 Surahs + 30 Juz + Bookmarks) */}
+                {showSurahPickerModal && (() => {
+                  const parsedPageJump = /^\d{1,3}$/.test(surahPickerSearch.trim())
+                    ? Number(surahPickerSearch.trim())
+                    : null;
+                  const validPageJump =
+                    parsedPageJump !== null && parsedPageJump >= 1 && parsedPageJump <= 604
+                      ? parsedPageJump
+                      : null;
+                  const filteredSurahs = FULL_SURAH_DIRECTORY.filter((s) => {
+                    if (!surahPickerSearch.trim()) return true;
+                    const q = surahPickerSearch.trim();
+                    return (
+                      s.nameAr.includes(q) ||
+                      String(s.number).includes(q) ||
+                      s.typeAr.includes(q)
+                    );
+                  });
+                  const isCurrentPageBookmarked = pageBookmarks.some((b) => b.page === currentPage);
+
+                  return (
                     <div
-                      onClick={(e) => e.stopPropagation()}
-                      className={`rounded-t-3xl p-4 border-t border-amber-500/40 max-h-[85%] flex flex-col space-y-3 ${palette.surface} ${palette.text}`}
+                      onClick={() => setShowSurahPickerModal(false)}
+                      className="absolute inset-0 z-40 bg-black/60 flex flex-col justify-end"
                     >
-                      <div className="flex items-center justify-between gap-2 border-b border-black/10 pb-2">
-                        <div className="flex items-center gap-1.5 text-xs font-bold">
-                          <BookOpen className={`w-4 h-4 ${palette.accent}`} />
-                          <span>فهرس سور القرآن الكريم (١١٤ سورة)</span>
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className={`rounded-t-3xl px-3.5 pt-3 pb-3.5 border-t border-amber-500/40 max-h-[90%] flex flex-col space-y-2 ${palette.surface} ${palette.text}`}
+                      >
+                        <div className="flex items-center justify-between gap-2 border-b border-black/10 pb-1.5">
+                          <div className="flex items-center gap-1.5 text-xs font-bold">
+                            <BookOpen className={`w-4 h-4 ${palette.accent}`} />
+                            <span>فهرس المصحف والأجزاء والعلامات</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowSurahPickerModal(false)}
+                            className="p-1 rounded-lg bg-black/5 hover:bg-black/10"
+                            aria-label="إغلاق"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setShowSurahPickerModal(false)}
-                          className="p-1 rounded-lg bg-black/5 hover:bg-black/10"
-                          aria-label="إغلاق"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
 
-                      <div className="relative">
-                        <Search className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 opacity-50" />
-                        <input
-                          type="text"
-                          value={surahPickerSearch}
-                          onChange={(e) => setSurahPickerSearch(e.target.value)}
-                          placeholder="ابحث باسم السورة أو رقمها..."
-                          className={`w-full text-xs font-medium rounded-xl pr-8 pl-3 py-2 border border-black/10 ${palette.card} ${palette.text} focus:outline-none focus:ring-1 focus:ring-amber-500`}
-                        />
-                      </div>
-
-                      <div className="flex-1 overflow-y-auto space-y-1 pr-0.5 max-h-[360px]">
-                        {FULL_SURAH_DIRECTORY.filter((s) => {
-                          if (!surahPickerSearch.trim()) return true;
-                          const q = surahPickerSearch.trim();
-                          return (
-                            s.nameAr.includes(q) ||
-                            String(s.number).includes(q) ||
-                            s.typeAr.includes(q)
-                          );
-                        }).map((surah) => {
-                          const isCurrent = surah.number === currentPrimarySurahNum;
-                          return (
+                        {/* شريط بحث مدمج مع القفز السريع برقم الصفحة */}
+                        <div className="relative flex items-center gap-1.5">
+                          <div className="relative flex-1">
+                            <Search className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 opacity-50" />
+                            <input
+                              type="text"
+                              value={surahPickerSearch}
+                              onChange={(e) => setSurahPickerSearch(e.target.value)}
+                              placeholder="ابحث عن سورة أو رقم صفحة (١–٦٠٤)..."
+                              className={`w-full h-8 text-[11px] font-medium rounded-lg pr-8 pl-7 py-1 border border-black/10 ${palette.card} ${palette.text} focus:outline-none focus:ring-1 focus:ring-amber-500`}
+                            />
+                            {surahPickerSearch && (
+                              <button
+                                type="button"
+                                onClick={() => setSurahPickerSearch('')}
+                                aria-label="مسح البحث"
+                                className="absolute left-2 top-1/2 -translate-y-1/2 opacity-60 hover:opacity-100"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          {validPageJump !== null && (
                             <button
-                              key={surah.number}
                               type="button"
                               onClick={() => {
-                                setCurrentPage(surah.startPage);
+                                setCurrentPage(validPageJump);
                                 setShowSurahPickerModal(false);
                                 setSurahPickerSearch('');
-                                if (isAyahAudioPlaying) {
-                                  void playSurahAyah(surah.number, 1);
-                                }
                               }}
-                              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition border cursor-pointer ${
-                                isCurrent
-                                  ? 'border-amber-500/60 bg-amber-500/15 font-bold'
-                                  : 'border-black/5 hover:border-black/15 hover:bg-black/5 dark:border-white/5 dark:hover:bg-white/5'
-                              }`}
+                              className={`h-8 px-2.5 rounded-lg text-[11px] font-bold text-white shrink-0 ${palette.primaryBg}`}
                             >
-                              <div className="flex items-center gap-2">
-                                <span className="w-6 h-6 rounded-lg bg-amber-500/10 text-[#9E7B3A] dark:text-amber-300 font-bold text-[10px] flex items-center justify-center tabular-nums">
-                                  {toArabicIndic(surah.number)}
-                                </span>
-                                <div className="text-right">
-                                  <span className="font-bold">سورة {surah.nameAr}</span>
-                                  <span className="text-[10px] opacity-70 mr-1.5">
-                                    ({surah.typeAr} · {toArabicIndic(surah.ayahCount)} آية)
-                                  </span>
-                                </div>
-                              </div>
-                              <span className="text-[10px] font-bold text-[#9E7B3A] dark:text-amber-300 px-2 py-0.5 rounded bg-black/5 dark:bg-white/5">
-                                ص {toArabicIndic(surah.startPage)}
-                              </span>
+                              ص {toArabicIndic(validPageJump)}
                             </button>
-                          );
-                        })}
+                          )}
+                        </div>
+
+                        {/* تبويبات الفهرس: السور · الأجزاء · العلامات */}
+                        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/5 dark:bg-white/5">
+                          {(
+                            [
+                              { id: 'surahs', label: `السور (${toArabicIndic(filteredSurahs.length)})` },
+                              { id: 'juz', label: 'الأجزاء (٣٠)' },
+                              {
+                                id: 'bookmarks',
+                                label: `العلامات (${toArabicIndic(pageBookmarks.length + favorites.length)})`,
+                              },
+                            ] as const
+                          ).map((tab) => {
+                            const active = mushafIndexTab === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setMushafIndexTab(tab.id)}
+                                className={`py-1.5 rounded-lg text-[11px] font-bold transition ${
+                                  active
+                                    ? `${palette.primaryBg} text-white shadow-sm`
+                                    : `${palette.muted} hover:bg-black/5 dark:hover:bg-white/5`
+                                }`}
+                              >
+                                {tab.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto space-y-1 pr-0.5 max-h-[410px]">
+                          {mushafIndexTab === 'surahs' &&
+                            filteredSurahs.map((surah) => {
+                              const isCurrent = surah.number === currentPrimarySurahNum;
+                              return (
+                                <button
+                                  key={surah.number}
+                                  type="button"
+                                  onClick={() => {
+                                    setCurrentPage(surah.startPage);
+                                    setShowSurahPickerModal(false);
+                                    setSurahPickerSearch('');
+                                    if (isAyahAudioPlaying) {
+                                      void playSurahAyah(surah.number, 1);
+                                    }
+                                  }}
+                                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition border cursor-pointer ${
+                                    isCurrent
+                                      ? 'border-amber-500/60 bg-amber-500/15 font-bold'
+                                      : 'border-black/5 hover:border-black/15 hover:bg-black/5 dark:border-white/5 dark:hover:bg-white/5'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <span className="w-6 h-6 rounded-lg bg-amber-500/10 text-[#9E7B3A] dark:text-amber-300 font-bold text-[10px] flex items-center justify-center tabular-nums">
+                                      {toArabicIndic(surah.number)}
+                                    </span>
+                                    <div className="text-right">
+                                      <span className="font-bold">سورة {surah.nameAr}</span>
+                                      <span className="text-[10px] opacity-70 mr-1.5">
+                                        ({surah.typeAr} · {toArabicIndic(surah.ayahCount)} آية)
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <span className="text-[10px] font-bold text-[#9E7B3A] dark:text-amber-300 px-2 py-0.5 rounded bg-black/5 dark:bg-white/5">
+                                    ص {toArabicIndic(surah.startPage)}
+                                  </span>
+                                </button>
+                              );
+                            })}
+
+                          {mushafIndexTab === 'juz' &&
+                            JUZ_START_PAGES.map((startPage, idx) => {
+                              const juzNum = idx + 1;
+                              const surahForJuz =
+                                [...FULL_SURAH_DIRECTORY]
+                                  .reverse()
+                                  .find((s) => s.startPage <= startPage) ?? FULL_SURAH_DIRECTORY[0];
+                              const nextStart = JUZ_START_PAGES[idx + 1] ?? 605;
+                              const isCurrentJuz = currentPage >= startPage && currentPage < nextStart;
+                              return (
+                                <button
+                                  key={juzNum}
+                                  type="button"
+                                  onClick={() => {
+                                    setCurrentPage(startPage);
+                                    setShowSurahPickerModal(false);
+                                    setSurahPickerSearch('');
+                                  }}
+                                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition border cursor-pointer ${
+                                    isCurrentJuz
+                                      ? 'border-amber-500/60 bg-amber-500/15 font-bold'
+                                      : 'border-black/5 hover:border-black/15 hover:bg-black/5 dark:border-white/5 dark:hover:bg-white/5'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <span className="w-6 h-6 rounded-lg bg-amber-500/10 text-[#9E7B3A] dark:text-amber-300 font-bold text-[10px] flex items-center justify-center tabular-nums">
+                                      {toArabicIndic(juzNum)}
+                                    </span>
+                                    <div className="text-right">
+                                      <span className="font-bold">الجزء {toArabicIndic(juzNum)}</span>
+                                      <span className="text-[10px] opacity-70 mr-1.5">
+                                        (يبدأ من سورة {surahForJuz.nameAr})
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <span className="text-[10px] font-bold text-[#9E7B3A] dark:text-amber-300 px-2 py-0.5 rounded bg-black/5 dark:bg-white/5">
+                                    ص {toArabicIndic(startPage)}
+                                  </span>
+                                </button>
+                              );
+                            })}
+
+                          {mushafIndexTab === 'bookmarks' && (
+                            <div className="space-y-2">
+                              <button
+                                type="button"
+                                onClick={() => togglePageBookmark(currentPage, currentPrimarySurah)}
+                                className={`w-full py-2 px-3 rounded-xl text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 ${palette.primaryBg}`}
+                              >
+                                <Bookmark className="w-3.5 h-3.5" />
+                                <span>
+                                  {isCurrentPageBookmarked
+                                    ? `إزالة علامة الصفحة الحالية (ص ${toArabicIndic(currentPage)})`
+                                    : `حفظ الصفحة الحالية كعلامة (ص ${toArabicIndic(currentPage)} · ${currentPrimarySurah})`}
+                                </span>
+                              </button>
+
+                              {pageBookmarks.length === 0 && favorites.length === 0 ? (
+                                <div className={`text-center py-6 text-xs ${palette.muted}`}>
+                                  لا توجد علامات محفوظة بعد؛ اضغط على الزر أعلاه لحفظ الصفحة الحالية.
+                                </div>
+                              ) : (
+                                <>
+                                  {pageBookmarks.map((bm) => (
+                                    <div
+                                      key={`bm_page_${bm.page}`}
+                                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border ${
+                                        bm.page === currentPage
+                                          ? 'border-amber-500/60 bg-amber-500/15'
+                                          : 'border-black/5 dark:border-white/5'
+                                      }`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setCurrentPage(bm.page);
+                                          setShowSurahPickerModal(false);
+                                        }}
+                                        className="flex-1 text-right flex items-center gap-2 text-xs font-bold"
+                                      >
+                                        <Bookmark className={`w-3.5 h-3.5 ${palette.accent} shrink-0`} />
+                                        <span>
+                                          صفحة {toArabicIndic(bm.page)} · سورة {bm.surahNameAr}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => togglePageBookmark(bm.page, bm.surahNameAr)}
+                                        aria-label="حذف العلامة"
+                                        className="p-1 rounded-lg opacity-60 hover:opacity-100"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  ))}
+                                  {favorites.map((fav) => (
+                                    <button
+                                      key={`bm_fav_${fav.surahNumber}_${fav.numberInSurah}`}
+                                      type="button"
+                                      onClick={() => {
+                                        setCurrentPage(fav.page);
+                                        setShowSurahPickerModal(false);
+                                      }}
+                                      className="w-full text-right px-3 py-2 rounded-xl border border-black/5 dark:border-white/5 hover:bg-black/5 dark:hover:bg-white/5 space-y-0.5"
+                                    >
+                                      <div className="flex items-center justify-between text-[11px] font-bold">
+                                        <span className={palette.accent}>
+                                          سورة {fav.surahNameAr} · آية {toArabicIndic(fav.numberInSurah)}
+                                        </span>
+                                        <span className={palette.muted}>ص {toArabicIndic(fav.page)}</span>
+                                      </div>
+                                      <div className="text-[11px] truncate opacity-80">{fav.textUthmani}</div>
+                                    </button>
+                                  ))}
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Multi-Surah Page Chooser Modal */}
                 {showMultiSurahPlayModal && pageSurahGroups.length > 1 && (
@@ -3854,6 +4306,7 @@ export function Phase1PhoneSimulator({
                 }
                 onOpenAyahInMushaf={(p) => {
                   setCurrentPage(p);
+                  setShowSurahPickerModal(false);
                   setActiveScreen('mushaf');
                 }}
                 onBeforeSpeak={pauseCompetingAudio}
@@ -3888,6 +4341,7 @@ export function Phase1PhoneSimulator({
               <AdhkarPhoneTab
                 palette={palette}
                 onDailyCountChange={setTodayAdhkarCount}
+                onOpenAdhkarReminders={() => setActiveScreen('wird-reminder')}
               />
             )}
 
@@ -3919,7 +4373,10 @@ export function Phase1PhoneSimulator({
                 khatmahPercent={Math.max(1, Math.round((currentPage / 604) * 100))}
                 suggestedDailyPages={4}
                 completedToday={2}
-                onOpenMushaf={() => setActiveScreen('mushaf')}
+                onOpenMushaf={() => {
+                  setActiveScreen('mushaf');
+                  setShowSurahPickerModal(true);
+                }}
               />
             )}
 
@@ -3928,6 +4385,7 @@ export function Phase1PhoneSimulator({
                 palette={palette}
                 onOpenVersePage={(pageNum) => {
                   setCurrentPage(pageNum);
+                  setShowSurahPickerModal(false);
                   setActiveScreen('mushaf');
                 }}
               />
@@ -3943,12 +4401,50 @@ export function Phase1PhoneSimulator({
                 reminderMessage={wirdMessage}
                 reminderDays={wirdDays}
                 suggestedDailyPages={4}
-                onToggleEnabled={setWirdEnabled}
+                onToggleEnabled={(next) => {
+                  setWirdEnabled(next);
+                  if (next) requestDesktopNotifPermission();
+                }}
                 onChangeTime={setWirdTime}
                 onChangeMessage={setWirdMessage}
                 onChangeDays={setWirdDays}
                 onTestReminder={() =>
-                  showNotice(wirdMessage || DEFAULT_WIRD_REMINDER_MESSAGE)
+                  fireDesktopAndInAppReminder(
+                    'موعد وردك اليومي من القرآن الكريم',
+                    wirdMessage.trim() || DEFAULT_WIRD_REMINDER_MESSAGE,
+                    'rafiq-wird-reminder-test',
+                    'mushaf'
+                  )
+                }
+                morningAdhkarEnabled={morningAdhkarEnabled}
+                morningAdhkarTime={morningAdhkarTime}
+                eveningAdhkarEnabled={eveningAdhkarEnabled}
+                eveningAdhkarTime={eveningAdhkarTime}
+                onToggleMorningAdhkar={(next) => {
+                  setMorningAdhkarEnabled(next);
+                  if (next) requestDesktopNotifPermission();
+                }}
+                onChangeMorningAdhkarTime={setMorningAdhkarTime}
+                onTestMorningAdhkar={() =>
+                  fireDesktopAndInAppReminder(
+                    'موعد أذكار الصباح',
+                    'أصبحنا وأصبح الملك لله — لا تنسَ قراءة أذكار الصباح لتحصين يومك بالذكر والبركة.',
+                    'rafiq-morning-adhkar-test',
+                    'adhkar'
+                  )
+                }
+                onToggleEveningAdhkar={(next) => {
+                  setEveningAdhkarEnabled(next);
+                  if (next) requestDesktopNotifPermission();
+                }}
+                onChangeEveningAdhkarTime={setEveningAdhkarTime}
+                onTestEveningAdhkar={() =>
+                  fireDesktopAndInAppReminder(
+                    'موعد أذكار المساء',
+                    'أمسينا وأمسى الملك لله — حافظ على أذكار المساء لتنعم بالسكينة والطمأنينة.',
+                    'rafiq-evening-adhkar-test',
+                    'adhkar'
+                  )
                 }
               />
             )}
@@ -4054,7 +4550,12 @@ export function Phase1PhoneSimulator({
                   <button
                     key={nav.id}
                     type="button"
-                    onClick={() => setActiveScreen(nav.id)}
+                    onClick={() => {
+                      setActiveScreen(nav.id);
+                      if (nav.id === 'mushaf') {
+                        setShowSurahPickerModal(true);
+                      }
+                    }}
                     className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition ${
                       active ? palette.accent : palette.muted
                     }`}
@@ -4085,7 +4586,7 @@ export function Phase1PhoneSimulator({
                 <h2 className="text-base font-bold text-emerald-400">
                   {isDesktopApp
                     ? 'رفيق القرآن الكريم'
-                    : 'التنقل السريع داخل محاكي رفيق القرآن (الإصدار النهائي v2.6.5)'}
+                    : 'التنقل السريع داخل محاكي رفيق القرآن (الإصدار النهائي v2.6.6)'}
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
                   {isDesktopApp
@@ -4121,7 +4622,12 @@ export function Phase1PhoneSimulator({
                 <button
                   key={shortcut.id}
                   type="button"
-                  onClick={() => setActiveScreen(shortcut.id)}
+                  onClick={() => {
+                    setActiveScreen(shortcut.id);
+                    if (shortcut.id === 'mushaf') {
+                      setShowSurahPickerModal(true);
+                    }
+                  }}
                   className={`p-2.5 rounded-xl border text-right flex items-center gap-2.5 text-xs font-semibold transition ${
                     active
                       ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300'
@@ -4139,7 +4645,7 @@ export function Phase1PhoneSimulator({
         {!isDesktopApp && (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
             <h3 className="text-sm font-bold text-emerald-300">
-              تحديثات الإصدار الجديد (v2.6.5)
+              تحديثات الإصدار الجديد (v2.6.6)
             </h3>
             <ul className="space-y-2 text-xs text-slate-300 leading-6 list-disc list-inside">
               <li>

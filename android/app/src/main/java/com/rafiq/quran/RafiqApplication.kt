@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import android.os.Bundle
+import com.rafiq.quran.adhkar.AdhkarReminderReceiver
 import com.rafiq.quran.khatmah.KhatmahReminderReceiver
 import com.rafiq.quran.prayer.AdhanScheduler
 import com.rafiq.quran.prayer.NextPrayerNotificationService
@@ -21,6 +22,7 @@ class RafiqApplication : Application() {
         runCatching { NextPrayerNotificationService.ensureChannel(this) }
         runCatching { PrayerAlarmReceiver.ensureHeadsUpChannel(this) }
         runCatching { KhatmahReminderReceiver.ensureChannel(this) }
+        runCatching { AdhkarReminderReceiver.ensureChannel(this) }
         runCatching { AdhanScheduler.enqueuePeriodicRescheduleWorker(this) }
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

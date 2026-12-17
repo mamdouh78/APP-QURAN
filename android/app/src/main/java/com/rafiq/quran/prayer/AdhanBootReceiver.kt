@@ -3,6 +3,7 @@ package com.rafiq.quran.prayer
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.rafiq.quran.adhkar.AdhkarReminderScheduler
 import com.rafiq.quran.data.preferences.AppPreferencesDataStore
 import com.rafiq.quran.data.preferences.PrayerPreferencesDataStore
 import com.rafiq.quran.khatmah.KhatmahReminderScheduler
@@ -27,6 +28,9 @@ class AdhanBootReceiver : BroadcastReceiver() {
 
     @Inject
     lateinit var khatmahScheduler: KhatmahReminderScheduler
+
+    @Inject
+    lateinit var adhkarScheduler: AdhkarReminderScheduler
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
@@ -57,6 +61,9 @@ class AdhanBootReceiver : BroadcastReceiver() {
                             khatmahPlan.reminderDays
                         )
                     }
+
+                    val adhkarConfig = appPreferences.adhkarReminderFlow.first()
+                    adhkarScheduler.syncSchedules(adhkarConfig)
                 } finally {
                     pendingResult.finish()
                 }

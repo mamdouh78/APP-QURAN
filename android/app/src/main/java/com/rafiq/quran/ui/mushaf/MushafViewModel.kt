@@ -15,6 +15,8 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.rafiq.quran.audio.QuranAudioService
 import com.rafiq.quran.data.db.BookmarkDao
 import com.rafiq.quran.data.db.MushafBookmarkEntity
+import com.rafiq.quran.adhkar.AdhkarReminderScheduler
+import com.rafiq.quran.data.model.AdhkarReminderConfig
 import com.rafiq.quran.data.model.AppThemeMode
 import com.rafiq.quran.data.model.Ayah
 import com.rafiq.quran.data.model.AyahTafsir
@@ -152,6 +154,7 @@ class MushafViewModel @Inject constructor(
     private val tafsirDownloadManager: TafsirDownloadManager,
     private val ambientLightMonitor: AmbientLightMonitor,
     private val khatmahReminderScheduler: KhatmahReminderScheduler,
+    private val adhkarReminderScheduler: AdhkarReminderScheduler,
     private val bookmarkDao: BookmarkDao
 ) : ViewModel() {
 
@@ -187,6 +190,13 @@ class MushafViewModel @Inject constructor(
     private val allSurahDirectory = repository.getSurahDirectory()
     private val allQaris = repository.getQaris()
     private val allTafsirBooks = repository.getTafsirBooks()
+
+    val adhkarReminderConfig: StateFlow<AdhkarReminderConfig> =
+        preferencesDataStore.adhkarReminderFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = AdhkarReminderConfig()
+        )
 
     val uiState: StateFlow<MushafUiState> = combine(
         _currentPage,
@@ -921,6 +931,24 @@ class MushafViewModel @Inject constructor(
         val state = uiState.value
         khatmahReminderScheduler.triggerImmediateTestReminder(state.khatmahPlan, state.currentPage)
         _statusMessage.value = "تم إرسال تنبيه الختمة اليومي"
+    }
+
+    fun updateAdhkarReminderConfig(config: AdhkarReminderConfig) {
+        viewModelScope.launch {
+            preferencesDataStore.setAdhkarReminderConfig(config)
+            adhkarReminderScheduler.syncSchedules(config)
+            _statusMessage.value = "تم حفظ وجدولة تنبيهات أذكار الصباح والمساء بنجاح"
+        }
+    }
+
+    fun testMorningAdhkarNotification() {
+        adhkarReminderScheduler.triggerImmediateTestNotification(isMorning = true)
+        _statusMessage.value = "تم إرسال إشعار أذكار الصباح التجريبي"
+    }
+
+    fun testEveningAdhkarNotification() {
+        adhkarReminderScheduler.triggerImmediateTestNotification(isMorning = false)
+        _statusMessage.value = "تم إرسال إشعار أذكار المساء التجريبي"
     }
 
     fun jumpToSurah(surahNumber: Int) {

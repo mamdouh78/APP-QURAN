@@ -1,0 +1,52 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:pathData="M0,0 H48 V48 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="24"
+                android:centerY="18"
+                android:gradientRadius="32"
+                android:startColor="#FAF2DC"
+                android:endColor="#DFCCA4" />
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#2E5A431E"
+        android:pathData="M11,39.5 A13,2.6 0 1,0 37,39.5 A13,2.6 0 1,0 11,39.5 Z" />
+    <path
+        android:strokeColor="#0B5D4E"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M11,16 C9.3,19.5 9.3,23.8 11,27.3 M37,16 C38.7,19.5 38.7,23.8 37,27.3" />
+    <path
+        android:fillColor="#0B5D4E"
+        android:pathData="M24,6.9 A2.6,2.6 0 1,1 23.99,6.9 Z" />
+    <path
+        android:fillColor="#074237"
+        android:pathData="M20.5,32 C20.5,35 22,36.8 24,36.8 C26,36.8 27.5,35 27.5,32 Z" />
+    <path
+        android:strokeColor="#8B5C0C"
+        android:strokeWidth="0.7"
+        android:pathData="M24,10.5 C18.2,10.5 14.2,15 14.2,20.5 L14.2,27.5 L11,31.8 L37,31.8 L33.8,27.5 L33.8,20.5 C33.8,15 29.8,10.5 24,10.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="15"
+                android:startY="10.5"
+                android:endX="33"
+                android:endY="31.8"
+                android:startColor="#FFF0B8"
+                android:endColor="#94620E" />
+        </aapt:attr>
+    </path>
+    <path
+        android:strokeColor="#FFF9DF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M18,19 C18,15.5 19.8,13.3 22,12.6" />
+</vector>

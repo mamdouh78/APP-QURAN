@@ -8,8 +8,6 @@ import {
   Copy,
   Menu,
   Mic,
-  Pause,
-  Play,
   Radio,
   Settings,
   Shuffle,
@@ -18,12 +16,14 @@ import {
   X,
 } from 'lucide-react';
 import { AppIcon } from './AppIcon';
+import { HomeSectionId, SectionArtwork } from './SectionArtwork';
 import {
   DAILY_AYAH_REFLECTIONS,
   getDailyAyahIndex,
   getRandomAyahIndex,
 } from '../utils/dailyAyahCatalog';
 import { getTodayDualDateInfo } from './MoreUsefulPanels';
+import { MUTASHABIHAT_GROUPS } from '../data/mutashabihatCatalog';
 import { AppColorTheme, PHONE_THEMES, PhoneTheme } from './SettingsPhoneTab';
 
 interface HomePhoneTabProps {
@@ -55,6 +55,10 @@ interface HomePhoneTabProps {
   onOpenCalendar: () => void;
   onOpenStats: () => void;
   onOpenAsma: () => void;
+  onOpenFavorites?: () => void;
+  onOpenMutashabihat?: () => void;
+  onOpenWirdReminder?: () => void;
+  onContinueWird?: () => void;
   onOpenAyahPage: (page: number) => void;
   onOpenSettings: () => void;
   onOpenDeveloperInfo?: () => void;
@@ -68,49 +72,16 @@ const FIVE_PRAYERS = [
   { id: 'isha', label: 'العشاء', time: '18:45', isNext: false },
 ] as const;
 
-function CardIslamicCorner({ strokeColor }: { strokeColor: string }) {
-  return (
-    <svg
-      viewBox="0 0 44 44"
-      className="pointer-events-none absolute top-1.5 left-1.5 w-8 h-8 opacity-40"
-      fill="none"
-      aria-hidden="true"
-    >
-      <circle cx="22" cy="22" r="15" stroke={strokeColor} strokeWidth="1" />
-      <rect
-        x="13"
-        y="13"
-        width="18"
-        height="18"
-        stroke={strokeColor}
-        strokeWidth="1"
-        transform="rotate(45 22 22)"
-      />
-      <rect x="13" y="13" width="18" height="18" stroke={strokeColor} strokeWidth="0.9" />
-    </svg>
-  );
-}
-
 export function HomePhoneTab({
   effectiveTheme,
   colorTheme = 'teal',
   onChangeTheme,
   savedSurahName,
-  savedAyah,
   savedPage,
-  khatmahPercent,
-  suggestedDailyPages,
-  todayRemainingPages,
   countdownText,
-  prayerCityLabel = 'القاهرة',
   nextPrayerName = 'الظهر',
   fivePrayers,
-  todayAdhkarCount,
-  tasbihTotalCount,
-  quickRadioTitle,
   quickRadioPlaying,
-  quickRadioStatus,
-  onToggleQuickRadio,
   onOpenMushaf,
   onOpenKhatmahPlan,
   onOpenPrayer,
@@ -120,6 +91,10 @@ export function HomePhoneTab({
   onOpenCalendar,
   onOpenStats,
   onOpenAsma,
+  onOpenFavorites,
+  onOpenMutashabihat,
+  onOpenWirdReminder,
+  onContinueWird,
   onOpenAyahPage,
   onOpenSettings,
   onOpenDeveloperInfo,
@@ -130,6 +105,9 @@ export function HomePhoneTab({
   const [ayahIndex, setAyahIndex] = useState<number>(defaultDailyIndex);
   const [copiedAyah, setCopiedAyah] = useState(false);
   const dailyAyah = DAILY_AYAH_REFLECTIONS[ayahIndex] ?? DAILY_AYAH_REFLECTIONS[0];
+  const prayerList = fivePrayers && fivePrayers.length === 5 ? fivePrayers : FIVE_PRAYERS;
+  const nextPrayerEntry = prayerList.find((p) => p.isNext) ?? prayerList[0];
+  const nextPrayerTime = nextPrayerEntry?.time ?? '--:--';
 
   const handleCopyDailyAyah = async () => {
     const textToCopy = `﴿${dailyAyah.ayah}﴾ — ${dailyAyah.surah}`;
@@ -356,236 +334,137 @@ export function HomePhoneTab({
             <Menu className="w-5 h-5" />
           </button>
         </div>
-      </header>
 
-      {/* البطاقات الأربع المرتبة من الأعلى للأسفل */}
-      <div className="p-3.5 space-y-3">
-        {/* ٢) بطاقة «الورد اليومي» */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={onOpenMushaf}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onOpenMushaf();
-            }
-          }}
-          className={`relative overflow-hidden rounded-2xl border ${themeTokens.goldBorder} ${themeTokens.cardBg} ${themeTokens.cardHover} p-3.5 cursor-pointer transition-colors space-y-2.5 text-right`}
-        >
-          <CardIslamicCorner strokeColor={themeTokens.goldStroke} />
-
-          <div className="relative flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <BookOpen className={`w-4 h-4 ${themeTokens.emeraldText}`} />
-              <span className={`text-sm font-bold ${themeTokens.textPrimary}`}>
-                الورد اليومي
-              </span>
-            </div>
-            <span className={`text-[11px] font-semibold tabular-nums ${themeTokens.goldText}`}>
-              {khatmahPercent}% ·{' '}
-              {todayRemainingPages === 0
-                ? 'ورد اليوم مكتمل'
-                : `متبقي ${todayRemainingPages} من ${suggestedDailyPages} ص`}
-            </span>
-          </div>
-
-          <div className={`w-full h-2 rounded-full ${themeTokens.trackBg} overflow-hidden`}>
-            <div
-              className={`h-full ${themeTokens.progressFill} transition-all duration-200`}
-              style={{ width: `${Math.max(3, khatmahPercent)}%` }}
-            />
-          </div>
-
-          <div className={`text-[11px] leading-5 tabular-nums ${themeTokens.textMuted}`}>
-            آخر آية / موضع: سورة {savedSurahName} · آية {savedAyah} · صفحة {savedPage} من ٦٠٤
-          </div>
-
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenMushaf();
-              }}
-              className={`flex-1 min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${themeTokens.emeraldBg}`}
-            >
-              <span>متابعة القراءة</span>
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenKhatmahPlan();
-              }}
-              aria-label="خطة الختمة اليومية"
-              className={`min-h-[40px] px-3 py-2 rounded-xl border ${themeTokens.goldBorder} text-[11px] font-semibold ${themeTokens.goldText} inline-flex items-center gap-1 whitespace-nowrap shrink-0`}
-            >
-              <CalendarDays className="w-3.5 h-3.5" />
-              <span>خطة الختمة</span>
-            </button>
-          </div>
-        </div>
-
-        {/* ٣) بطاقة «أوقات الصلاة» */}
+        {/* شريط ميعاد أقرب صلاة قادمة بجوار/أسفل التاريخ */}
         <button
           type="button"
           onClick={onOpenPrayer}
-          className={`relative w-full overflow-hidden rounded-2xl border ${themeTokens.goldBorder} ${themeTokens.cardBg} ${themeTokens.cardHover} p-3.5 text-right transition-colors space-y-2.5`}
+          className="relative z-10 mt-3 w-full rounded-xl bg-white/10 hover:bg-white/15 border border-[#D4AF37]/45 px-3 py-2 flex items-center justify-between gap-2 text-right transition-colors"
         >
-          <CardIslamicCorner strokeColor={themeTokens.goldStroke} />
-
-          <div className="relative flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 shrink-0">
-              <Compass className={`w-4 h-4 ${themeTokens.emeraldText}`} />
-              <span className={`text-sm font-bold ${themeTokens.textPrimary}`}>
-                أوقات الصلاة
-              </span>
-            </div>
-            <span className={`text-[11px] truncate ${themeTokens.textMuted}`}>{prayerCityLabel}</span>
-          </div>
-
-          <div className="grid grid-cols-5 gap-1">
-            {(fivePrayers && fivePrayers.length === 5 ? fivePrayers : FIVE_PRAYERS).map((prayer) => (
-              <div
-                key={prayer.id}
-                className={`rounded-xl border py-2 px-1 text-center ${
-                  prayer.isNext ? themeTokens.nextPrayerBox : themeTokens.prayerBox
-                }`}
-              >
-                <div
-                  className={`text-[10px] font-medium ${
-                    prayer.isNext ? themeTokens.emeraldText : themeTokens.textMuted
-                  }`}
-                >
-                  {prayer.label}
-                </div>
-                <div
-                  className={`text-[11px] font-bold tabular-nums mt-0.5 ${themeTokens.textPrimary}`}
-                >
-                  {prayer.time}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div
-            className={`pt-2 border-t ${themeTokens.divider} flex items-center justify-between text-[11px]`}
-          >
-            <span className={`font-semibold ${themeTokens.emeraldText}`}>
-              الصلاة القادمة: {nextPrayerName}
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <Compass className="w-4 h-4 text-[#E6C567] shrink-0" />
+            <span className={`text-xs font-bold truncate ${themeTokens.headerText}`}>
+              الصلاة القادمة: {nextPrayerName} · {nextPrayerTime}
             </span>
-            <span className={`font-bold tabular-nums ${themeTokens.goldText}`}>
-              متبقي {countdownText}
-            </span>
-          </div>
+          </span>
+          <span className="text-[11px] font-bold tabular-nums text-[#F4D57A] shrink-0">
+            متبقي {countdownText}
+          </span>
         </button>
+      </header>
 
-        {/* ٤) بطاقة «حصن المسلم» */}
-        <button
-          type="button"
-          onClick={onOpenAdhkar}
-          className={`relative w-full overflow-hidden rounded-2xl border ${themeTokens.goldBorder} ${themeTokens.cardBg} ${themeTokens.cardHover} p-3.5 text-right transition-colors space-y-1.5`}
-        >
-          <CardIslamicCorner strokeColor={themeTokens.goldStroke} />
-
-          <div className="relative flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Sparkles className={`w-4 h-4 ${themeTokens.emeraldText}`} />
-              <span className={`text-sm font-bold ${themeTokens.textPrimary}`}>
-                حصن المسلم
-              </span>
-            </div>
-            <span className={`text-[11px] font-bold tabular-nums ${themeTokens.goldText}`}>
-              قراءة اليوم: {todayAdhkarCount} ذكراً
+      {/* المحتوى الرئيسي: شبكة أيقونات الأقسام بأسمائها ثم بطاقة آية وتدبر اليوم فقط */}
+      <div className="p-3.5 space-y-3">
+        {/* شبكة أيقونات أقسام التطبيق بأسمائها ومحتواها */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-0.5">
+            <span className={`text-sm font-bold ${themeTokens.textPrimary}`}>
+              أقسام التطبيق
+            </span>
+            <span className={`text-[10.5px] font-semibold ${themeTokens.goldText}`}>
+              اضغط لفتح القسم مباشرة
             </span>
           </div>
-
-          <p className={`text-[11px] leading-5 ${themeTokens.textMuted}`}>
-            أذكار الصباح والمساء والأدعية الجامعة · ٣٥ ذكراً · إجمالي المسبحة {tasbihTotalCount}
-          </p>
-        </button>
-
-        {/* ٥) بطاقة «إذاعة القرآن» */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={onOpenRadio}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onOpenRadio();
-            }
-          }}
-          className={`relative w-full overflow-hidden rounded-2xl border ${themeTokens.goldBorder} ${themeTokens.cardBg} ${themeTokens.cardHover} p-3.5 text-right cursor-pointer transition-colors flex items-center justify-between gap-3`}
-        >
-          <CardIslamicCorner strokeColor={themeTokens.goldStroke} />
-
-          <div className="relative min-w-0 space-y-1">
-            <div className="flex items-center gap-2">
-              <Radio className={`w-4 h-4 ${themeTokens.emeraldText}`} />
-              <span className={`text-sm font-bold ${themeTokens.textPrimary}`}>
-                إذاعة القرآن
-              </span>
-            </div>
-            <div className={`text-xs font-semibold truncate ${themeTokens.textPrimary}`}>
-              {quickRadioTitle}
-            </div>
-            <div className={`text-[11px] ${themeTokens.textMuted}`}>
-              {quickRadioStatus ??
-                (quickRadioPlaying
-                  ? 'يعمل الآن · بث مباشر متواصل'
-                  : 'اضغط للتشغيل السريع أو فتح المحطات')}
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleQuickRadio();
-            }}
-            aria-label={quickRadioPlaying ? 'إيقاف البث' : 'تشغيل البث'}
-            className={`relative z-10 min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-colors shrink-0 ${themeTokens.emeraldBg}`}
-          >
-            {quickRadioPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-          </button>
-        </div>
-
-        {/* ٦) أزرار الوصول السريع للأدوات الأكثر استخداماً */}
-        <div className="space-y-1.5 pt-0.5">
-          <div className={`text-[11px] font-bold px-0.5 ${themeTokens.textMuted}`}>
-            وصول سريع
-          </div>
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-3 gap-2">
             {(
               [
-                { label: 'التسميع', icon: Mic, onClick: onOpenRecitation },
-                { label: 'التقويم', icon: CalendarDays, onClick: onOpenCalendar },
-                { label: 'الإحصائيات', icon: TrendingUp, onClick: onOpenStats },
-                { label: 'أسماء الله', icon: Sparkles, onClick: onOpenAsma },
+                {
+                  title: 'المصحف الشريف',
+                  subtitle: 'القراءة والتفسير',
+                  artworkId: 'mushaf' as HomeSectionId,
+                  onClick: onOpenMushaf,
+                },
+                {
+                  title: 'التسميع الصوتي',
+                  subtitle: 'اختبار الحفظ',
+                  artworkId: 'recitation' as HomeSectionId,
+                  onClick: onOpenRecitation,
+                },
+                {
+                  title: 'أوقات الصلاة',
+                  subtitle: 'الأذان والقبلة',
+                  artworkId: 'prayer' as HomeSectionId,
+                  onClick: onOpenPrayer,
+                },
+                {
+                  title: 'حصن المسلم',
+                  subtitle: 'الأذكار والمسبحة',
+                  artworkId: 'adhkar' as HomeSectionId,
+                  onClick: onOpenAdhkar,
+                },
+                {
+                  title: 'إذاعة القرآن',
+                  subtitle: quickRadioPlaying ? 'يعمل الآن' : 'البث والتلاوات',
+                  artworkId: 'radio' as HomeSectionId,
+                  onClick: onOpenRadio,
+                },
+                {
+                  title: 'الورد اليومي',
+                  subtitle: `أكمل ص ${savedPage} · ${savedSurahName}`,
+                  artworkId: 'reminder' as HomeSectionId,
+                  onClick: onContinueWird ?? onOpenWirdReminder ?? onOpenKhatmahPlan,
+                },
+                {
+                  title: 'متشابهات القرآن',
+                  subtitle: `${String(MUTASHABIHAT_GROUPS.length).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)] ?? d)} موضوعاً موثقاً`,
+                  artworkId: 'mutashabihat' as HomeSectionId,
+                  onClick: onOpenMutashabihat ?? onOpenMushaf,
+                },
+                {
+                  title: 'أسماء الله الحسنى',
+                  subtitle: 'الشرح والدلالة',
+                  artworkId: 'asma' as HomeSectionId,
+                  onClick: onOpenAsma,
+                },
+                {
+                  title: 'التقويم الهجري',
+                  subtitle: 'المناسبات الدينية',
+                  artworkId: 'calendar' as HomeSectionId,
+                  onClick: onOpenCalendar,
+                },
+                {
+                  title: 'إحصائيات الختمة',
+                  subtitle: 'الورد والمنجز',
+                  artworkId: 'stats' as HomeSectionId,
+                  onClick: onOpenStats,
+                },
+                {
+                  title: 'المكتبة والكتب',
+                  subtitle: 'الكتب والمفضلة',
+                  artworkId: 'books' as HomeSectionId,
+                  onClick: onOpenFavorites ?? onOpenMushaf,
+                },
+                {
+                  title: 'الإعدادات',
+                  subtitle: 'المظهر والصوت',
+                  artworkId: 'settings' as HomeSectionId,
+                  onClick: onOpenSettings,
+                },
               ] as const
-            ).map((shortcut) => {
-              const Icon = shortcut.icon;
-              return (
-                <button
-                  key={shortcut.label}
-                  type="button"
-                  onClick={shortcut.onClick}
-                  className={`min-h-[58px] rounded-xl border ${themeTokens.goldBorder} ${themeTokens.cardBg} ${themeTokens.cardHover} px-1 py-2 flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition-colors`}
+            ).map((tile) => (
+              <button
+                key={tile.title}
+                type="button"
+                onClick={tile.onClick}
+                className={`rounded-2xl border ${themeTokens.goldBorder} ${themeTokens.cardBg} ${themeTokens.cardHover} px-1.5 py-2.5 flex flex-col items-center justify-center gap-1.5 text-center transition-colors group`}
+              >
+                <div
+                  className={`w-[52px] h-[52px] rounded-full border ${themeTokens.goldBorder} overflow-hidden flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform`}
                 >
-                  <Icon className={`w-4 h-4 ${themeTokens.emeraldText}`} />
-                  <span className={`whitespace-nowrap ${themeTokens.textPrimary}`}>
-                    {shortcut.label}
+                  <SectionArtwork id={tile.artworkId} className="w-[52px] h-[52px]" />
+                </div>
+                <span className={`text-[11px] font-bold leading-tight truncate w-full ${themeTokens.textPrimary}`}>
+                  {tile.title}
+                </span>
+                  <span className={`text-[9.5px] leading-tight truncate w-full ${themeTokens.textMuted}`}>
+                    {tile.subtitle}
                   </span>
-                </button>
-              );
-            })}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* ٧) بطاقة «آية وتدبر اليوم» */}
+        {/* ٢) بطاقة «آية وتدبر اليوم» فقط أسفل الأيقونات */}
         <div
           className={`relative overflow-hidden rounded-2xl border ${themeTokens.goldBorder} ${themeTokens.cardBg} p-3.5 space-y-2 text-right`}
         >

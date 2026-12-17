@@ -1,6 +1,7 @@
 package com.rafiq.quran
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Build
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rafiq.quran.adhkar.AdhkarReminderReceiver
 import com.rafiq.quran.data.preferences.AppPreferencesDataStore
 import com.rafiq.quran.data.preferences.PrayerPreferencesDataStore
 import com.rafiq.quran.prayer.AdhanPlaybackService
@@ -89,10 +91,19 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var ambientLightMonitor: AmbientLightMonitor
 
+    private var pendingNavTargetState = mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingNavTargetState.value = intent.getStringExtra(AdhkarReminderReceiver.EXTRA_NAV_TARGET)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_MUSIC
         enableEdgeToEdge()
+        pendingNavTargetState.value = intent?.getStringExtra(AdhkarReminderReceiver.EXTRA_NAV_TARGET)
 
         val neededPermissions = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -174,8 +185,13 @@ class MainActivity : ComponentActivity() {
                     fontChoice = userPrefs.fontChoice,
                     autoNightDarkOverride = autoNightActive
                 ) {
+                    val pendingNavTarget by pendingNavTargetState
+
                     Box(modifier = Modifier.fillMaxSize()) {
-                        RafiqNavHost()
+                        RafiqNavHost(
+                            pendingNavTarget = pendingNavTarget,
+                            onPendingNavTargetConsumed = { pendingNavTargetState.value = null }
+                        )
 
                         // إشعار الأذان المنفرد عند بقاء التطبيق مفتوحاً — يغلق الأذان فقط عند الضغط ولا يغلق التطبيق
                         AnimatedVisibility(

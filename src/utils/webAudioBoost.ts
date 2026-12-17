@@ -45,7 +45,7 @@ export function prepareAudioForLoudPlayback(
 
   try {
     const existing = attachedElements.get(audio);
-    const targetGain = profile === 'adhan' ? 3.2 : 2.7;
+    const targetGain = profile === 'adhan' ? 1.25 : 1.15;
 
     if (existing) {
       existing.profile = profile;
@@ -68,22 +68,37 @@ export function prepareAudioForLoudPlayback(
     }
 
     const source = ctx.createMediaElementSource(audio);
-    const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -6;
-    compressor.knee.value = 8;
-    compressor.ratio.value = 10;
-    compressor.attack.value = 0.002;
-    compressor.release.value = 0.08;
+
+    // تنقية الترددات المنخفضة جداً والهمهمة مع تنعيم الخروشة الرقمية في التسجيلات المضغوطة
+    const highpass = ctx.createBiquadFilter();
+    highpass.type = 'highpass';
+    highpass.frequency.value = 75;
+    highpass.Q.value = 0.7;
+
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = profile === 'adhan' ? 11500 : 14500;
+    lowpass.Q.value = 0.7;
 
     const gainNode = ctx.createGain();
     gainNode.gain.value = targetGain;
 
-    source.connect(gainNode);
-    gainNode.connect(compressor);
-    compressor.connect(ctx.destination);
+    // محدّد قمم حقيقي لمنع أي تشويش أو تكسير في الصوت فوق -1.5 dBFS
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -1.5;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.18;
+
+    source.connect(highpass);
+    highpass.connect(lowpass);
+    lowpass.connect(gainNode);
+    gainNode.connect(limiter);
+    limiter.connect(ctx.destination);
 
     attachedElements.set(audio, { gainNode, profile });
   } catch {
-    // إذا تعذر Web Audio لسبب ما يبقى عنصر الصوت يعمل بأقصى مستوى افتراضي 1.0
+    // إذا تعذر Web Audio لسبب ما يبقى عنصر الصوت يعمل بالمستوى الطبيعي النقي
   }
 }

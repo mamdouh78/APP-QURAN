@@ -35,6 +35,7 @@ export function MutashabihatPhoneTab({
   const [expandedId, setExpandedId] = useState<string | null>(
     MUTASHABIHAT_GROUPS[0]?.id ?? null
   );
+  const [visibleCount, setVisibleCount] = useState<number>(40);
 
   const filteredGroups: MutashabihGroup[] = useMemo(() => {
     const q = normalizeArabicForSearch(query);
@@ -83,7 +84,10 @@ export function MutashabihatPhoneTab({
         <input
           type="text"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setVisibleCount(40);
+          }}
           placeholder="ابحث باسم السورة أو كلمة من الآية المتشابهة..."
           className="w-full pr-8 pl-3 py-2 text-xs rounded-xl border border-[#C9A243]/35 bg-black/5 dark:bg-white/5 focus:outline-none"
         />
@@ -97,7 +101,10 @@ export function MutashabihatPhoneTab({
             <button
               key={cat}
               type="button"
-              onClick={() => setSelectedCategory(cat)}
+              onClick={() => {
+                setSelectedCategory(cat);
+                setVisibleCount(40);
+              }}
               className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap shrink-0 transition-colors ${
                 active ? palette.chipActive : palette.chipIdle
               }`}
@@ -118,78 +125,89 @@ export function MutashabihatPhoneTab({
             </div>
           </div>
         ) : (
-          filteredGroups.map((group) => {
-            const isExpanded = expandedId === group.id;
-            return (
-              <div
-                key={group.id}
-                className={`rounded-2xl border overflow-hidden ${palette.card}`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setExpandedId(isExpanded ? null : group.id)}
-                  className="w-full p-3 text-right flex items-start justify-between gap-2 hover:bg-black/[0.03] dark:hover:bg-white/[0.03] transition-colors"
+          <>
+            {filteredGroups.slice(0, visibleCount).map((group) => {
+              const isExpanded = expandedId === group.id;
+              return (
+                <div
+                  key={group.id}
+                  className={`rounded-2xl border overflow-hidden ${palette.card}`}
                 >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className={`text-[9px] font-bold px-2 py-0.5 rounded-md bg-teal-700/10 dark:bg-teal-400/15 ${palette.accent}`}>
-                        {group.categoryAr}
-                      </span>
-                      <span className={`text-[9px] font-bold tabular-nums ${palette.muted}`}>
-                        {toArabicDigits(group.verses.length)} مواضع
-                      </span>
-                    </div>
-                    <div className="text-xs font-bold leading-5">{group.titleAr}</div>
-                  </div>
-                  {isExpanded ? (
-                    <ChevronDown className={`w-4 h-4 shrink-0 mt-1 ${palette.muted}`} />
-                  ) : (
-                    <ChevronLeft className={`w-4 h-4 shrink-0 mt-1 ${palette.muted}`} />
-                  )}
-                </button>
-
-                {isExpanded && (
-                  <div className="px-3 pb-3 pt-1 border-t border-[#C9A243]/20 space-y-2.5">
-                    {/* ضابط الحفظ */}
-                    <div className="rounded-xl bg-[#C9A243]/12 border border-[#C9A243]/30 p-2.5 space-y-1">
-                      <div className={`flex items-center gap-1 text-[10px] font-bold ${palette.accent}`}>
-                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                        <span>ضابط التفريق والحفظ</span>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedId(isExpanded ? null : group.id)}
+                    className="w-full p-3 text-right flex items-start justify-between gap-2 hover:bg-black/[0.03] dark:hover:bg-white/[0.03] transition-colors"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className={`text-[9px] font-bold px-2 py-0.5 rounded-md bg-teal-700/10 dark:bg-teal-400/15 ${palette.accent}`}>
+                          {group.categoryAr}
+                        </span>
+                        <span className={`text-[9px] font-bold tabular-nums ${palette.muted}`}>
+                          {toArabicDigits(group.verses.length)} مواضع
+                        </span>
                       </div>
-                      <p className="text-[11px] leading-5 opacity-90">{group.hintAr}</p>
+                      <div className="text-xs font-bold leading-5">{group.titleAr}</div>
                     </div>
+                    {isExpanded ? (
+                      <ChevronDown className={`w-4 h-4 shrink-0 mt-1 ${palette.muted}`} />
+                    ) : (
+                      <ChevronLeft className={`w-4 h-4 shrink-0 mt-1 ${palette.muted}`} />
+                    )}
+                  </button>
 
-                    {/* الآيات المتشابهة بالرسم العثماني */}
-                    <div className="space-y-2">
-                      {group.verses.map((v) => (
-                        <div
-                          key={`${group.id}_${v.surahNumber}_${v.ayahNumber}`}
-                          className="rounded-xl border border-black/10 dark:border-white/10 bg-black/[0.025] dark:bg-white/[0.03] p-2.5 space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className={`text-[10px] font-bold ${palette.accent}`}>
-                              سورة {v.surahNameAr} · آية {toArabicDigits(v.ayahNumber)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => onOpenVersePage(v.page)}
-                              className={`px-2 py-1 rounded-lg text-[10px] font-bold text-white inline-flex items-center gap-1 ${palette.primaryBg} hover:opacity-90`}
-                            >
-                              <BookOpen className="w-3 h-3" />
-                              <span>المصحف · ص {toArabicDigits(v.page)}</span>
-                            </button>
-                          </div>
-                          <p className="font-uthmani text-sm leading-7 text-right">
-                            {v.textUthmani}
-                          </p>
+                  {isExpanded && (
+                    <div className="px-3 pb-3 pt-1 border-t border-[#C9A243]/20 space-y-2.5">
+                      {/* ضابط الحفظ */}
+                      <div className="rounded-xl bg-[#C9A243]/12 border border-[#C9A243]/30 p-2.5 space-y-1">
+                        <div className={`flex items-center gap-1 text-[10px] font-bold ${palette.accent}`}>
+                          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                          <span>ضابط التفريق والحفظ</span>
                         </div>
-                      ))}
+                        <p className="text-[11px] leading-5 opacity-90">{group.hintAr}</p>
+                      </div>
+
+                      {/* الآيات المتشابهة بالرسم العثماني */}
+                      <div className="space-y-2">
+                        {group.verses.map((v) => (
+                          <div
+                            key={`${group.id}_${v.surahNumber}_${v.ayahNumber}`}
+                            className="rounded-xl border border-black/10 dark:border-white/10 bg-black/[0.025] dark:bg-white/[0.03] p-2.5 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={`text-[10px] font-bold ${palette.accent}`}>
+                                سورة {v.surahNameAr} · آية {toArabicDigits(v.ayahNumber)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onOpenVersePage(v.page)}
+                                className={`px-2 py-1 rounded-lg text-[10px] font-bold text-white inline-flex items-center gap-1 ${palette.primaryBg} hover:opacity-90`}
+                              >
+                                <BookOpen className="w-3 h-3" />
+                                <span>المصحف · ص {toArabicDigits(v.page)}</span>
+                              </button>
+                            </div>
+                            <p className="font-uthmani text-sm leading-7 text-right">
+                              {v.textUthmani}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
-              </div>
-            );
-          })
+                  )}
+                </div>
+              );
+            })}
+            {filteredGroups.length > visibleCount && (
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + 40)}
+                className={`w-full py-2.5 rounded-xl border border-[#C9A243]/40 text-xs font-bold ${palette.accent} hover:bg-[#C9A243]/10 transition-colors`}
+              >
+                عرض المزيد (متبقي {toArabicDigits(filteredGroups.length - visibleCount)} موضوعاً)
+              </button>
+            )}
+          </>
         )}
       </div>
     </div>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   BellRing,
@@ -9,11 +9,13 @@ import {
   Compass,
   GitCompareArrows,
   Heart,
+  Moon,
   Plus,
   RotateCcw,
   Search,
   Settings,
   Sparkles,
+  Sun,
   TrendingUp,
 } from 'lucide-react';
 
@@ -241,10 +243,10 @@ export function MoreMenuHub({
           : []),
         {
           id: 'wird-reminder' as const,
-          title: 'تذكير الورد اليومي',
+          title: 'تذكير الورد اليومي والأذكار',
           subtitle:
             wirdReminderSummary ??
-            'توقيت التنبيه، نص الرسالة المخصصة، وأيام الأسبوع المفضلة',
+            'ضبط الساعة والدقيقة للورد اليومي وتنبيهات أذكار الصباح والمساء',
           icon: BellRing,
           onClick: () => onSelectSection('wird-reminder'),
         },
@@ -916,6 +918,172 @@ const WIRD_TIME_PRESETS: Array<{ time: string; label: string }> = [
   { time: '22:00', label: 'قبل النوم' },
 ];
 
+const MORNING_ADHKAR_PRESETS: Array<{ time: string; label: string }> = [
+  { time: '05:00', label: '5:00 ص' },
+  { time: '06:00', label: '6:00 ص' },
+  { time: '07:30', label: '7:30 ص' },
+];
+
+const EVENING_ADHKAR_PRESETS: Array<{ time: string; label: string }> = [
+  { time: '16:00', label: '4:00 م' },
+  { time: '17:00', label: '5:00 م' },
+  { time: '18:30', label: '6:30 م' },
+];
+
+function normalizeAsciiDigitsWeb(raw: string): string {
+  return raw
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[^0-9]/g, '');
+}
+
+function parseHhMm(hhmm: string, fallbackH = 20, fallbackM = 0): { hour24: number; minute: number } {
+  const [hRaw, mRaw] = hhmm.split(':').map(Number);
+  const hour24 = Number.isFinite(hRaw) && hRaw >= 0 && hRaw <= 23 ? hRaw : fallbackH;
+  const minute = Number.isFinite(mRaw) && mRaw >= 0 && mRaw <= 59 ? mRaw : fallbackM;
+  return { hour24, minute };
+}
+
+function toHhMm(hour24: number, minute: number): string {
+  const h = Math.max(0, Math.min(23, Math.trunc(hour24)));
+  const m = Math.max(0, Math.min(59, Math.trunc(minute)));
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function ManualTimeHourMinuteInput({
+  palette,
+  valueHhMm,
+  onChangeHhMm,
+  showStepButtons = false,
+}: {
+  palette: PhonePalette;
+  valueHhMm: string;
+  onChangeHhMm: (next: string) => void;
+  showStepButtons?: boolean;
+}) {
+  const { hour24, minute } = parseHhMm(valueHhMm);
+  const isPm = hour24 >= 12;
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+
+  const [hourText, setHourText] = useState(String(hour12));
+  const [minuteText, setMinuteText] = useState(String(minute).padStart(2, '0'));
+
+  useEffect(() => {
+    setHourText(String(hour12));
+    setMinuteText(String(minute).padStart(2, '0'));
+  }, [hour12, minute]);
+
+  const handleHourInput = (raw: string) => {
+    const clean = normalizeAsciiDigitsWeb(raw).slice(0, 2);
+    setHourText(clean);
+    if (!clean) return;
+    const parsed = Number.parseInt(clean, 10);
+    if (!Number.isFinite(parsed)) return;
+    let next24 = hour24;
+    if (parsed >= 13 && parsed <= 23) {
+      next24 = parsed;
+    } else if (parsed === 0) {
+      next24 = 0;
+    } else if (parsed >= 1 && parsed <= 12) {
+      const base = parsed % 12;
+      next24 = isPm ? base + 12 : base;
+    } else {
+      return;
+    }
+    onChangeHhMm(toHhMm(next24, minute));
+  };
+
+  const handleMinuteInput = (raw: string) => {
+    const clean = normalizeAsciiDigitsWeb(raw).slice(0, 2);
+    setMinuteText(clean);
+    if (!clean) return;
+    const parsed = Number.parseInt(clean, 10);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 59) return;
+    onChangeHhMm(toHhMm(hour24, parsed));
+  };
+
+  const stepMinutes = (delta: number) => {
+    const total = ((hour24 * 60 + minute + delta) % 1440 + 1440) % 1440;
+    onChangeHhMm(toHhMm(Math.floor(total / 60), total % 60));
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-12 gap-1.5 items-end" dir="rtl">
+        <label className="col-span-4 space-y-1">
+          <span className={`block text-[10px] font-semibold ${palette.muted}`}>الساعة</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            maxLength={2}
+            value={hourText}
+            onChange={(e) => handleHourInput(e.target.value)}
+            onBlur={() => setHourText(String(hour12))}
+            placeholder="1-12"
+            className="w-full min-h-[40px] px-2.5 rounded-xl border border-[#C9A243]/35 bg-black/5 dark:bg-white/5 text-center text-sm font-bold tabular-nums focus:outline-none focus:border-teal-600"
+          />
+        </label>
+
+        <div className="col-span-1 text-center pb-2 font-bold text-base opacity-70">:</div>
+
+        <label className="col-span-4 space-y-1">
+          <span className={`block text-[10px] font-semibold ${palette.muted}`}>الدقيقة</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            maxLength={2}
+            value={minuteText}
+            onChange={(e) => handleMinuteInput(e.target.value)}
+            onBlur={() => setMinuteText(String(minute).padStart(2, '0'))}
+            placeholder="00-59"
+            className="w-full min-h-[40px] px-2.5 rounded-xl border border-[#C9A243]/35 bg-black/5 dark:bg-white/5 text-center text-sm font-bold tabular-nums focus:outline-none focus:border-teal-600"
+          />
+        </label>
+
+        <div className="col-span-3 grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            onClick={() => onChangeHhMm(toHhMm(hour12 % 12, minute))}
+            className={`min-h-[40px] rounded-xl text-[11px] font-bold transition-colors ${
+              !isPm ? palette.chipActive : palette.chipIdle
+            }`}
+          >
+            ص
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeHhMm(toHhMm((hour12 % 12) + 12, minute))}
+            className={`min-h-[40px] rounded-xl text-[11px] font-bold transition-colors ${
+              isPm ? palette.chipActive : palette.chipIdle
+            }`}
+          >
+            م
+          </button>
+        </div>
+      </div>
+
+      {showStepButtons && (
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => stepMinutes(-15)}
+            className={`min-h-[34px] rounded-xl text-[11px] font-semibold ${palette.chipIdle}`}
+          >
+            -15 دقيقة
+          </button>
+          <button
+            type="button"
+            onClick={() => stepMinutes(15)}
+            className={`min-h-[34px] rounded-xl text-[11px] font-semibold ${palette.chipIdle}`}
+          >
+            +15 دقيقة
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WirdReminderSettingsPhoneTab({
   palette,
   enabled,
@@ -928,6 +1096,16 @@ export function WirdReminderSettingsPhoneTab({
   onChangeMessage,
   onChangeDays,
   onTestReminder,
+  morningAdhkarEnabled,
+  morningAdhkarTime,
+  eveningAdhkarEnabled,
+  eveningAdhkarTime,
+  onToggleMorningAdhkar,
+  onChangeMorningAdhkarTime,
+  onTestMorningAdhkar,
+  onToggleEveningAdhkar,
+  onChangeEveningAdhkarTime,
+  onTestEveningAdhkar,
 }: {
   palette: PhonePalette;
   enabled: boolean;
@@ -940,6 +1118,16 @@ export function WirdReminderSettingsPhoneTab({
   onChangeMessage: (message: string) => void;
   onChangeDays: (days: number[]) => void;
   onTestReminder: () => void;
+  morningAdhkarEnabled: boolean;
+  morningAdhkarTime: string;
+  eveningAdhkarEnabled: boolean;
+  eveningAdhkarTime: string;
+  onToggleMorningAdhkar: (enabled: boolean) => void;
+  onChangeMorningAdhkarTime: (time: string) => void;
+  onTestMorningAdhkar: () => void;
+  onToggleEveningAdhkar: (enabled: boolean) => void;
+  onChangeEveningAdhkarTime: (time: string) => void;
+  onTestEveningAdhkar: () => void;
 }) {
   const toggleDay = (jsDay: number) => {
     const exists = reminderDays.includes(jsDay);
@@ -997,25 +1185,23 @@ export function WirdReminderSettingsPhoneTab({
         </label>
       </div>
 
-      {/* توقيت الإشعار اليومي */}
+      {/* توقيت الإشعار اليومي بالساعة والدقيقة */}
       <div className={`rounded-2xl border p-3.5 space-y-2.5 ${palette.card}`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-bold">
             <Clock className={`w-4 h-4 ${palette.accent}`} />
-            <span>توقيت التذكير</span>
+            <span>توقيت الورد (اكتب الساعة والدقيقة)</span>
           </div>
           <span className={`text-[11px] font-bold tabular-nums ${palette.accent}`}>
             {formatTimeDisplay(reminderTime)}
           </span>
         </div>
 
-        <input
-          type="time"
-          value={reminderTime}
-          onChange={(e) => {
-            if (e.target.value) onChangeTime(e.target.value);
-          }}
-          className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#C9A243]/35 bg-black/5 dark:bg-white/5 text-xs font-code tabular-nums"
+        <ManualTimeHourMinuteInput
+          palette={palette}
+          valueHhMm={reminderTime}
+          onChangeHhMm={onChangeTime}
+          showStepButtons
         />
 
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -1150,9 +1336,9 @@ export function WirdReminderSettingsPhoneTab({
         </div>
       </div>
 
-      {/* معاينة الإشعار وتجربته */}
+      {/* معاينة الإشعار وتجربته للورد */}
       <div className={`rounded-2xl border p-3.5 space-y-2.5 ${palette.card}`}>
-        <div className={`text-[11px] font-bold ${palette.accent}`}>معاينة الإشعار اليومي</div>
+        <div className={`text-[11px] font-bold ${palette.accent}`}>معاينة إشعار الورد اليومي</div>
         <div className="rounded-xl bg-black/5 dark:bg-white/5 p-3 space-y-1">
           <div className="flex items-center justify-between text-[11px] font-bold">
             <span>تذكير الورد اليومي · {suggestedDailyPages} صفحة</span>
@@ -1163,10 +1349,126 @@ export function WirdReminderSettingsPhoneTab({
         <button
           type="button"
           onClick={onTestReminder}
-          className={`w-full min-h-[44px] rounded-xl ${palette.primaryBg} text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:opacity-90`}
+          className={`w-full min-h-[42px] rounded-xl ${palette.primaryBg} text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:opacity-90`}
         >
           <Bell className="w-4 h-4" />
           <span>تجربة تنبيه الورد الآن</span>
+        </button>
+      </div>
+
+      {/* تنبيه أذكار الصباح */}
+      <div className={`rounded-2xl border p-3.5 space-y-2.5 ${palette.card}`}>
+        <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+              <Sun className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold">تنبيه أذكار الصباح</div>
+              <div className={`text-[10px] truncate ${palette.muted}`}>
+                {morningAdhkarEnabled
+                  ? `موعد الإشعار يومياً: ${formatTimeDisplay(morningAdhkarTime)}`
+                  : 'مطفأ — فعّله ليصلك إشعار أذكار الصباح'}
+              </div>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={morningAdhkarEnabled}
+            onChange={(e) => onToggleMorningAdhkar(e.target.checked)}
+            className="w-4 h-4 accent-teal-700 shrink-0"
+          />
+        </label>
+
+        <ManualTimeHourMinuteInput
+          palette={palette}
+          valueHhMm={morningAdhkarTime}
+          onChangeHhMm={onChangeMorningAdhkarTime}
+        />
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {MORNING_ADHKAR_PRESETS.map((preset) => (
+            <button
+              key={preset.time}
+              type="button"
+              onClick={() => {
+                onChangeMorningAdhkarTime(preset.time);
+                if (!morningAdhkarEnabled) onToggleMorningAdhkar(true);
+              }}
+              className={`min-h-[32px] px-2.5 py-1 rounded-xl text-[10px] font-semibold whitespace-nowrap shrink-0 ${
+                morningAdhkarTime === preset.time ? palette.chipActive : palette.chipIdle
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={onTestMorningAdhkar}
+          className={`w-full min-h-[38px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 ${palette.chipIdle}`}
+        >
+          <Bell className="w-3.5 h-3.5" />
+          <span>تجربة إشعار أذكار الصباح</span>
+        </button>
+      </div>
+
+      {/* تنبيه أذكار المساء */}
+      <div className={`rounded-2xl border p-3.5 space-y-2.5 ${palette.card}`}>
+        <label className="flex items-center justify-between gap-2 cursor-pointer">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-teal-700/10 dark:bg-teal-400/15 flex items-center justify-center shrink-0">
+              <Moon className={`w-4 h-4 ${palette.accent}`} />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold">تنبيه أذكار المساء</div>
+              <div className={`text-[10px] truncate ${palette.muted}`}>
+                {eveningAdhkarEnabled
+                  ? `موعد الإشعار يومياً: ${formatTimeDisplay(eveningAdhkarTime)}`
+                  : 'مطفأ — فعّله ليصلك إشعار أذكار المساء'}
+              </div>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={eveningAdhkarEnabled}
+            onChange={(e) => onToggleEveningAdhkar(e.target.checked)}
+            className="w-4 h-4 accent-teal-700 shrink-0"
+          />
+        </label>
+
+        <ManualTimeHourMinuteInput
+          palette={palette}
+          valueHhMm={eveningAdhkarTime}
+          onChangeHhMm={onChangeEveningAdhkarTime}
+        />
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {EVENING_ADHKAR_PRESETS.map((preset) => (
+            <button
+              key={preset.time}
+              type="button"
+              onClick={() => {
+                onChangeEveningAdhkarTime(preset.time);
+                if (!eveningAdhkarEnabled) onToggleEveningAdhkar(true);
+              }}
+              className={`min-h-[32px] px-2.5 py-1 rounded-xl text-[10px] font-semibold whitespace-nowrap shrink-0 ${
+                eveningAdhkarTime === preset.time ? palette.chipActive : palette.chipIdle
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={onTestEveningAdhkar}
+          className={`w-full min-h-[38px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 ${palette.chipIdle}`}
+        >
+          <Bell className="w-3.5 h-3.5" />
+          <span>تجربة إشعار أذكار المساء</span>
         </button>
       </div>
     </div>

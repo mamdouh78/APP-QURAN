@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +44,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -100,6 +102,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -117,6 +120,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -172,6 +176,7 @@ import kotlin.math.roundToInt
 @Composable
 fun MushafScreen(
     targetPageToOpen: Int? = null,
+    openIndexTrigger: Int = 0,
     onTargetPageConsumed: () -> Unit = {},
     onFullScreenChanged: (Boolean) -> Unit = {},
     onOpenAllMutashabihat: () -> Unit = {},
@@ -183,14 +188,25 @@ fun MushafScreen(
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
 
+    var showQariSheet by remember { mutableStateOf(false) }
+    var showIndexSheet by remember { mutableStateOf(targetPageToOpen == null) }
+    var indexSheetTab by remember { mutableIntStateOf(0) }
+
     LaunchedEffect(Unit) {
         viewModel.hideControls()
     }
 
     LaunchedEffect(targetPageToOpen) {
         if (targetPageToOpen != null) {
+            showIndexSheet = false
             viewModel.jumpToPage(targetPageToOpen)
             onTargetPageConsumed()
+        }
+    }
+
+    LaunchedEffect(openIndexTrigger) {
+        if (openIndexTrigger > 0 && targetPageToOpen == null) {
+            showIndexSheet = true
         }
     }
 
@@ -204,9 +220,6 @@ fun MushafScreen(
         }
     }
 
-    var showQariSheet by remember { mutableStateOf(false) }
-    var showIndexSheet by remember { mutableStateOf(false) }
-    var indexSheetTab by remember { mutableIntStateOf(0) }
     var editingBookmarkTarget by remember { mutableStateOf<MushafBookmarkEntity?>(null) }
     var showOfflineSheet by remember { mutableStateOf(false) }
     var showRepeatSheet by remember { mutableStateOf(false) }
@@ -1589,7 +1602,23 @@ fun MushafScreen(
 
     // ورقة فهرس السور والأجزاء والعلامات المرجعية (Room) والقفز السريع لرقم الصفحة (١–٦٠٤)
     if (showIndexSheet) {
-        var pageJumpInput by remember(state.currentPage) { mutableStateOf("") }
+        var indexQuery by remember { mutableStateOf("") }
+        val indexSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val parsedPageJump = indexQuery.trim().toIntOrNull()?.takeIf { it in 1..604 }
+        val normalizedIndexQuery = remember(indexQuery) { normalizeArabicForSearch(indexQuery) }
+        val filteredSurahs = remember(state.surahDirectory, indexQuery, normalizedIndexQuery) {
+            val raw = indexQuery.trim()
+            if (raw.isEmpty()) {
+                state.surahDirectory
+            } else {
+                state.surahDirectory.filter { item ->
+                    item.number.toString() == raw ||
+                        item.startPage.toString() == raw ||
+                        (normalizedIndexQuery.isNotEmpty() &&
+                            normalizeArabicForSearch(item.nameAr).contains(normalizedIndexQuery))
+                }
+            }
+        }
         val dateFormatter = remember { SimpleDateFormat("yyyy/MM/dd · HH:mm", Locale("ar")) }
         val juzStartPages = remember {
             listOf(
@@ -1601,48 +1630,116 @@ fun MushafScreen(
 
         ModalBottomSheet(
             onDismissRequest = { showIndexSheet = false },
+            sheetState = indexSheetState,
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "فهرس المصحف والعلامات المرجعية",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-
-                // القفز السريع برقم الصفحة
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedTextField(
-                        value = pageJumpInput,
-                        onValueChange = { raw ->
-                            pageJumpInput = raw.filter { it.isDigit() }.take(3)
-                        },
-                        placeholder = { Text("انتقل لصفحة (١ - ٦٠٤)...") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
+                    Text(
+                        text = "فهرس المصحف والعلامات المرجعية",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
                     )
-                    Button(
-                        onClick = {
-                            val parsed = pageJumpInput.toIntOrNull()
-                            if (parsed != null && parsed in 1..604) {
-                                viewModel.jumpToPage(parsed)
-                                showIndexSheet = false
-                            }
-                        },
-                        enabled = (pageJumpInput.toIntOrNull() ?: 0) in 1..604
+                    IconButton(
+                        onClick = { showIndexSheet = false },
+                        modifier = Modifier.size(32.dp)
                     ) {
-                        Text("انتقال")
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "إغلاق الفهرس",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                // شريط بحث والانتقال برقم الصفحة مدمج وصغير المساحة
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                            RoundedCornerShape(12.dp)
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (indexQuery.isEmpty()) {
+                                Text(
+                                    text = "ابحث عن سورة أو رقم صفحة (١–٦٠٤)...",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = indexQuery,
+                                onValueChange = { indexQuery = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodySmall.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (parsedPageJump != null) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable {
+                                    viewModel.jumpToPage(parsedPageJump)
+                                    showIndexSheet = false
+                                }
+                            ) {
+                                Text(
+                                    text = "ص $parsedPageJump",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        if (indexQuery.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "مسح البحث",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clickable { indexQuery = "" }
+                            )
+                        }
                     }
                 }
 
@@ -1650,7 +1747,7 @@ fun MushafScreen(
                     Tab(
                         selected = indexSheetTab == 0,
                         onClick = { indexSheetTab = 0 },
-                        text = { Text("السور (١١٤)", maxLines = 1) }
+                        text = { Text("السور (${filteredSurahs.size})", maxLines = 1) }
                     )
                     Tab(
                         selected = indexSheetTab == 1,
@@ -1667,10 +1764,10 @@ fun MushafScreen(
                 when (indexSheetTab) {
                     0 -> {
                         LazyColumn(
-                            modifier = Modifier.height(380.dp),
+                            modifier = Modifier.heightIn(min = 240.dp, max = 480.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(state.surahDirectory, key = { it.number }) { item ->
+                            items(filteredSurahs, key = { it.number }) { item ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1684,7 +1781,7 @@ fun MushafScreen(
                                             viewModel.jumpToSurah(item.number)
                                             showIndexSheet = false
                                         }
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -1713,7 +1810,7 @@ fun MushafScreen(
 
                     1 -> {
                         LazyColumn(
-                            modifier = Modifier.height(380.dp),
+                            modifier = Modifier.heightIn(min = 240.dp, max = 480.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             items(juzStartPages.size) { idx ->

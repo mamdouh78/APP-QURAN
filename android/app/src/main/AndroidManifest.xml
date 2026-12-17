@@ -104,6 +104,15 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".adhkar.AdhkarReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.rafiq.quran.action.MORNING_ADHKAR_REMINDER" />
+                <action android:name="com.rafiq.quran.action.EVENING_ADHKAR_REMINDER" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

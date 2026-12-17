@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.rafiq.quran.data.model.AdhkarReminderConfig
 import com.rafiq.quran.data.model.AppColorTheme
 import com.rafiq.quran.data.model.AppThemeMode
 import com.rafiq.quran.data.model.FavoriteAyah
@@ -77,6 +78,12 @@ class AppPreferencesDataStore @Inject constructor(
         val KHATMAH_REMINDER_MINUTE = intPreferencesKey("khatmah_reminder_minute")
         val KHATMAH_REMINDER_MESSAGE = stringPreferencesKey("khatmah_reminder_message")
         val KHATMAH_REMINDER_DAYS = stringSetPreferencesKey("khatmah_reminder_days")
+        val MORNING_ADHKAR_ENABLED = booleanPreferencesKey("morning_adhkar_enabled")
+        val MORNING_ADHKAR_HOUR = intPreferencesKey("morning_adhkar_hour")
+        val MORNING_ADHKAR_MINUTE = intPreferencesKey("morning_adhkar_minute")
+        val EVENING_ADHKAR_ENABLED = booleanPreferencesKey("evening_adhkar_enabled")
+        val EVENING_ADHKAR_HOUR = intPreferencesKey("evening_adhkar_hour")
+        val EVENING_ADHKAR_MINUTE = intPreferencesKey("evening_adhkar_minute")
         val FAVORITE_AYAHS_JSON = stringPreferencesKey("favorite_ayahs_json")
     }
 
@@ -122,6 +129,17 @@ class AppPreferencesDataStore @Inject constructor(
                 ?.toSet()
                 ?.takeIf { it.isNotEmpty() }
                 ?: KhatmahPlan.ALL_WEEK_DAYS
+        )
+    }
+
+    val adhkarReminderFlow: Flow<AdhkarReminderConfig> = context.dataStore.data.map { prefs ->
+        AdhkarReminderConfig(
+            morningEnabled = prefs[Keys.MORNING_ADHKAR_ENABLED] ?: false,
+            morningHour = (prefs[Keys.MORNING_ADHKAR_HOUR] ?: 6).coerceIn(0, 23),
+            morningMinute = (prefs[Keys.MORNING_ADHKAR_MINUTE] ?: 0).coerceIn(0, 59),
+            eveningEnabled = prefs[Keys.EVENING_ADHKAR_ENABLED] ?: false,
+            eveningHour = (prefs[Keys.EVENING_ADHKAR_HOUR] ?: 17).coerceIn(0, 23),
+            eveningMinute = (prefs[Keys.EVENING_ADHKAR_MINUTE] ?: 0).coerceIn(0, 59)
         )
     }
 
@@ -319,6 +337,17 @@ class AppPreferencesDataStore @Inject constructor(
             prefs[Keys.KHATMAH_REMINDER_MINUTE] = minute.coerceIn(0, 59)
             prefs[Keys.KHATMAH_REMINDER_MESSAGE] = cleanMsg
             prefs[Keys.KHATMAH_REMINDER_DAYS] = cleanDays.map { it.toString() }.toSet()
+        }
+    }
+
+    suspend fun setAdhkarReminderConfig(config: AdhkarReminderConfig) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.MORNING_ADHKAR_ENABLED] = config.morningEnabled
+            prefs[Keys.MORNING_ADHKAR_HOUR] = config.morningHour.coerceIn(0, 23)
+            prefs[Keys.MORNING_ADHKAR_MINUTE] = config.morningMinute.coerceIn(0, 59)
+            prefs[Keys.EVENING_ADHKAR_ENABLED] = config.eveningEnabled
+            prefs[Keys.EVENING_ADHKAR_HOUR] = config.eveningHour.coerceIn(0, 23)
+            prefs[Keys.EVENING_ADHKAR_MINUTE] = config.eveningMinute.coerceIn(0, 59)
         }
     }
 

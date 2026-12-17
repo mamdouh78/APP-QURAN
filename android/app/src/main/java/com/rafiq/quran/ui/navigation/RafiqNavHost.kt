@@ -22,6 +22,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.rafiq.quran.adhkar.AdhkarReminderReceiver
 import com.rafiq.quran.ui.home.HomeScreen
 import com.rafiq.quran.ui.hub.LibraryHubScreen
 import com.rafiq.quran.ui.hub.LibrarySubTab
@@ -62,7 +64,10 @@ enum class RafiqRoute(
 }
 
 @Composable
-fun RafiqNavHost() {
+fun RafiqNavHost(
+    pendingNavTarget: String? = null,
+    onPendingNavTargetConsumed: () -> Unit = {}
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: SPLASH_ROUTE
@@ -71,6 +76,7 @@ fun RafiqNavHost() {
     var librarySubTab by rememberSaveable { mutableStateOf(LibrarySubTab.RADIO) }
     var moreSubTab by rememberSaveable { mutableStateOf(MoreSubTab.MENU) }
     var pendingMushafPage by rememberSaveable { mutableStateOf<Int?>(null) }
+    var openMushafIndexTick by rememberSaveable { mutableIntStateOf(0) }
     var isMushafFullScreen by rememberSaveable { mutableStateOf(true) }
     var mushafOverlayNavHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -90,6 +96,14 @@ fun RafiqNavHost() {
         }
     }
 
+    LaunchedEffect(pendingNavTarget, currentRoute) {
+        if (currentRoute != SPLASH_ROUTE && pendingNavTarget == AdhkarReminderReceiver.NAV_TARGET_ADHKAR) {
+            librarySubTab = LibrarySubTab.ADHKAR
+            navigateToTab(RafiqRoute.LIBRARY)
+            onPendingNavTargetConsumed()
+        }
+    }
+
     val isOnMushaf = currentRoute == RafiqRoute.MUSHAF.route
     val hideScaffoldBottomBar = currentRoute == SPLASH_ROUTE || isOnMushaf
 
@@ -101,7 +115,12 @@ fun RafiqNavHost() {
                     RafiqRoute.entries.forEach { destination ->
                         NavigationBarItem(
                             selected = currentRoute == destination.route,
-                            onClick = { navigateToTab(destination) },
+                            onClick = {
+                                if (destination == RafiqRoute.MUSHAF && pendingMushafPage == null) {
+                                    openMushafIndexTick++
+                                }
+                                navigateToTab(destination)
+                            },
                             icon = { Icon(destination.icon, contentDescription = destination.titleAr) },
                             label = { Text(destination.titleAr, fontSize = 11.sp, maxLines = 1) }
                         )
@@ -132,7 +151,10 @@ fun RafiqNavHost() {
                 }
                 composable(RafiqRoute.HOME.route) {
                     HomeScreen(
-                        onOpenMushaf = { navigateToTab(RafiqRoute.MUSHAF) },
+                        onOpenMushaf = {
+                            openMushafIndexTick++
+                            navigateToTab(RafiqRoute.MUSHAF)
+                        },
                         onOpenMushafPage = { page ->
                             pendingMushafPage = page
                             navigateToTab(RafiqRoute.MUSHAF)
@@ -153,6 +175,22 @@ fun RafiqNavHost() {
                             librarySubTab = LibrarySubTab.RECITATION
                             navigateToTab(RafiqRoute.LIBRARY)
                         },
+                        onOpenBooks = {
+                            librarySubTab = LibrarySubTab.BOOKS
+                            navigateToTab(RafiqRoute.LIBRARY)
+                        },
+                        onOpenMutashabihat = {
+                            moreSubTab = MoreSubTab.MUTASHABIHAT
+                            navigateToTab(RafiqRoute.MORE)
+                        },
+                        onOpenFavorites = {
+                            librarySubTab = LibrarySubTab.FAVORITES
+                            navigateToTab(RafiqRoute.LIBRARY)
+                        },
+                        onOpenWirdReminder = {
+                            moreSubTab = MoreSubTab.WIRD_REMINDER
+                            navigateToTab(RafiqRoute.MORE)
+                        },
                         onOpenCalendar = {
                             moreSubTab = MoreSubTab.CALENDAR
                             navigateToTab(RafiqRoute.MORE)
@@ -171,6 +209,7 @@ fun RafiqNavHost() {
                 composable(RafiqRoute.MUSHAF.route) {
                     MushafScreen(
                         targetPageToOpen = pendingMushafPage,
+                        openIndexTrigger = openMushafIndexTick,
                         onTargetPageConsumed = { pendingMushafPage = null },
                         onFullScreenChanged = { isMushafFullScreen = it },
                         onOpenAllMutashabihat = {
@@ -187,6 +226,10 @@ fun RafiqNavHost() {
                         onOpenMushafPage = { page ->
                             pendingMushafPage = page
                             navigateToTab(RafiqRoute.MUSHAF)
+                        },
+                        onOpenReminderSettings = {
+                            moreSubTab = MoreSubTab.WIRD_REMINDER
+                            navigateToTab(RafiqRoute.MORE)
                         },
                         radioViewModel = sharedRadioViewModel
                     )
@@ -220,7 +263,12 @@ fun RafiqNavHost() {
                         RafiqRoute.entries.forEach { destination ->
                             NavigationBarItem(
                                 selected = currentRoute == destination.route,
-                                onClick = { navigateToTab(destination) },
+                                onClick = {
+                                    if (destination == RafiqRoute.MUSHAF && pendingMushafPage == null) {
+                                        openMushafIndexTick++
+                                    }
+                                    navigateToTab(destination)
+                                },
                                 icon = { Icon(destination.icon, contentDescription = destination.titleAr) },
                                 label = { Text(destination.titleAr, fontSize = 11.sp, maxLines = 1) }
                             )

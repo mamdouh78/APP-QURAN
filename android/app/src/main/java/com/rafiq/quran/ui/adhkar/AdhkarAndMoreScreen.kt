@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -49,6 +50,7 @@ import com.rafiq.quran.data.model.AdhkarCatalog
 
 @Composable
 fun AdhkarAndMoreScreen(
+    onOpenReminderSettings: () -> Unit = {},
     viewModel: AdhkarAndMoreViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -90,10 +92,21 @@ fun AdhkarAndMoreScreen(
                             text = "حصن المسلم",
                             style = MaterialTheme.typography.headlineMedium
                         )
-                        TextButton(onClick = viewModel::resetCategoryCounters) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("تصفير القسم")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = onOpenReminderSettings) {
+                                Icon(
+                                    Icons.Rounded.NotificationsActive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("ضبط التنبيه")
+                            }
+                            TextButton(onClick = viewModel::resetCategoryCounters) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("تصفير")
+                            }
                         }
                     }
                 }

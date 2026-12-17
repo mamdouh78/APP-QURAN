@@ -342,6 +342,17 @@ data class KhatmahPlan(
     }
 }
 
+data class AdhkarReminderConfig(
+    val morningEnabled: Boolean = false,
+    val morningHour: Int = 6,
+    val morningMinute: Int = 0,
+    val eveningEnabled: Boolean = false,
+    val eveningHour: Int = 17,
+    val eveningMinute: Int = 0,
+    val morningCategoryId: String = "morning",
+    val eveningCategoryId: String = "evening"
+)
+
 data class KhatmahDailySummary(
     val currentPage: Int = 1,
     val totalPages: Int = 604,

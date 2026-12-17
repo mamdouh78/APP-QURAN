@@ -79,7 +79,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.core.content.ContextCompat
 import com.rafiq.quran.calendar.IslamicCalendarCatalog
+import com.rafiq.quran.data.model.AdhkarReminderConfig
 import com.rafiq.quran.data.model.KhatmahPlan
 import com.rafiq.quran.ui.adhkar.AdhkarAndMoreScreen
 import com.rafiq.quran.ui.calendar.HijriCalendarScreen
@@ -111,7 +122,7 @@ enum class MoreSubTab(val titleAr: String) {
     CALENDAR("التقويم الهجري"),
     MUTASHABIHAT("متشابهات القرآن"),
     STATS("إحصائيات القراءة"),
-    WIRD_REMINDER("تذكير الورد اليومي"),
+    WIRD_REMINDER("تذكير الورد والأذكار"),
     SETTINGS("الإعدادات وعن التطبيق"),
     STORAGE_MANAGEMENT("إدارة التخزين")
 }
@@ -121,6 +132,7 @@ fun LibraryHubScreen(
     activeTab: LibrarySubTab,
     onSelectTab: (LibrarySubTab) -> Unit,
     onOpenMushafPage: (Int) -> Unit = {},
+    onOpenReminderSettings: () -> Unit = {},
     radioViewModel: RadioViewModel = hiltViewModel()
 ) {
     Column(
@@ -150,7 +162,9 @@ fun LibraryHubScreen(
                 LibrarySubTab.RADIO -> RadioScreen(viewModel = radioViewModel)
                 LibrarySubTab.BOOKS -> IslamicBooksScreen()
                 LibrarySubTab.RECITATION -> RecitationScreen()
-                LibrarySubTab.ADHKAR -> AdhkarAndMoreScreen()
+                LibrarySubTab.ADHKAR -> AdhkarAndMoreScreen(
+                    onOpenReminderSettings = onOpenReminderSettings
+                )
                 LibrarySubTab.FAVORITES -> FavoritesLibraryScreen(
                     onOpenInMushaf = onOpenMushafPage
                 )
@@ -641,8 +655,8 @@ fun MoreHubScreen(
                                         onClick = { onOpenLibraryTab(LibrarySubTab.FAVORITES) }
                                     ),
                                     MoreMenuItem(
-                                        title = "تذكير الورد اليومي",
-                                        subtitle = "توقيت التنبيه، نص الرسالة المخصصة، وأيام الأسبوع المفضلة",
+                                        title = "تذكير الورد اليومي والأذكار",
+                                        subtitle = "توقيت الورد بالساعة والدقيقة، وتنبيهات أذكار الصباح والمساء",
                                         icon = Icons.Rounded.NotificationsActive,
                                         onClick = { onSelectTab(MoreSubTab.WIRD_REMINDER) }
                                     ),
@@ -763,10 +777,215 @@ fun WirdReminderSettingsScreen(
         selectedDays = plan.reminderDays
     }
 
-    fun formatArabicTime(h: Int, m: Int): String {
-        val suffix = if (h >= 12) "م" else "ص"
-        val h12 = if (h % 12 == 0) 12 else h % 12
-        return "%d:%02d %s".format(h12, m, suffix)
+private val MORNING_ADHKAR_PRESETS = listOf(
+    Triple(5, 0, "5:00 ص"),
+    Triple(6, 0, "6:00 ص"),
+    Triple(7, 30, "7:30 ص")
+)
+
+private val EVENING_ADHKAR_PRESETS = listOf(
+    Triple(16, 0, "4:00 م"),
+    Triple(17, 0, "5:00 م"),
+    Triple(18, 30, "6:30 م")
+)
+
+private fun normalizeAsciiDigits(raw: String): String {
+    val sb = StringBuilder(raw.length)
+    for (ch in raw) {
+        when (ch) {
+            in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+            in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+            in '0'..'9' -> sb.append(ch)
+        }
+    }
+    return sb.toString()
+}
+
+private fun formatArabicTime12(h: Int, m: Int): String {
+    val suffix = if (h >= 12) "م" else "ص"
+    val h12 = if (h % 12 == 0) 12 else h % 12
+    return "%d:%02d %s".format(h12, m, suffix)
+}
+
+@Composable
+private fun ManualHourMinuteEditor(
+    hour24: Int,
+    minute: Int,
+    onTimeChange: (Int, Int) -> Unit
+) {
+    val isPm = hour24 >= 12
+    val displayHour12 = if (hour24 % 12 == 0) 12 else hour24 % 12
+
+    var hourText by remember(hour24) { mutableStateOf(displayHour12.toString()) }
+    var minuteText by remember(minute) { mutableStateOf("%02d".format(minute)) }
+
+    fun applyParsedHour(raw: String, currentIsPm: Boolean) {
+        val clean = normalizeAsciiDigits(raw).take(2)
+        hourText = clean
+        val parsed = clean.toIntOrNull() ?: return
+        val next24 = when {
+            parsed in 13..23 -> parsed
+            parsed == 0 -> 0
+            parsed in 1..12 -> {
+                val base = parsed % 12
+                if (currentIsPm) base + 12 else base
+            }
+            else -> return
+        }
+        onTimeChange(next24, minute)
+    }
+
+    fun applyParsedMinute(raw: String) {
+        val clean = normalizeAsciiDigits(raw).take(2)
+        minuteText = clean
+        val parsed = clean.toIntOrNull() ?: return
+        if (parsed in 0..59) {
+            onTimeChange(hour24, parsed)
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OutlinedTextField(
+            value = hourText,
+            onValueChange = { applyParsedHour(it, isPm) },
+            label = { Text("الساعة") },
+            placeholder = { Text("1-12") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.weight(1f)
+        )
+
+        Text(
+            text = ":",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+
+        OutlinedTextField(
+            value = minuteText,
+            onValueChange = { applyParsedMinute(it) },
+            label = { Text("الدقيقة") },
+            placeholder = { Text("00-59") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.weight(1f)
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FilterChip(
+                selected = !isPm,
+                onClick = {
+                    val h12 = displayHour12 % 12
+                    onTimeChange(h12, minute)
+                },
+                label = { Text("ص") }
+            )
+            FilterChip(
+                selected = isPm,
+                onClick = {
+                    val h12 = (displayHour12 % 12) + 12
+                    onTimeChange(h12, minute)
+                },
+                label = { Text("م") }
+            )
+        }
+    }
+}
+
+@Composable
+fun WirdReminderSettingsScreen(
+    viewModel: MushafViewModel = hiltViewModel()
+) {
+    val context = LocalContext.current
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val adhkarConfig by viewModel.adhkarReminderConfig.collectAsStateWithLifecycle()
+    val plan = state.khatmahPlan
+    val homePalette = LocalHomePalette.current
+
+    var enabled by remember { mutableStateOf(plan.dailyReminderEnabled) }
+    var hour by remember { mutableIntStateOf(plan.reminderHour) }
+    var minute by remember { mutableIntStateOf(plan.reminderMinute) }
+    var message by remember { mutableStateOf(plan.reminderMessage) }
+    var selectedDays by remember { mutableStateOf(plan.reminderDays) }
+
+    var morningAdhkarEnabled by remember { mutableStateOf(adhkarConfig.morningEnabled) }
+    var morningAdhkarHour by remember { mutableIntStateOf(adhkarConfig.morningHour) }
+    var morningAdhkarMinute by remember { mutableIntStateOf(adhkarConfig.morningMinute) }
+    var eveningAdhkarEnabled by remember { mutableStateOf(adhkarConfig.eveningEnabled) }
+    var eveningAdhkarHour by remember { mutableIntStateOf(adhkarConfig.eveningHour) }
+    var eveningAdhkarMinute by remember { mutableIntStateOf(adhkarConfig.eveningMinute) }
+
+    var savedBanner by remember { mutableStateOf<String?>(null) }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            savedBanner = "يرجى السماح بصلاحية الإشعارات من إعدادات الجهاز لتصلك التنبيهات في موعدها"
+        }
+    }
+
+    fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    LaunchedEffect(
+        plan.dailyReminderEnabled,
+        plan.reminderHour,
+        plan.reminderMinute,
+        plan.reminderMessage,
+        plan.reminderDays
+    ) {
+        enabled = plan.dailyReminderEnabled
+        hour = plan.reminderHour
+        minute = plan.reminderMinute
+        message = plan.reminderMessage
+        selectedDays = plan.reminderDays
+    }
+
+    LaunchedEffect(adhkarConfig) {
+        morningAdhkarEnabled = adhkarConfig.morningEnabled
+        morningAdhkarHour = adhkarConfig.morningHour
+        morningAdhkarMinute = adhkarConfig.morningMinute
+        eveningAdhkarEnabled = adhkarConfig.eveningEnabled
+        eveningAdhkarHour = adhkarConfig.eveningHour
+        eveningAdhkarMinute = adhkarConfig.eveningMinute
+    }
+
+    fun saveAllReminders() {
+        ensureNotificationPermission()
+        viewModel.updateKhatmahReminderConfig(
+            enabled = enabled,
+            hour = hour,
+            minute = minute,
+            message = message,
+            days = selectedDays
+        )
+        viewModel.updateAdhkarReminderConfig(
+            AdhkarReminderConfig(
+                morningEnabled = morningAdhkarEnabled,
+                morningHour = morningAdhkarHour,
+                morningMinute = morningAdhkarMinute,
+                eveningEnabled = eveningAdhkarEnabled,
+                eveningHour = eveningAdhkarHour,
+                eveningMinute = eveningAdhkarMinute
+            )
+        )
     }
 
     LazyColumn(
@@ -807,7 +1026,7 @@ fun WirdReminderSettingsScreen(
                             )
                             Text(
                                 text = if (enabled) {
-                                    "${formatArabicTime(hour, minute)} · ${selectedDays.size} أيام بالأسبوع"
+                                    "${formatArabicTime12(hour, minute)} · ${selectedDays.size} أيام بالأسبوع"
                                 } else {
                                     "التنبيهات متوقفة حالياً"
                                 },
@@ -855,18 +1074,28 @@ fun WirdReminderSettingsScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "توقيت إشعار التذكير",
+                                text = "توقيت تذكير الورد (الساعة والدقيقة)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Text(
-                            text = formatArabicTime(hour, minute),
+                            text = formatArabicTime12(hour, minute),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
+
+                    ManualHourMinuteEditor(
+                        hour24 = hour,
+                        minute = minute,
+                        onTimeChange = { newH, newM ->
+                            hour = newH
+                            minute = newM
+                            savedBanner = null
+                        }
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1076,6 +1305,212 @@ fun WirdReminderSettingsScreen(
             }
         }
 
+        // تنبيه أذكار الصباح
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, homePalette.goldBorder, RoundedCornerShape(18.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WbSunny,
+                                contentDescription = null,
+                                tint = Color(0xFFD97706)
+                            )
+                            Column {
+                                Text(
+                                    text = "تنبيه أذكار الصباح",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (morningAdhkarEnabled) {
+                                        "موعد الإشعار يومياً: ${formatArabicTime12(morningAdhkarHour, morningAdhkarMinute)}"
+                                    } else {
+                                        "مطفأ — فعّله ليصلك إشعار يومي لأذكار الصباح"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = morningAdhkarEnabled,
+                            onCheckedChange = {
+                                morningAdhkarEnabled = it
+                                savedBanner = null
+                            }
+                        )
+                    }
+
+                    ManualHourMinuteEditor(
+                        hour24 = morningAdhkarHour,
+                        minute = morningAdhkarMinute,
+                        onTimeChange = { newH, newM ->
+                            morningAdhkarHour = newH
+                            morningAdhkarMinute = newM
+                            savedBanner = null
+                        }
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MORNING_ADHKAR_PRESETS.forEach { (h, m, label) ->
+                            FilterChip(
+                                selected = morningAdhkarHour == h && morningAdhkarMinute == m,
+                                onClick = {
+                                    morningAdhkarHour = h
+                                    morningAdhkarMinute = m
+                                    morningAdhkarEnabled = true
+                                    savedBanner = null
+                                },
+                                label = { Text(label, maxLines = 1) }
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            ensureNotificationPermission()
+                            viewModel.testMorningAdhkarNotification()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("تجربة إشعار أذكار الصباح")
+                    }
+                }
+            }
+        }
+
+        // تنبيه أذكار المساء
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, homePalette.goldBorder, RoundedCornerShape(18.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NightsStay,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text(
+                                    text = "تنبيه أذكار المساء",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (eveningAdhkarEnabled) {
+                                        "موعد الإشعار يومياً: ${formatArabicTime12(eveningAdhkarHour, eveningAdhkarMinute)}"
+                                    } else {
+                                        "مطفأ — فعّله ليصلك إشعار يومي لأذكار المساء"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = eveningAdhkarEnabled,
+                            onCheckedChange = {
+                                eveningAdhkarEnabled = it
+                                savedBanner = null
+                            }
+                        )
+                    }
+
+                    ManualHourMinuteEditor(
+                        hour24 = eveningAdhkarHour,
+                        minute = eveningAdhkarMinute,
+                        onTimeChange = { newH, newM ->
+                            eveningAdhkarHour = newH
+                            eveningAdhkarMinute = newM
+                            savedBanner = null
+                        }
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        EVENING_ADHKAR_PRESETS.forEach { (h, m, label) ->
+                            FilterChip(
+                                selected = eveningAdhkarHour == h && eveningAdhkarMinute == m,
+                                onClick = {
+                                    eveningAdhkarHour = h
+                                    eveningAdhkarMinute = m
+                                    eveningAdhkarEnabled = true
+                                    savedBanner = null
+                                },
+                                label = { Text(label, maxLines = 1) }
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            ensureNotificationPermission()
+                            viewModel.testEveningAdhkarNotification()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("تجربة إشعار أذكار المساء")
+                    }
+                }
+            }
+        }
+
         savedBanner?.let { notice ->
             item {
                 Text(
@@ -1094,14 +1529,8 @@ fun WirdReminderSettingsScreen(
             ) {
                 Button(
                     onClick = {
-                        viewModel.updateKhatmahReminderConfig(
-                            enabled = enabled,
-                            hour = hour,
-                            minute = minute,
-                            message = message,
-                            days = selectedDays
-                        )
-                        savedBanner = "تم حفظ تفضيلات تذكير الورد اليومي وتحديث الجدولة"
+                        saveAllReminders()
+                        savedBanner = "تم حفظ مواعيد تذكير الورد اليومي وأذكار الصباح والمساء بنجاح"
                     },
                     modifier = Modifier.weight(1f)
                 ) {
@@ -1110,17 +1539,11 @@ fun WirdReminderSettingsScreen(
 
                 OutlinedButton(
                     onClick = {
-                        viewModel.updateKhatmahReminderConfig(
-                            enabled = enabled,
-                            hour = hour,
-                            minute = minute,
-                            message = message,
-                            days = selectedDays
-                        )
+                        saveAllReminders()
                         viewModel.testKhatmahNotification()
                     }
                 ) {
-                    Text("تجربة التنبيه")
+                    Text("تجربة الورد")
                 }
             }
         }

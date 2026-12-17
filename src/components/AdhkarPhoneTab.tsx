@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, RotateCcw } from 'lucide-react';
+import { BellRing, CheckCircle2, RotateCcw } from 'lucide-react';
 
 interface DhikrEntry {
   id: string;
@@ -320,9 +320,14 @@ interface Props {
     primaryBg: string;
   };
   onDailyCountChange?: (count: number) => void;
+  onOpenAdhkarReminders?: () => void;
 }
 
-export function AdhkarPhoneTab({ palette, onDailyCountChange }: Props) {
+export function AdhkarPhoneTab({
+  palette,
+  onDailyCountChange,
+  onOpenAdhkarReminders,
+}: Props) {
   const [subTab, setSubTab] = useState<'adhkar' | 'tasbih'>('adhkar');
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]['id']>('morning');
   const [dhikrCounts, setDhikrCounts] = useState<Record<string, number>>({});
@@ -417,9 +422,20 @@ export function AdhkarPhoneTab({ palette, onDailyCountChange }: Props) {
             </button>
           ))}
         </div>
-        <span className={`text-[10px] font-code tabular-nums ${palette.muted}`}>
-          {ADHKAR.length} ذكر/دعاء
-        </span>
+        {onOpenAdhkarReminders ? (
+          <button
+            type="button"
+            onClick={onOpenAdhkarReminders}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 ${palette.chipIdle}`}
+          >
+            <BellRing className={`w-3 h-3 ${palette.accent}`} />
+            <span>تنبيه الأذكار</span>
+          </button>
+        ) : (
+          <span className={`text-[10px] font-code tabular-nums ${palette.muted}`}>
+            {ADHKAR.length} ذكر/دعاء
+          </span>
+        )}
       </div>
 
       {subTab === 'adhkar' && (
