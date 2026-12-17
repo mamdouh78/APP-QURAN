@@ -715,34 +715,79 @@ fun MushafScreen(
                             }
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    bumpControlsTimer()
-                                    indexSheetTab = 0
-                                    showIndexSheet = true
-                                }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            // زر حفظ / إزالة علامة الصفحة المرجعية
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (state.isCurrentPageBookmarked) {
+                                    Color(0xFFD97706).copy(alpha = 0.22f)
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                },
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        bumpControlsTimer()
+                                        viewModel.toggleBookmarkCurrentPage()
+                                    }
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.List,
-                                    contentDescription = "فهرس السور",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "تغيير السورة",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (state.isCurrentPageBookmarked) {
+                                            Icons.Rounded.Bookmark
+                                        } else {
+                                            Icons.Rounded.BookmarkAdd
+                                        },
+                                        contentDescription = if (state.isCurrentPageBookmarked) "إزالة علامة الصفحة" else "حفظ علامة الصفحة",
+                                        tint = if (state.isCurrentPageBookmarked) Color(0xFFD97706) else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = if (state.isCurrentPageBookmarked) "مُعلّمة" else "حفظ علامة",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (state.isCurrentPageBookmarked) Color(0xFFB45309) else MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+
+                            // زر فتح فهرس السور والأجزاء والعلامات
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        bumpControlsTimer()
+                                        indexSheetTab = 0
+                                        showIndexSheet = true
+                                    }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.List,
+                                        contentDescription = "فهرس السور",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "الفهرس",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }
@@ -2904,79 +2949,86 @@ private fun MushafPrintedPageView(
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
-                    if (playingSurah != null && playingAyah != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        // شريحة العلامة المرجعية الدائمة أعلى كل صفحة — قابلة للنقر لحفظ موضع القراءة فوراً
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFFF59E0B).copy(alpha = if (isPlaying) 0.24f else 0.16f),
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isPageBookmarked) {
+                                Color(0xFFD97706).copy(alpha = 0.22f)
+                            } else {
+                                frameGold.copy(alpha = 0.12f)
+                            },
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    if (hasActiveRecitedAyahOnPage) {
-                                        localRecenterTick++
-                                    } else {
-                                        onJumpToPlayingAyah()
-                                    }
-                                }
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { onTogglePageBookmark() }
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.VolumeUp,
-                                    contentDescription = "الانتقال للآية المقروءة",
-                                    tint = Color(0xFFB45309),
+                                    imageVector = if (isPageBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                    contentDescription = if (isPageBookmarked) "إزالة علامة الصفحة" else "حفظ علامة الصفحة",
+                                    tint = if (isPageBookmarked) Color(0xFFD97706) else frameGold,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = if (hasActiveRecitedAyahOnPage) {
-                                        if (isPlaying) "يُتلى ﴿$playingAyah﴾" else "متوقف ﴿$playingAyah﴾"
-                                    } else {
-                                        "يُتلى: ${playingSurahName ?: ""} ﴿$playingAyah﴾ · انتقال"
-                                    },
+                                    text = if (isPageBookmarked) "علامة" else "حفظ علامة",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF92400E),
+                                    color = if (isPageBookmarked) Color(0xFFB45309) else frameGold,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (isPageBookmarked) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = Color(0xFFD97706).copy(alpha = 0.16f)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Bookmark,
-                                            contentDescription = "صفحة محفوظة كعلامة",
-                                            tint = Color(0xFFD97706),
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Text(
-                                            text = "علامة",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFFB45309),
-                                            fontWeight = FontWeight.Bold
-                                        )
+
+                        if (playingSurah != null && playingAyah != null) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFFF59E0B).copy(alpha = if (isPlaying) 0.24f else 0.16f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        if (hasActiveRecitedAyahOnPage) {
+                                            localRecenterTick++
+                                        } else {
+                                            onJumpToPlayingAyah()
+                                        }
                                     }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.VolumeUp,
+                                        contentDescription = "الانتقال للآية المقروءة",
+                                        tint = Color(0xFFB45309),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (hasActiveRecitedAyahOnPage) {
+                                            if (isPlaying) "﴿$playingAyah﴾" else "متوقف"
+                                        } else {
+                                            "انتقال"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF92400E),
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
-                            Text(
-                                text = "الجزء ${pageData.juz} · الحزب ${pageData.hizb}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
+
+                        Text(
+                            text = "الجزء ${pageData.juz} · الحزب ${pageData.hizb}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 

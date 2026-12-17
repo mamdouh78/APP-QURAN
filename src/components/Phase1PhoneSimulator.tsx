@@ -2226,6 +2226,29 @@ export function Phase1PhoneSimulator({
                         type="button"
                         onClick={() => {
                           bumpMushafControlsTimer();
+                          togglePageBookmark(currentPage, currentPrimarySurah);
+                        }}
+                        className={`text-[10px] font-bold shrink-0 px-2 py-1 rounded-lg border inline-flex items-center gap-1 cursor-pointer transition ${
+                          pageBookmarks.some((b) => b.page === currentPage)
+                            ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/50'
+                            : `${palette.chipIdle} border-black/10`
+                        }`}
+                        title={
+                          pageBookmarks.some((b) => b.page === currentPage)
+                            ? 'إزالة علامة الصفحة المرجعية'
+                            : 'حفظ الصفحة الحالية كعلامة مرجعية'
+                        }
+                      >
+                        <Bookmark className="w-3.5 h-3.5" />
+                        <span>
+                          {pageBookmarks.some((b) => b.page === currentPage) ? 'مُعلّمة' : 'حفظ علامة'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          bumpMushafControlsTimer();
                           setQuickPageDraft(String(currentPage));
                           setShowPageJumpInput((prev) => !prev);
                         }}
@@ -2688,19 +2711,44 @@ export function Phase1PhoneSimulator({
                         </div>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setQuickPageDraft(String(currentPage));
-                          setShowPageJumpInput((prev) => !prev);
-                          revealMushafControls();
-                        }}
-                        className="text-[#8B6A2B] dark:text-amber-300 font-semibold hover:underline cursor-pointer shrink-0"
-                        title="انتقال للجزء أو رقم الصفحة"
-                      >
-                        الجزء {toArabicIndic(currentJuz)} · الحزب {toArabicIndic(currentHizb)}
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            togglePageBookmark(currentPage, currentPrimarySurah);
+                          }}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
+                            pageBookmarks.some((b) => b.page === currentPage)
+                              ? 'bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/50 shadow-xs'
+                              : 'text-[#9E7B3A] hover:bg-amber-500/10 border border-[#9E7B3A]/30'
+                          }`}
+                          title={
+                            pageBookmarks.some((b) => b.page === currentPage)
+                              ? 'انقر لإزالة العلامة المرجعية لهذه الصفحة'
+                              : 'انقر لحفظ هذه الصفحة كعلامة مرجعية'
+                          }
+                        >
+                          <Bookmark className="w-3 h-3" />
+                          <span>
+                            {pageBookmarks.some((b) => b.page === currentPage) ? 'علامة' : 'حفظ علامة'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setQuickPageDraft(String(currentPage));
+                            setShowPageJumpInput((prev) => !prev);
+                            revealMushafControls();
+                          }}
+                          className="text-[#8B6A2B] dark:text-amber-300 font-semibold hover:underline cursor-pointer shrink-0"
+                          title="انتقال للجزء أو رقم الصفحة"
+                        >
+                          الجزء {toArabicIndic(currentJuz)} · الحزب {toArabicIndic(currentHizb)}
+                        </button>
+                      </div>
                     </div>
 
                     {/* Mushaf Text Body */}
@@ -4586,7 +4634,7 @@ export function Phase1PhoneSimulator({
                 <h2 className="text-base font-bold text-emerald-400">
                   {isDesktopApp
                     ? 'رفيق القرآن الكريم'
-                    : 'التنقل السريع داخل محاكي رفيق القرآن (الإصدار النهائي v2.6.6)'}
+                    : 'التنقل السريع داخل محاكي رفيق القرآن (الإصدار المحدث v2.6.7)'}
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
                   {isDesktopApp
@@ -4645,9 +4693,18 @@ export function Phase1PhoneSimulator({
         {!isDesktopApp && (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
             <h3 className="text-sm font-bold text-emerald-300">
-              تحديثات الإصدار الجديد (v2.6.6)
+              تحديثات الإصدار الجديد (v2.6.7)
             </h3>
             <ul className="space-y-2 text-xs text-slate-300 leading-6 list-disc list-inside">
+              <li>
+                <strong className="text-white">إبراز زر العلامة المرجعية في المصحف:</strong> إضافة زر مخصص ومباشر `[🔖 حفظ علامة / علامة]` أعلى كل صفحة وفي الشريط العائم لحفظ واسترجاع موضع القراءة فوراً بنقرة واحدة حتى في وضع ملء الشاشة.
+              </li>
+              <li>
+                <strong className="text-white">ضبط مواعيد التذكير بالساعة والدقيقة:</strong> إمكانية إدخال وقت تذكير الورد القرآني وأذكار الصباح والمساء يدوياً بالأرقام العربية والإنجليزية مع أزرار صباحاً/مساءً واختبار الإشعارات.
+              </li>
+              <li>
+                <strong className="text-white">نقاء صوت الأذان والتلاوات:</strong> إعادة ضبط معالجة الصوت الرقمي بمحدد قمم آمن وفلاتر ترددية لمنع الخروشة والتشويش نهائياً.
+              </li>
               <li>
                 <strong className="text-white">التلاوة المتواصلة وتخيير السورة في الصفحة:</strong> عند احتواء الصفحة على أكثر من سورة يظهر اختيار السورة المراد تشغيلها، مع مواصلة التلاوة وتقليب الصفحات تلقائياً عند نهاية السورة وتظليل وتتبّع الآية المقروءة باستمرار.
               </li>
