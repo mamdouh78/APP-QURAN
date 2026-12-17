@@ -91,7 +91,11 @@ object AppUpdateChecker {
 
             // 1) التحقق من أحدث إصدار في GitHub Releases API مباشرة أولاً (المصدر الموثوق للـ APK)
             val releaseOutcome = runCatching {
-                val apiUrl = "https://api.github.com/repos/$slug/releases/latest"
+                val apiUrl = if (BuildConfig.IS_BETA) {
+                    "https://api.github.com/repos/$slug/releases/tags/beta-latest"
+                } else {
+                    "https://api.github.com/repos/$slug/releases/latest"
+                }
                 val req = Request.Builder()
                     .url(apiUrl)
                     .header("Accept", "application/vnd.github+json")
@@ -159,7 +163,11 @@ object AppUpdateChecker {
                             rawDownloadUrl.isBlank() ||
                             !isTrustedUpdateUrl(rawDownloadUrl, requireApkExtension = true)
                         ) {
-                            "https://github.com/$slug/releases/download/latest/RafiqAlQuran-latest.apk"
+                            if (BuildConfig.IS_BETA) {
+                                "https://github.com/$slug/releases/download/beta-latest/RafiqAlQuran-beta.apk"
+                            } else {
+                                "https://github.com/$slug/releases/download/latest/RafiqAlQuran-latest.apk"
+                            }
                         } else {
                             rawDownloadUrl
                         }
@@ -188,8 +196,13 @@ object AppUpdateChecker {
 
     private fun fetchLatestReleaseApkUrl(slug: String): String? {
         return runCatching {
+            val apiUrl = if (BuildConfig.IS_BETA) {
+                "https://api.github.com/repos/$slug/releases/tags/beta-latest"
+            } else {
+                "https://api.github.com/repos/$slug/releases/latest"
+            }
             val req = Request.Builder()
-                .url("https://api.github.com/repos/$slug/releases/latest")
+                .url(apiUrl)
                 .header("Accept", "application/vnd.github+json")
                 .header("Cache-Control", "no-cache, no-store")
                 .header("Pragma", "no-cache")
@@ -204,6 +217,15 @@ object AppUpdateChecker {
 
     private fun extractApkUrl(releaseJson: JSONObject): String? {
         val assets = releaseJson.optJSONArray("assets") ?: return null
+        if (BuildConfig.IS_BETA) {
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name", "")
+                if (name.contains("beta", ignoreCase = true) && name.endsWith(".apk", ignoreCase = true)) {
+                    return asset.optString("browser_download_url", "").takeIf { it.isNotBlank() }
+                }
+            }
+        }
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
             val name = asset.optString("name", "")
@@ -214,7 +236,7 @@ object AppUpdateChecker {
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
             val name = asset.optString("name", "")
-            if (name.endsWith(".apk", ignoreCase = true) && !name.contains("beta", ignoreCase = true)) {
+            if (name.endsWith(".apk", ignoreCase = true)) {
                 return asset.optString("browser_download_url", "").takeIf { it.isNotBlank() }
             }
         }

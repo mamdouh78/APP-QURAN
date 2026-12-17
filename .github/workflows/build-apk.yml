@@ -107,14 +107,13 @@ jobs:
           name: RafiqAlQuran-APK
           path: release-files
 
-      - name: Refresh Release Tag & Clear Stale APK Asset
+      - name: Refresh Release Tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -f latest && git push -f origin latest || true
-          gh release delete-asset latest RafiqAlQuran-latest.apk -y || true
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
