@@ -748,35 +748,6 @@ private val WIRD_MESSAGE_PRESETS_ANDROID = listOf(
     "ورد السكينة" to "اقرأ ورتّل وردك اليومي الآن، فإن في كلام الله شفاءً للصدور ورفعة للدرجات."
 )
 
-@Composable
-fun WirdReminderSettingsScreen(
-    viewModel: MushafViewModel = hiltViewModel()
-) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val plan = state.khatmahPlan
-    val homePalette = LocalHomePalette.current
-
-    var enabled by remember { mutableStateOf(plan.dailyReminderEnabled) }
-    var hour by remember { mutableIntStateOf(plan.reminderHour) }
-    var minute by remember { mutableIntStateOf(plan.reminderMinute) }
-    var message by remember { mutableStateOf(plan.reminderMessage) }
-    var selectedDays by remember { mutableStateOf(plan.reminderDays) }
-    var savedBanner by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(
-        plan.dailyReminderEnabled,
-        plan.reminderHour,
-        plan.reminderMinute,
-        plan.reminderMessage,
-        plan.reminderDays
-    ) {
-        enabled = plan.dailyReminderEnabled
-        hour = plan.reminderHour
-        minute = plan.reminderMinute
-        message = plan.reminderMessage
-        selectedDays = plan.reminderDays
-    }
-
 private val MORNING_ADHKAR_PRESETS = listOf(
     Triple(5, 0, "5:00 ص"),
     Triple(6, 0, "6:00 ص"),
