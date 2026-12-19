@@ -658,13 +658,6 @@ class MushafViewModel @Inject constructor(
         setPlaybackSpeed(speeds[nextIdx])
     }
 
-    fun stopPlayback() {
-        mediaController?.stop()
-        mediaController?.clearMediaItems()
-        _isPlaying.value = false
-        _playingAyahTarget.value = null
-    }
-
     fun skipToNextAyah() {
         val controller = mediaController
         if (controller != null && controller.hasNextMediaItem()) {
