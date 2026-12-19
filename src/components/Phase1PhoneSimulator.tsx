@@ -23,11 +23,17 @@ import {
   Repeat1,
   Search,
   Settings,
+  SkipBack,
+  SkipForward,
   Sparkles,
+  Square,
+  Tag,
   Volume2,
   X,
   ZoomIn,
   ZoomOut,
+  Gauge,
+  Globe,
 } from 'lucide-react';
 import {
   fetchPageAyahs,
@@ -473,6 +479,11 @@ export function Phase1PhoneSimulator({
   const [continueAfterRepeat, setContinueAfterRepeat] = useState<boolean>(true);
   const [autoPlayNextSurah, setAutoPlayNextSurah] = useState<boolean>(true);
   const [showRepeatSheet, setShowRepeatSheet] = useState<boolean>(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
+  const [repeatEachAyahCount, setRepeatEachAyahCount] = useState<number>(1);
+  const [playSelectedOnly, setPlaySelectedOnly] = useState<boolean>(false);
+  const [repeatToSurahNumber, setRepeatToSurahNumber] = useState<number | null>(null);
+  const currentAyahRepeatRef = useRef<number>(0);
 
   const ayahAudioRef = useRef<HTMLAudioElement | null>(null);
   const audioPlaybackTokenRef = useRef<number>(0);
@@ -545,6 +556,10 @@ export function Phase1PhoneSimulator({
     continueAfterRepeat: true,
     autoPlayNextSurah: true,
     repeatSurahNumber: null as number | null,
+    repeatToSurahNumber: null as number | null,
+    repeatEachAyahCount: 1,
+    playbackSpeed: 1.0,
+    playSelectedOnly: false,
     selectedReciterId: MUSHAF_RECITERS[0].id as string,
     dataSaverAudio: false,
   });
@@ -554,9 +569,13 @@ export function Phase1PhoneSimulator({
     repeatEndAyah,
     repeatCountTarget,
     currentRepeatCount,
-    continueAfterRepeat,
+    continueAfterRepeat: !playSelectedOnly && continueAfterRepeat,
     autoPlayNextSurah,
     repeatSurahNumber: repeatTargetSurah?.surahNumber ?? repeatConfigRef.current.repeatSurahNumber,
+    repeatToSurahNumber: repeatToSurahNumber ?? repeatTargetSurah?.surahNumber ?? repeatConfigRef.current.repeatSurahNumber,
+    repeatEachAyahCount,
+    playbackSpeed,
+    playSelectedOnly,
     selectedReciterId,
     dataSaverAudio,
   };
@@ -1346,6 +1365,7 @@ export function Phase1PhoneSimulator({
       };
       prepareAudioForLoudPlayback(audio, url, 'reciter');
       audio.src = url;
+      audio.playbackRate = repeatConfigRef.current.playbackSpeed || 1.0;
       setPlayingAyahKey(key);
       setIsAyahAudioPlaying(true);
 
@@ -1408,18 +1428,60 @@ export function Phase1PhoneSimulator({
           return;
         }
 
-        const isSameRepeatSurah =
-          cfg.repeatSurahNumber == null || surahNumber === cfg.repeatSurahNumber;
+        const fromSurah = cfg.repeatSurahNumber ?? surahNumber;
+        const toSurah = cfg.repeatToSurahNumber ?? fromSurah;
+        const isInSelectedSurahRange =
+          cfg.repeatSurahNumber == null ||
+          (surahNumber >= Math.min(fromSurah, toSurah) &&
+            surahNumber <= Math.max(fromSurah, toSurah));
 
-        if (cfg.repeatMode === 'ayah' && isSameRepeatSurah) {
-          const safeStart = Math.max(1, Math.min(maxAyahs, cfg.repeatStartAyah));
-          const safeEnd = Math.max(safeStart, Math.min(maxAyahs, cfg.repeatEndAyah));
-
-          if (safeAyah >= safeStart && safeAyah < safeEnd) {
-            void playSurahAyah(surahNumber, safeAyah + 1, reciter);
+        if (cfg.repeatMode === 'ayah' && isInSelectedSurahRange) {
+          // 1. Repeat each individual ayah N times before moving forward
+          if (
+            cfg.repeatEachAyahCount === -1 ||
+            currentAyahRepeatRef.current + 1 < cfg.repeatEachAyahCount
+          ) {
+            currentAyahRepeatRef.current += 1;
+            void playSurahAyah(surahNumber, safeAyah, reciter);
             return;
           }
+          currentAyahRepeatRef.current = 0;
 
+          const startSurahMeta = FULL_SURAH_DIRECTORY.find((d) => d.number === fromSurah);
+          const endSurahMeta = FULL_SURAH_DIRECTORY.find((d) => d.number === toSurah);
+          const startSurahMax = startSurahMeta?.ayahCount ?? maxAyahs;
+          const endSurahMax = endSurahMeta?.ayahCount ?? maxAyahs;
+          const safeStart = Math.max(1, Math.min(startSurahMax, cfg.repeatStartAyah));
+          const safeEnd =
+            toSurah === fromSurah
+              ? Math.max(safeStart, Math.min(endSurahMax, cfg.repeatEndAyah))
+              : Math.max(1, Math.min(endSurahMax, cfg.repeatEndAyah));
+
+          // 2. Advance within the selected single-surah or multi-surah range
+          if (toSurah === fromSurah) {
+            if (safeAyah >= safeStart && safeAyah < safeEnd) {
+              void playSurahAyah(surahNumber, safeAyah + 1, reciter);
+              return;
+            }
+          } else {
+            const isBeforeEndSurah = surahNumber < toSurah;
+            if (isBeforeEndSurah) {
+              if (safeAyah < maxAyahs) {
+                void playSurahAyah(surahNumber, safeAyah + 1, reciter);
+                return;
+              }
+              const nextSurah = surahNumber + 1;
+              const nextEntry = FULL_SURAH_DIRECTORY.find((d) => d.number === nextSurah);
+              void playSurahAyah(nextSurah, 1, reciter, nextEntry?.startPage);
+              return;
+            }
+            if (surahNumber === toSurah && safeAyah < safeEnd) {
+              void playSurahAyah(surahNumber, safeAyah + 1, reciter);
+              return;
+            }
+          }
+
+          // 3. Repeat the entire ayah group M times
           if (
             cfg.repeatCountTarget === -1 ||
             cfg.currentRepeatCount + 1 < cfg.repeatCountTarget
@@ -1427,28 +1489,28 @@ export function Phase1PhoneSimulator({
             const nextCount = cfg.currentRepeatCount + 1;
             repeatConfigRef.current.currentRepeatCount = nextCount;
             setCurrentRepeatCount(nextCount);
-            void playSurahAyah(surahNumber, safeStart, reciter);
+            void playSurahAyah(fromSurah, safeStart, reciter, startSurahMeta?.startPage);
             return;
           }
 
           repeatConfigRef.current.currentRepeatCount = 0;
           setCurrentRepeatCount(0);
 
-          if (!cfg.continueAfterRepeat) {
+          if (cfg.playSelectedOnly || !cfg.continueAfterRepeat) {
             setIsAyahAudioPlaying(false);
             setPlayingAyahKey(null);
             return;
           }
 
-          if (safeEnd < maxAyahs) {
+          if (safeEnd < endSurahMax) {
             isPlayingContinuationTailRef.current = true;
-            showNotice(`اكتمل التكرار — متابعة باقي آيات سورة ${surahEntry?.nameAr ?? ''}`);
-            void playSurahAyah(surahNumber, safeEnd + 1, reciter);
+            showNotice(`اكتمل التكرار — متابعة باقي آيات سورة ${endSurahMeta?.nameAr ?? ''}`);
+            void playSurahAyah(toSurah, safeEnd + 1, reciter);
             return;
           }
 
-          if (cfg.autoPlayNextSurah && surahNumber < 114) {
-            const nextSurah = surahNumber + 1;
+          if (cfg.autoPlayNextSurah && toSurah < 114) {
+            const nextSurah = toSurah + 1;
             const nextEntry = FULL_SURAH_DIRECTORY.find((d) => d.number === nextSurah);
             showNotice(`اكتمل التكرار — الانتقال إلى سورة ${nextEntry?.nameAr ?? nextSurah}`);
             void playSurahAyah(nextSurah, 1, reciter, nextEntry?.startPage);
@@ -1459,6 +1521,9 @@ export function Phase1PhoneSimulator({
           setPlayingAyahKey(null);
           return;
         }
+
+        const isSameRepeatSurah =
+          cfg.repeatSurahNumber == null || surahNumber === cfg.repeatSurahNumber;
 
         if (cfg.repeatMode === 'surah' && isSameRepeatSurah) {
           if (safeAyah < maxAyahs) {
@@ -1838,6 +1903,62 @@ export function Phase1PhoneSimulator({
       );
     }
   }, [playSurahAyah, playingAyahParts]);
+
+  const cyclePlaybackSpeedWeb = useCallback(() => {
+    const speeds = [0.75, 1.0, 1.25, 1.5];
+    setPlaybackSpeed((prev) => {
+      const idx = speeds.findIndex((s) => Math.abs(s - prev) < 0.05);
+      const next = speeds[(idx + 1) % speeds.length];
+      if (ayahAudioRef.current) {
+        ayahAudioRef.current.playbackRate = next;
+      }
+      return next;
+    });
+  }, []);
+
+  const skipToNextAyahWeb = useCallback(() => {
+    if (pageAyahs.length === 0) return;
+    if (!playingAyahKey) {
+      void playAyahAudio(pageAyahs[0]);
+      return;
+    }
+    const [sStr, aStr] = playingAyahKey.split('_');
+    const s = Number(sStr);
+    const a = Number(aStr);
+    const nextIdx = pageAyahs.findIndex((item) => item.surahNumber === s && item.numberInSurah === a) + 1;
+    if (nextIdx < pageAyahs.length) {
+      void playAyahAudio(pageAyahs[nextIdx]);
+    } else {
+      void playSurahAyah(s, a + 1);
+    }
+  }, [pageAyahs, playAyahAudio, playSurahAyah, playingAyahKey]);
+
+  const skipToPreviousAyahWeb = useCallback(() => {
+    if (pageAyahs.length === 0) return;
+    if (!playingAyahKey) {
+      void playAyahAudio(pageAyahs[0]);
+      return;
+    }
+    const [sStr, aStr] = playingAyahKey.split('_');
+    const s = Number(sStr);
+    const a = Number(aStr);
+    const prevIdx = pageAyahs.findIndex((item) => item.surahNumber === s && item.numberInSurah === a) - 1;
+    if (prevIdx >= 0) {
+      void playAyahAudio(pageAyahs[prevIdx]);
+    } else if (a > 1) {
+      void playSurahAyah(s, a - 1);
+    }
+  }, [pageAyahs, playAyahAudio, playSurahAyah, playingAyahKey]);
+
+  const togglePlayPauseWeb = useCallback(() => {
+    if (isAyahAudioPlaying) {
+      pauseAyahAudio();
+    } else if (playingAyahKey) {
+      resumePausedAyah();
+    } else if (pageAyahs.length > 0) {
+      void playAyahAudio(pageAyahs[0]);
+    }
+  }, [isAyahAudioPlaying, pageAyahs, pauseAyahAudio, playAyahAudio, playingAyahKey, resumePausedAyah]);
 
   // Smoothly keep active recited ayah centered in Mushaf viewport whenever page/ayah renders
   useEffect(() => {
@@ -2299,57 +2420,78 @@ export function Phase1PhoneSimulator({
                       </form>
                     )}
 
-                    <div className="flex items-center justify-between gap-1.5">
-                      <select
-                        value={selectedReciterId}
-                        onChange={(e) => {
-                          bumpMushafControlsTimer();
-                          handleChangeReciter(e.target.value);
-                        }}
-                        aria-label="اختيار المقرئ"
-                        className={`flex-1 min-w-0 text-[10px] font-semibold rounded-lg px-2 py-1 border border-black/10 ${palette.card} ${palette.text}`}
+                    {/* Audio Player Bar harmonized with active app theme */}
+                    <div
+                      className={`${palette.surface} ${palette.text} rounded-xl p-2 shadow-md border border-slate-500/20`}
+                    >
+                      <div
+                        className={`flex items-center justify-between px-2 pb-1 text-[10px] ${palette.muted} border-b border-slate-500/15`}
                       >
-                        {MUSHAF_RECITERS.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            الشيخ {r.name}
-                          </option>
-                        ))}
-                      </select>
+                        <span className="truncate">
+                          القارئ: {MUSHAF_RECITERS.find((r) => r.id === selectedReciterId)?.name}
+                        </span>
+                        {playbackSpeed !== 1 && (
+                          <span className={`${palette.accent} font-bold`}>{playbackSpeed}x</span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-around pt-1.5">
+                        {/* 1. Stop */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            bumpMushafControlsTimer();
+                            stopAyahAudio();
+                          }}
+                          className={`p-1.5 rounded-lg hover:bg-slate-500/10 ${palette.text} cursor-pointer`}
+                          title="إيقاف التلاوة"
+                        >
+                          <Square className="w-4 h-4 fill-current opacity-85" />
+                        </button>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                        {/* 2. Previous Ayah */}
                         <button
                           type="button"
                           onClick={() => {
                             bumpMushafControlsTimer();
-                            adjustZoom(-0.1);
+                            skipToPreviousAyahWeb();
                           }}
-                          className={`p-1 rounded-lg ${palette.chipIdle}`}
-                          title="تصغير الخط"
+                          className={`p-1.5 rounded-lg hover:bg-slate-500/10 ${palette.text} cursor-pointer`}
+                          title="الآية السابقة"
                         >
-                          <ZoomOut className="w-3.5 h-3.5" />
+                          <SkipBack className="w-4 h-4 opacity-85" />
                         </button>
+
+                        {/* 3. Play / Pause */}
                         <button
                           type="button"
                           onClick={() => {
                             bumpMushafControlsTimer();
-                            setZoomScale(1);
+                            togglePlayPauseWeb();
                           }}
-                          className="text-[10px] font-bold tabular-nums px-0.5"
-                          title="الحجم الافتراضي"
+                          className={`p-1.5 rounded-xl ${palette.primaryBg} text-white hover:opacity-90 shadow-sm cursor-pointer`}
+                          title="تشغيل / إيقاف"
                         >
-                          {Math.round(zoomScale * 100)}%
+                          {isAyahAudioPlaying ? (
+                            <Pause className="w-5 h-5 fill-current" />
+                          ) : (
+                            <Play className="w-5 h-5 fill-current ml-0.5" />
+                          )}
                         </button>
+
+                        {/* 4. Next Ayah */}
                         <button
                           type="button"
                           onClick={() => {
                             bumpMushafControlsTimer();
-                            adjustZoom(0.1);
+                            skipToNextAyahWeb();
                           }}
-                          className={`p-1 rounded-lg ${palette.chipIdle}`}
-                          title="تكبير الخط"
+                          className={`p-1.5 rounded-lg hover:bg-slate-500/10 ${palette.text} cursor-pointer`}
+                          title="الآية التالية"
                         >
-                          <ZoomIn className="w-3.5 h-3.5" />
+                          <SkipForward className="w-4 h-4 opacity-85" />
                         </button>
+
+                        {/* 5. Repeat */}
                         <button
                           type="button"
                           onClick={() => {
@@ -2360,58 +2502,52 @@ export function Phase1PhoneSimulator({
                                 surahNameAr: currentPrimarySurah,
                                 ayahCount: currentSurahAyahCount,
                               });
-                              repeatConfigRef.current.repeatSurahNumber = currentPrimarySurahNum;
                             }
                             setShowRepeatSheet(true);
                           }}
-                          className={`p-1 rounded-lg ${
-                            repeatMode !== 'off' ? palette.chipActive : palette.chipIdle
+                          className={`p-1.5 rounded-lg hover:bg-slate-500/10 cursor-pointer ${
+                            repeatMode !== 'off' || repeatEachAyahCount > 1
+                              ? palette.accent
+                              : `${palette.text} opacity-85`
                           }`}
-                          title="التكرار"
+                          title="التشغيل والتكرار"
                         >
-                          {repeatMode === 'ayah' ? (
-                            <Repeat1 className="w-3.5 h-3.5" />
-                          ) : (
-                            <Repeat className="w-3.5 h-3.5" />
-                          )}
+                          <Repeat className="w-4 h-4" />
                         </button>
+
+                        {/* 6. Speed */}
                         <button
                           type="button"
                           onClick={() => {
                             bumpMushafControlsTimer();
-                            if (isAyahAudioPlaying) {
-                              pauseAyahAudio();
-                            } else if (repeatMode === 'ayah') {
-                              isPlayingContinuationTailRef.current = false;
-                              repeatConfigRef.current.currentRepeatCount = 0;
-                              repeatConfigRef.current.repeatSurahNumber = activeRepeatSurahNum;
-                              setCurrentRepeatCount(0);
-                              void playSurahAyah(activeRepeatSurahNum, repeatStartAyah);
-                            } else if (repeatMode === 'surah') {
-                              isPlayingContinuationTailRef.current = false;
-                              repeatConfigRef.current.currentRepeatCount = 0;
-                              repeatConfigRef.current.repeatSurahNumber = activeRepeatSurahNum;
-                              setCurrentRepeatCount(0);
-                              void playSurahAyah(activeRepeatSurahNum, 1);
-                            } else if (pageSurahGroups.length > 1) {
-                              setShowMultiSurahPlayModal(true);
-                            } else if (
-                              playingAyahParts &&
-                              pageSurahGroups[0]?.surahNumber === playingAyahParts.surahNumber
-                            ) {
-                              resumePausedAyah();
-                            } else if (pageAyahs.length > 0) {
-                              playAyahAudio(pageAyahs[0]);
-                            }
+                            cyclePlaybackSpeedWeb();
                           }}
-                          className={`p-1 rounded-lg text-white ${palette.primaryBg}`}
-                          title="تشغيل/إيقاف"
+                          className={`p-1.5 rounded-lg hover:bg-slate-500/10 cursor-pointer ${
+                            playbackSpeed !== 1
+                              ? palette.accent
+                              : `${palette.text} opacity-85`
+                          }`}
+                          title="سرعة التشغيل"
                         >
-                          {isAyahAudioPlaying ? (
-                            <Pause className="w-3.5 h-3.5" />
-                          ) : (
-                            <Play className="w-3.5 h-3.5" />
-                          )}
+                          <Gauge className="w-4 h-4" />
+                        </button>
+
+                        {/* 7. Settings / Reciter */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            bumpMushafControlsTimer();
+                            const currentIdx = MUSHAF_RECITERS.findIndex(
+                              (r) => r.id === selectedReciterId
+                            );
+                            const nextReciter =
+                              MUSHAF_RECITERS[(currentIdx + 1) % MUSHAF_RECITERS.length];
+                            handleChangeReciter(nextReciter.id);
+                          }}
+                          className={`p-1.5 rounded-lg hover:bg-slate-500/10 ${palette.text} cursor-pointer`}
+                          title="تغيير المقرئ"
+                        >
+                          <Settings className="w-4 h-4 opacity-85" />
                         </button>
                       </div>
                     </div>
@@ -2856,8 +2992,8 @@ export function Phase1PhoneSimulator({
                                         className={`cursor-pointer rounded px-[1px] transition-colors ${
                                           isPlayingWord
                                             ? isAyahAudioPlaying
-                                              ? 'bg-amber-400/35 dark:bg-amber-500/35 ring-1 ring-amber-500/60'
-                                              : 'bg-amber-400/20 dark:bg-amber-500/20 ring-1 ring-amber-500/40'
+                                              ? 'bg-emerald-600/22 dark:bg-emerald-900/45 ring-1 ring-emerald-600/40 rounded'
+                                              : 'bg-emerald-600/15 dark:bg-emerald-900/30 ring-1 ring-emerald-600/30 rounded'
                                             : isQuickSelectedWord
                                             ? 'bg-emerald-500/20 ring-1 ring-emerald-600/45'
                                             : isInRepeatRange
@@ -2972,8 +3108,8 @@ export function Phase1PhoneSimulator({
                                         className={`cursor-pointer transition rounded-md px-0.5 ${
                                           isPlayingThis
                                             ? isAyahAudioPlaying
-                                              ? 'bg-amber-400/35 dark:bg-amber-500/35 ring-1 ring-amber-500/65'
-                                              : 'bg-amber-400/22 dark:bg-amber-500/22 ring-1 ring-amber-500/45'
+                                              ? 'bg-emerald-600/22 dark:bg-emerald-900/45 ring-1 ring-emerald-600/40 rounded'
+                                              : 'bg-emerald-600/15 dark:bg-emerald-900/30 ring-1 ring-emerald-600/30 rounded'
                                             : isQuickSelectedThis
                                             ? 'bg-emerald-500/20 ring-1 ring-emerald-600/50'
                                             : isInRepeatRange
@@ -3310,269 +3446,355 @@ export function Phase1PhoneSimulator({
                   </div>
                 )}
 
-                {/* Advanced Repeat Settings Bottom Sheet */}
-                {showRepeatSheet && (
-                  <div className="absolute inset-0 z-30 bg-black/55 flex flex-col justify-end">
-                    <div
-                      className={`rounded-t-3xl p-4 border-t border-amber-500/35 max-h-[88%] overflow-y-auto space-y-3 ${palette.surface} ${palette.text}`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-xs font-bold">
-                          <Repeat className={`w-4 h-4 ${palette.accent}`} />
-                          <span>إعدادات التكرار المتقدمة</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setShowRepeatSheet(false)}
-                          className="p-1.5 rounded-lg bg-black/5"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-
-                      {/* Repeat Mode Selector */}
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {(
-                          [
-                            { id: 'off', label: 'إيقاف التكرار' },
-                            { id: 'ayah', label: 'تكرار آيات' },
-                            { id: 'surah', label: 'السورة كاملة' },
-                          ] as const
-                        ).map((m) => (
+                {/* Advanced Repeat Settings Bottom Sheet Matching Ayah App Screenshot 1 */}
+                {showRepeatSheet && (() => {
+                  const effectiveToSurahNum = repeatToSurahNumber ?? activeRepeatSurahNum;
+                  const effectiveToSurahMeta = FULL_SURAH_DIRECTORY.find(
+                    (d) => d.number === effectiveToSurahNum
+                  );
+                  const effectiveToSurahAyahCount =
+                    effectiveToSurahMeta?.ayahCount ?? activeRepeatSurahAyahCount;
+                  const repeatCountOptions = [
+                    { val: -1, label: '∞' },
+                    { val: 1, label: '١' },
+                    { val: 2, label: '٢' },
+                    { val: 3, label: '٣' },
+                    { val: 5, label: '٥' },
+                    { val: 10, label: '١٠' },
+                  ];
+                  const speedOptions = [
+                    { val: 0.75, label: '٠,٧٥' },
+                    { val: 1.0, label: '١' },
+                    { val: 1.25, label: '١,٢٥' },
+                    { val: 1.5, label: '١,٥' },
+                  ];
+                  return (
+                    <div className="absolute inset-0 z-30 bg-black/50 flex flex-col justify-end">
+                      <div
+                        className={`rounded-t-3xl p-4 ${palette.surface} ${palette.text} border-t border-slate-500/20 max-h-[90%] overflow-y-auto space-y-4 shadow-2xl`}
+                      >
+                        {/* Top Tabs: Collapse ⌵ | Tag 🏷 | Globe 🌐 | Play ▶ (Active) */}
+                        <div className="flex items-center justify-between pb-1 border-b border-slate-500/15">
                           <button
-                            key={m.id}
                             type="button"
-                            onClick={() => {
-                              isPlayingContinuationTailRef.current = false;
-                              setRepeatMode(m.id);
-                              setCurrentRepeatCount(0);
-                              repeatConfigRef.current.currentRepeatCount = 0;
-                              if (m.id === 'off') {
-                                setRepeatTargetSurah(null);
-                                repeatConfigRef.current.repeatSurahNumber = null;
-                              } else if (!repeatTargetSurah) {
-                                setRepeatTargetSurah({
-                                  surahNumber: currentPrimarySurahNum,
-                                  surahNameAr: currentPrimarySurah,
-                                  ayahCount: currentSurahAyahCount,
-                                });
-                                repeatConfigRef.current.repeatSurahNumber = currentPrimarySurahNum;
-                              }
-                            }}
-                            className={`py-2 px-2 rounded-xl text-[11px] font-bold transition ${
-                              repeatMode === m.id ? palette.chipActive : palette.chipIdle
-                            }`}
+                            onClick={() => setShowRepeatSheet(false)}
+                            className={`p-1 rounded-lg ${palette.text} opacity-80 hover:bg-slate-500/10 cursor-pointer`}
+                            aria-label="إغلاق"
                           >
-                            {m.label}
+                            <ChevronDown className="w-6 h-6" />
                           </button>
-                        ))}
-                      </div>
 
-                      {/* Ayah Range Selector when repeatMode === 'ayah' */}
-                      {repeatMode === 'ayah' && (
-                        <div className="space-y-2 pt-1">
-                          <div className={`text-[11px] font-bold ${palette.accent}`}>
-                            تحديد الآيات في سورة {activeRepeatSurahName} (١ إلى {activeRepeatSurahAyahCount})
+                          <div className="flex items-center gap-5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowRepeatSheet(false);
+                                setMushafIndexTab('bookmarks');
+                                setShowSurahPickerModal(true);
+                              }}
+                              className={`p-1 ${palette.muted} hover:opacity-100 cursor-pointer`}
+                              title="العلامات"
+                            >
+                              <Tag className="w-5 h-5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowRepeatSheet(false);
+                                if (pageAyahs.length > 0) {
+                                  setTafsirAyah(pageAyahs[0]);
+                                }
+                              }}
+                              className={`p-1 ${palette.muted} hover:opacity-100 cursor-pointer`}
+                              title="التفسير"
+                            >
+                              <Globe className="w-5 h-5" />
+                            </button>
+
+                            <div className="flex flex-col items-center">
+                              <Play className={`w-5 h-5 ${palette.accent} fill-current`} />
+                              <div className={`w-7 h-0.5 ${palette.primaryBg} rounded-full mt-1`} />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* From / To Selectors */}
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-end gap-2 text-xs">
+                            <select
+                              value={repeatStartAyah}
+                              onChange={(e) => setRepeatStartAyah(Number(e.target.value))}
+                              className={`${palette.card} ${palette.text} font-bold rounded-lg px-2 py-1.5 border border-slate-500/25 outline-none cursor-pointer`}
+                            >
+                              {Array.from(
+                                { length: activeRepeatSurahAyahCount },
+                                (_, i) => i + 1
+                              ).map((num) => (
+                                <option key={num} value={num}>
+                                  {toArabicIndic(num)}
+                                </option>
+                              ))}
+                            </select>
+
+                            <select
+                              value={activeRepeatSurahNum}
+                              onChange={(e) => {
+                                const sNum = Number(e.target.value);
+                                const meta = FULL_SURAH_DIRECTORY.find(
+                                  (d) => d.number === sNum
+                                );
+                                if (meta) {
+                                  setRepeatTargetSurah({
+                                    surahNumber: meta.number,
+                                    surahNameAr: meta.nameAr,
+                                    ayahCount: meta.ayahCount,
+                                  });
+                                  setRepeatStartAyah(1);
+                                  if (effectiveToSurahNum < meta.number) {
+                                    setRepeatToSurahNumber(meta.number);
+                                    setRepeatEndAyah(meta.ayahCount);
+                                  }
+                                }
+                              }}
+                              className={`${palette.card} ${palette.text} font-bold rounded-lg px-3 py-1.5 border border-slate-500/25 outline-none cursor-pointer`}
+                            >
+                              {FULL_SURAH_DIRECTORY.map((s) => (
+                                <option key={s.number} value={s.number}>
+                                  {toArabicIndic(s.number)}. {s.nameAr}
+                                </option>
+                              ))}
+                            </select>
+
+                            <span className={`font-bold ${palette.accent} text-sm w-8 text-right`}>
+                              من
+                            </span>
                           </div>
 
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            {[
-                              { count: 1, label: 'آية واحدة' },
-                              { count: 3, label: '٣ آيات' },
-                              { count: 5, label: '٥ آيات' },
-                              { count: 10, label: '١٠ آيات' },
-                            ].map((preset) => {
-                              const active =
-                                repeatEndAyah - repeatStartAyah + 1 === preset.count;
+                          <div className="flex items-center justify-end gap-2 text-xs">
+                            <select
+                              value={Math.min(repeatEndAyah, effectiveToSurahAyahCount)}
+                              onChange={(e) => setRepeatEndAyah(Number(e.target.value))}
+                              className={`${palette.card} ${palette.text} font-bold rounded-lg px-2 py-1.5 border border-slate-500/25 outline-none cursor-pointer`}
+                            >
+                              {Array.from(
+                                { length: effectiveToSurahAyahCount },
+                                (_, i) => i + 1
+                              ).map((num) => (
+                                <option key={num} value={num}>
+                                  {toArabicIndic(num)}
+                                </option>
+                              ))}
+                            </select>
+
+                            <select
+                              value={effectiveToSurahNum}
+                              onChange={(e) => {
+                                const sNum = Number(e.target.value);
+                                const meta = FULL_SURAH_DIRECTORY.find(
+                                  (d) => d.number === sNum
+                                );
+                                if (meta) {
+                                  setRepeatToSurahNumber(meta.number);
+                                  setRepeatEndAyah(
+                                    Math.min(repeatEndAyah, meta.ayahCount)
+                                  );
+                                }
+                              }}
+                              className={`${palette.card} ${palette.text} font-bold rounded-lg px-3 py-1.5 border border-slate-500/25 outline-none cursor-pointer`}
+                            >
+                              {FULL_SURAH_DIRECTORY.map((s) => (
+                                <option key={s.number} value={s.number}>
+                                  {toArabicIndic(s.number)}. {s.nameAr}
+                                </option>
+                              ))}
+                            </select>
+
+                            <span className={`font-bold ${palette.accent} text-sm w-8 text-right`}>
+                              إلى
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* تشغيل مجموعة الآيات */}
+                        <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-slate-500/15">
+                          <div className="flex items-center gap-3 overflow-x-auto py-1">
+                            {repeatCountOptions.map((opt) => {
+                              const isSelected = repeatCountTarget === opt.val;
                               return (
                                 <button
-                                  key={preset.count}
+                                  key={opt.val}
                                   type="button"
-                                  onClick={() => applyQuickAyahCount(preset.count)}
-                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${
-                                    active ? palette.chipActive : palette.chipIdle
-                                  }`}
+                                  onClick={() => setRepeatCountTarget(opt.val)}
+                                  className="flex flex-col items-center cursor-pointer px-1"
                                 >
-                                  {preset.label}
+                                  <span
+                                    className={`text-sm ${
+                                      isSelected
+                                        ? `font-bold ${palette.accent}`
+                                        : `${palette.text} opacity-75`
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </span>
+                                  <div
+                                    className={`w-4 h-0.5 mt-0.5 rounded-full ${
+                                      isSelected ? palette.primaryBg : 'bg-transparent'
+                                    }`}
+                                  />
                                 </button>
                               );
                             })}
                           </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <div
-                              className={`flex items-center justify-between px-2 py-1.5 rounded-xl border border-black/10 ${palette.card}`}
-                            >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSafeRepeatRange(repeatStartAyah - 1, repeatEndAyah)
-                                }
-                                className="p-1 rounded-lg bg-black/5"
-                                title="إنقاص البداية"
-                              >
-                                <Minus className="w-3.5 h-3.5" />
-                              </button>
-                              <span className="text-[11px] font-bold">
-                                من آية {repeatStartAyah}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSafeRepeatRange(repeatStartAyah + 1, repeatEndAyah)
-                                }
-                                className="p-1 rounded-lg bg-black/5"
-                                title="زيادة البداية"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-
-                            <div
-                              className={`flex items-center justify-between px-2 py-1.5 rounded-xl border border-black/10 ${palette.card}`}
-                            >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSafeRepeatRange(repeatStartAyah, repeatEndAyah - 1)
-                                }
-                                className="p-1 rounded-lg bg-black/5"
-                                title="إنقاص النهاية"
-                              >
-                                <Minus className="w-3.5 h-3.5" />
-                              </button>
-                              <span className="text-[11px] font-bold">
-                                إلى آية {repeatEndAyah}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSafeRepeatRange(repeatStartAyah, repeatEndAyah + 1)
-                                }
-                                className="p-1 rounded-lg bg-black/5"
-                                title="زيادة النهاية"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
+                          <span className={`font-semibold ${palette.text} shrink-0`}>
+                            تشغيل مجموعة الآيات:
+                          </span>
                         </div>
-                      )}
 
-                      {/* Repeat Count Chips: 2, 3, 4, 6, 10, ∞ */}
-                      {repeatMode !== 'off' && (
-                        <div className="space-y-2.5 pt-1">
-                          <div className="text-[11px] font-bold">عدد مرات التكرار</div>
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            {[2, 3, 4, 6, 10, -1].map((c) => {
-                              const label = c === -1 ? '∞ مستمر' : `${c} مرات`;
+                        {/* تشغيل كل آية */}
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-3 overflow-x-auto py-1">
+                            {repeatCountOptions.map((opt) => {
+                              const isSelected = repeatEachAyahCount === opt.val;
                               return (
                                 <button
-                                  key={c}
+                                  key={opt.val}
+                                  type="button"
+                                  onClick={() => setRepeatEachAyahCount(opt.val)}
+                                  className="flex flex-col items-center cursor-pointer px-1"
+                                >
+                                  <span
+                                    className={`text-sm ${
+                                      isSelected
+                                        ? `font-bold ${palette.accent}`
+                                        : `${palette.text} opacity-75`
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </span>
+                                  <div
+                                    className={`w-4 h-0.5 mt-0.5 rounded-full ${
+                                      isSelected ? palette.primaryBg : 'bg-transparent'
+                                    }`}
+                                  />
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <span className={`font-semibold ${palette.text} shrink-0`}>
+                            تشغيل كل آية:
+                          </span>
+                        </div>
+
+                        {/* سرعة التشغيل */}
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-4 overflow-x-auto py-1">
+                            {speedOptions.map((opt) => {
+                              const isSelected =
+                                Math.abs(playbackSpeed - opt.val) < 0.05;
+                              return (
+                                <button
+                                  key={opt.val}
                                   type="button"
                                   onClick={() => {
-                                    setRepeatCountTarget(c);
-                                    setCurrentRepeatCount(0);
+                                    setPlaybackSpeed(opt.val);
+                                    if (ayahAudioRef.current) {
+                                      ayahAudioRef.current.playbackRate = opt.val;
+                                    }
                                   }}
-                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold ${
-                                    repeatCountTarget === c
-                                      ? palette.chipActive
-                                      : palette.chipIdle
-                                  }`}
+                                  className="flex flex-col items-center cursor-pointer px-1"
                                 >
-                                  {label}
+                                  <span
+                                    className={`text-sm ${
+                                      isSelected
+                                        ? `font-bold ${palette.accent}`
+                                        : `${palette.text} opacity-75`
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </span>
+                                  <div
+                                    className={`w-5 h-0.5 mt-0.5 rounded-full ${
+                                      isSelected ? palette.primaryBg : 'bg-transparent'
+                                    }`}
+                                  />
                                 </button>
                               );
                             })}
                           </div>
-
-                          {/* Continue After Repeat Toggle */}
-                          <label
-                            className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border border-black/10 cursor-pointer ${palette.card}`}
-                          >
-                            <div>
-                              <div className="text-[11px] font-bold">
-                                التكملة بعد انتهاء عدد التكرار
-                              </div>
-                              <div className="text-[10px] opacity-75">
-                                مواصلة تلاوة باقي آيات نفس السورة تلقائياً بعد انتهاء التكرار
-                              </div>
-                            </div>
-                            <input
-                              type="checkbox"
-                              checked={continueAfterRepeat}
-                              onChange={(e) => setContinueAfterRepeat(e.target.checked)}
-                              className="w-4 h-4 accent-emerald-600 shrink-0"
-                            />
-                          </label>
-
-                          <div className={`text-[11px] font-bold ${palette.accent}`}>
-                            التكرار الحالي: {currentRepeatCount} من{' '}
-                            {repeatCountTarget === -1 ? '∞' : repeatCountTarget}
-                          </div>
+                          <span className={`font-semibold ${palette.text} shrink-0`}>
+                            سرعة التشغيل:
+                          </span>
                         </div>
-                      )}
 
-                      {/* Auto Play Next Surah Toggle (always visible even when Repeat is OFF) */}
-                      <label
-                        className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border border-black/10 cursor-pointer ${palette.card}`}
-                      >
-                        <div>
-                          <div className="text-[11px] font-bold">
-                            الانتقال التلقائي للسورة التالية
-                          </div>
-                          <div className="text-[10px] opacity-75">
-                            إكمال القراءة وتقليب الصفحات تلقائياً عند نهاية كل سورة
-                          </div>
-                        </div>
-                        <input
-                          type="checkbox"
-                          checked={autoPlayNextSurah}
-                          onChange={(e) => setAutoPlayNextSurah(e.target.checked)}
-                          className="w-4 h-4 accent-emerald-600 shrink-0"
-                        />
-                      </label>
-
-                      <div className="flex items-center gap-2 pt-1">
-                        {repeatMode !== 'off' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowRepeatSheet(false);
-                              isPlayingContinuationTailRef.current = false;
-                              repeatConfigRef.current.currentRepeatCount = 0;
-                              repeatConfigRef.current.repeatSurahNumber = activeRepeatSurahNum;
-                              if (!repeatTargetSurah) {
-                                setRepeatTargetSurah({
-                                  surahNumber: activeRepeatSurahNum,
-                                  surahNameAr: activeRepeatSurahName,
-                                  ayahCount: activeRepeatSurahAyahCount,
-                                });
-                              }
-                              setCurrentRepeatCount(0);
-                              if (repeatMode === 'ayah') {
-                                void playSurahAyah(activeRepeatSurahNum, repeatStartAyah);
-                              } else {
-                                void playSurahAyah(activeRepeatSurahNum, 1);
-                              }
+                        {/* شغل ما تم اختياره من الآيات فقط */}
+                        <label className="flex items-center justify-end gap-2 text-xs cursor-pointer py-1">
+                          <span className={palette.text}>
+                            شغل ما تم اختياره من الآيات فقط
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={playSelectedOnly}
+                            onChange={(e) => {
+                              setPlaySelectedOnly(e.target.checked);
+                              setContinueAfterRepeat(!e.target.checked);
                             }}
-                            className={`flex-1 py-2.5 rounded-xl text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 ${palette.primaryBg}`}
-                          >
-                            <Play className="w-4 h-4" />
-                            <span>تشغيل بالتكرار</span>
-                          </button>
-                        )}
+                            className="w-4 h-4 rounded accent-emerald-600 cursor-pointer"
+                          />
+                        </label>
+
+                        {/* زر تطبيق */}
                         <button
                           type="button"
-                          onClick={() => setShowRepeatSheet(false)}
-                          className={`flex-1 py-2.5 rounded-xl text-xs font-bold ${palette.chipIdle}`}
+                          onClick={() => {
+                            const safeToSurah = Math.max(
+                              activeRepeatSurahNum,
+                              effectiveToSurahNum
+                            );
+                            const safeToMax =
+                              FULL_SURAH_DIRECTORY.find((d) => d.number === safeToSurah)
+                                ?.ayahCount ?? effectiveToSurahAyahCount;
+                            const safeEnd =
+                              safeToSurah === activeRepeatSurahNum
+                                ? Math.max(
+                                    repeatStartAyah,
+                                    Math.min(repeatEndAyah, safeToMax)
+                                  )
+                                : Math.max(1, Math.min(repeatEndAyah, safeToMax));
+                            setShowRepeatSheet(false);
+                            setRepeatMode('ayah');
+                            setRepeatToSurahNumber(safeToSurah);
+                            setRepeatEndAyah(safeEnd);
+                            isPlayingContinuationTailRef.current = false;
+                            currentAyahRepeatRef.current = 0;
+                            repeatConfigRef.current.currentRepeatCount = 0;
+                            repeatConfigRef.current.repeatMode = 'ayah';
+                            repeatConfigRef.current.repeatSurahNumber =
+                              activeRepeatSurahNum;
+                            repeatConfigRef.current.repeatToSurahNumber = safeToSurah;
+                            repeatConfigRef.current.repeatStartAyah = repeatStartAyah;
+                            repeatConfigRef.current.repeatEndAyah = safeEnd;
+                            repeatConfigRef.current.repeatCountTarget = repeatCountTarget;
+                            repeatConfigRef.current.repeatEachAyahCount =
+                              repeatEachAyahCount;
+                            repeatConfigRef.current.playbackSpeed = playbackSpeed;
+                            repeatConfigRef.current.playSelectedOnly = playSelectedOnly;
+                            repeatConfigRef.current.continueAfterRepeat =
+                              !playSelectedOnly;
+                            setCurrentRepeatCount(0);
+                            if (ayahAudioRef.current) {
+                              ayahAudioRef.current.playbackRate = playbackSpeed;
+                            }
+                            void playSurahAyah(activeRepeatSurahNum, repeatStartAyah);
+                          }}
+                          className={`w-full py-2.5 rounded-xl text-sm font-bold ${palette.primaryBg} hover:opacity-95 text-white shadow transition cursor-pointer`}
                         >
-                          إغلاق
+                          تطبيق
                         </button>
                       </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Tafsir Bottom Sheet Modal */}
                 {tafsirAyah && (
