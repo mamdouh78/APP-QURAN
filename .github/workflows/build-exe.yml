@@ -32,14 +32,16 @@ jobs:
           npm install --no-audit --no-fund
           npm install --no-save --no-audit --no-fund electron@^33.2.1 electron-builder@^25.1.8
 
-      - name: Build Windows Portable EXE
+      - name: Build Compressed Windows Installer EXE
         shell: pwsh
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
+          node scripts/prepare-win-folders.cjs
           npm run build
-          npx electron-builder --win portable --x64
-          $exeFile = Get-ChildItem "release-win\*.exe" | Select-Object -First 1
+          npx electron-builder --win nsis --x64
+          $exeFile = Get-ChildItem "release-win\*.exe" | Where-Object { $_.Name -notmatch 'blockmap' } | Select-Object -First 1
+          if (-not $exeFile) { throw "No EXE file generated in release-win" }
           if ($exeFile.Name -ne "RafiqAlQuran-Windows.exe") {
             Copy-Item $exeFile.FullName "release-win\RafiqAlQuran-Windows.exe" -Force
           }
@@ -80,8 +82,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: win-latest
-          name: "رفيق القرآن — إصدار الكمبيوتر Windows Portable EXE"
-          body: "إصدار برنامج رفيق القرآن للكمبيوتر (Windows): تشغيل مباشر بدون تثبيت (RafiqAlQuran-Windows.exe)."
+          name: "رفيق القرآن — نسخة الكمبيوتر المضغوطة (Windows EXE)"
+          body: "ملف تثبيت/فك ضغط مضغوط للكمبيوتر (RafiqAlQuran-Windows.exe): يفك البرنامج بأيقونته الرسمية وينشئ اختصاراً على سطح المكتب، وبجواره مجلد الشيوخ (مجلد مستقل لكل شيخ) ومجلد المؤذنين."
           make_latest: false
           overwrite_files: true
           files: release-win-files/*

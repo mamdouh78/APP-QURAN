@@ -57,6 +57,118 @@ function resolveUserDataDir() {
   }
 }
 
+const SHEIKH_FOLDERS = [
+  'مشاري راشد العفاسي',
+  'محمود خليل الحصري',
+  'محمد صديق المنشاوي',
+  'عبد الباسط عبد الصمد',
+  'ماهر المعيقلي',
+  'محمد جبريل',
+  'سعود الشريم',
+  'عبد الرحمن السديس',
+  'ياسر الدوسري',
+  'ناصر القطامي',
+];
+
+const MUEZZIN_FOLDERS = [
+  'الشيخ علي أحمد ملا (الحرم المكي)',
+  'الشيخ منصور الزهراني (الحرم النبوي)',
+  'الشيخ فاروق حضراوي (الحرم المكي)',
+  'الشيخ نايف فيدة (الحرم المكي)',
+  'الشيخ علي أحمد ملا (مكة الكلاسيكي)',
+  'مشاري راشد العفاسي (الكويت)',
+  'مشاري راشد العفاسي (أذان الفجر)',
+  'عبد الباسط عبد الصمد (مصر)',
+  'الشيخ محمد رفعت (القاهرة)',
+  'الشيخ مصطفى إسماعيل (مصر)',
+  'الشيخ محمود علي البناء (القاهرة)',
+  'الشيخ محمد صديق المنشاوي (مصر)',
+  'الشيخ محمود خليل الحصري (القاهرة)',
+  'الشيخ أبو العينين شعيشع (القاهرة)',
+  'الشيخ سيد النقشبندي (مصر)',
+  'الشيخ نصر الدين طوبار (مصر)',
+  'الشيخ محمود الطوخي (مسجد الرفاعي)',
+  'ناصر القطامي (الرياض)',
+  'ياسر الدوسري (الحرم المكي)',
+  'حمد الدغريري (جدة)',
+  'الشيخ عمر القزابري (المغرب)',
+  'الشيخ ناجي قزاز (المسجد الأقصى)',
+  'التكبيرات',
+];
+
+function getAppBaseDir() {
+  if (process.defaultApp || process.env.NODE_ENV === 'development') {
+    return path.join(app.getPath('appData'), 'RafiqAlQuran_DevData');
+  }
+  return process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(process.execPath);
+}
+
+function getMediaFolders() {
+  const baseDir = getAppBaseDir();
+  return {
+    baseDir,
+    sheikhsDir: path.join(baseDir, 'الشيوخ'),
+    muezzinsDir: path.join(baseDir, 'المؤذنين'),
+  };
+}
+
+function ensureMediaFolders() {
+  try {
+    const { sheikhsDir, muezzinsDir } = getMediaFolders();
+    fs.mkdirSync(sheikhsDir, { recursive: true });
+    fs.mkdirSync(muezzinsDir, { recursive: true });
+
+    for (const name of SHEIKH_FOLDERS) {
+      fs.mkdirSync(path.join(sheikhsDir, name), { recursive: true });
+    }
+    for (const name of MUEZZIN_FOLDERS) {
+      fs.mkdirSync(path.join(muezzinsDir, name), { recursive: true });
+    }
+
+    const adhanTarget = path.join(
+      muezzinsDir,
+      MUEZZIN_FOLDERS[0],
+      'adhan_makkah.mp3'
+    );
+    const adhanSrcCandidates = [
+      path.join(__dirname, '..', 'dist', 'audio', 'adhan_makkah.mp3'),
+      path.join(__dirname, '..', 'public', 'audio', 'adhan_makkah.mp3'),
+    ];
+    if (!fs.existsSync(adhanTarget)) {
+      for (const src of adhanSrcCandidates) {
+        if (fs.existsSync(src)) {
+          fs.copyFileSync(src, adhanTarget);
+          break;
+        }
+      }
+    }
+  } catch (_) {}
+}
+
+function createDesktopShortcut(force = false) {
+  if (process.platform !== 'win32' || process.defaultApp || !app.isPackaged) {
+    return false;
+  }
+  try {
+    const desktopDir = app.getPath('desktop');
+    const shortcutPath = path.join(desktopDir, 'رفيق القرآن الكريم.lnk');
+    if (!force && fs.existsSync(shortcutPath)) {
+      return true;
+    }
+    const targetExe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+    const cwd = path.dirname(targetExe);
+    return shell.writeShortcutLink(shortcutPath, force ? 'replace' : 'create', {
+      target: targetExe,
+      cwd,
+      description: 'رفيق القرآن الكريم الشامل',
+      icon: targetExe,
+      iconIndex: 0,
+    });
+  } catch (_) {
+    return false;
+  }
+}
+
 // يجب ضبط مسار بيانات المستخدم قبل requestSingleInstanceLock وقبل whenReady
 app.setPath('userData', resolveUserDataDir());
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -246,6 +358,33 @@ async function createWindow() {
                 }
               },
             },
+            {
+              label: 'فتح مجلد الشيوخ',
+              click: () => {
+                ensureMediaFolders();
+                void shell.openPath(getMediaFolders().sheikhsDir);
+              },
+            },
+            {
+              label: 'فتح مجلد المؤذنين',
+              click: () => {
+                ensureMediaFolders();
+                void shell.openPath(getMediaFolders().muezzinsDir);
+              },
+            },
+            {
+              label: 'إنشاء اختصار على سطح المكتب',
+              click: () => {
+                const ok = createDesktopShortcut(true);
+                if (ok) {
+                  dialog.showMessageBox({
+                    type: 'info',
+                    title: 'رفيق القرآن الكريم',
+                    message: 'تم إنشاء اختصار البرنامج على سطح المكتب بنجاح.',
+                  });
+                }
+              },
+            },
             { type: 'separator' },
             {
               label: 'إغلاق التطبيق',
@@ -284,6 +423,8 @@ if (!gotSingleLock) {
 
   app.whenReady().then(async () => {
     try {
+      ensureMediaFolders();
+      createDesktopShortcut(false);
       await createWindow();
     } catch (err) {
       dialog.showErrorBox(

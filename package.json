@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "tsc --noEmit",
-    "dist:win": "vite build && electron-builder --win portable --x64"
+    "dist:win": "node scripts/prepare-win-folders.cjs && vite build && electron-builder --win nsis --x64"
   },
   "dependencies": {
     "@types/adm-zip": "^0.5.8",
@@ -39,8 +39,9 @@
     "appId": "com.rafiq.quran.desktop",
     "productName": "رفيق القرآن الكريم",
     "asar": false,
+    "compression": "maximum",
     "directories": {
-      "buildResources": "build",
+      "buildResources": "electron",
       "output": "release-win"
     },
     "files": [
@@ -48,21 +49,40 @@
       "!dist/RafiqAlQuran-Complete-Project.zip",
       "!dist/assets/aistudio/**",
       "electron/**/*",
+      "!win-extra/**",
       "!node_modules/**/*"
+    ],
+    "extraFiles": [
+      {
+        "from": "win-extra",
+        "to": ".",
+        "filter": [
+          "**/*"
+        ]
+      }
     ],
     "win": {
       "executableName": "RafiqAlQuran",
       "requestedExecutionLevel": "asInvoker",
       "target": [
         {
-          "target": "portable",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
         }
       ],
-      "icon": "build/icon.png",
-      "artifactName": "RafiqAlQuran-Windows.${ext}"
+      "icon": "electron/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "رفيق القرآن الكريم",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "RafiqAlQuran-Windows-Setup.${ext}"
     }
   }
 }
