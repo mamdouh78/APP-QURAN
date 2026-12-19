@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "tsc --noEmit",
-    "dist:win": "node scripts/prepare-win-folders.cjs && vite build && electron-builder --win nsis --x64"
+    "dist:win": "node scripts/prepare-win-folders.cjs && vite build && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
     "@types/adm-zip": "^0.5.8",

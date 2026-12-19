@@ -39,7 +39,7 @@ jobs:
         run: |
           node scripts/prepare-win-folders.cjs
           npm run build
-          npx electron-builder --win nsis --x64
+          npx electron-builder --win nsis --x64 --publish never
           $exeFile = Get-ChildItem "release-win\*.exe" | Where-Object { $_.Name -notmatch 'blockmap' } | Select-Object -First 1
           if (-not $exeFile) { throw "No EXE file generated in release-win" }
           if ($exeFile.Name -ne "RafiqAlQuran-Windows.exe") {
