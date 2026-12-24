@@ -342,6 +342,7 @@ fun MutashabihatExplorerScreen(
                 )
             }
         }
+        }
     }
 }
 
@@ -488,7 +489,6 @@ private fun MutashabihGroupCard(
                     }
                 }
             }
-        }
         }
     }
 }
