@@ -3,7 +3,26 @@ export type MushafEditionId =
   | 'madinah-digital'
   | 'tajweed-colored'
   | 'warsh'
-  | 'qalun';
+  | 'qalun'
+  | 'shubah'
+  | 'dori'
+  | 'soosi'
+  | 'bazzi'
+  | 'qunbul';
+
+export const RIWAYAH_EDITION_SLUGS: Partial<Record<MushafEditionId, string>> = {
+  warsh: 'ara-quranwarsh',
+  qalun: 'ara-quranqaloon',
+  shubah: 'ara-quranshouba',
+  dori: 'ara-qurandoori',
+  soosi: 'ara-quransoosi',
+  bazzi: 'ara-quranbazzi',
+  qunbul: 'ara-quranqumbul',
+};
+
+export function isRiwayahEdition(edition: MushafEditionId): boolean {
+  return Boolean(RIWAYAH_EDITION_SLUGS[edition]);
+}
 
 export interface MushafPageAyahItem {
   surahNumber: number;
@@ -755,7 +774,7 @@ async function fetchTajweedPage(
 }
 
 async function fetchRiwayahSurahMap(
-  editionSlug: 'ara-quranwarsh' | 'ara-quranqaloon',
+  editionSlug: string,
   surahNumber: number
 ): Promise<Map<number, string>> {
   const cacheKey = `${editionSlug}_${surahNumber}`;
@@ -807,7 +826,7 @@ export function getCachedPageByEditionSync(
     return null;
   }
 
-  if (edition === 'warsh' || edition === 'qalun') {
+  if (isRiwayahEdition(edition)) {
     const riwayahHit = riwayahPageMemoryCache.get(`${edition}_${safePage}`);
     if (riwayahHit && riwayahHit.length > 0) {
       return {
@@ -877,8 +896,9 @@ export async function fetchPageByEdition(
 
     const baseAyahs = await fetchPageAyahs(safePage, downloadedMushafPages);
 
-    if (edition === 'warsh' || edition === 'qalun') {
-      const slug = edition === 'warsh' ? 'ara-quranwarsh' : 'ara-quranqaloon';
+    const riwayahSlug = RIWAYAH_EDITION_SLUGS[edition];
+    if (riwayahSlug) {
+      const slug = riwayahSlug;
       const distinctSurahs = Array.from(new Set(baseAyahs.map((a) => a.surahNumber)));
       try {
         const surahMaps = new Map<number, Map<number, string>>();

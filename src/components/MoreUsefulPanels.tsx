@@ -10,7 +10,6 @@ import {
   GitCompareArrows,
   Heart,
   Moon,
-  Plus,
   RotateCcw,
   Search,
   Settings,
@@ -573,6 +572,31 @@ interface ReadingSessionItem {
 
 const STATS_STORAGE_KEY = 'rafiq_reading_sessions_v1';
 
+interface KhatmahPlanState {
+  targetDays: number;
+  startDateIso: string;
+  startPage: number;
+  pagesCompletedTotal: number;
+}
+
+const KHATMAH_PLAN_STORAGE_KEY = 'rafiq_khatmah_plan_v1';
+const TOTAL_MUSHAF_PAGES = 604;
+
+function getTodayIso(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function diffDaysInclusive(startIso: string, endIso: string): number {
+  const a = new Date(`${startIso}T12:00:00`).getTime();
+  const b = new Date(`${endIso}T12:00:00`).getTime();
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 1;
+  return Math.max(1, Math.floor((b - a) / 86400000) + 1);
+}
+
 export function ReadingStatsPhoneTab({
   palette,
   currentPage,
@@ -600,76 +624,330 @@ export function ReadingStatsPhoneTab({
     ];
   });
 
-  const totalSessionPages = sessions.reduce((sum, s) => sum + s.pages, 0);
-  const totalMinutes = sessions.reduce((sum, s) => sum + s.minutes, 0);
-
-  const handleAddSession = () => {
-    const next: ReadingSessionItem = {
-      id: `s_${Date.now()}`,
-      date: getTodayGregorianLabel(),
-      pages: Math.max(4, suggestedDailyPages),
-      minutes: 15,
-    };
-    const updated = [next, ...sessions].slice(0, 12);
-    setSessions(updated);
+  const [plan, setPlan] = useState<KhatmahPlanState>(() => {
     try {
-      localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(updated));
+      const raw = localStorage.getItem(KHATMAH_PLAN_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<KhatmahPlanState>;
+        if (parsed.targetDays && parsed.startDateIso) {
+          return {
+            targetDays: Math.max(5, Math.min(365, Number(parsed.targetDays) || 30)),
+            startDateIso: parsed.startDateIso,
+            startPage: Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, Number(parsed.startPage) || 1)),
+            pagesCompletedTotal: Math.max(0, Number(parsed.pagesCompletedTotal) || 0),
+          };
+        }
+      }
     } catch {
-      // ignore storage quota
+      // ignore
+    }
+    return {
+      targetDays: 30,
+      startDateIso: getTodayIso(),
+      startPage: Math.max(1, Math.min(TOTAL_MUSHAF_PAGES, currentPage)),
+      pagesCompletedTotal: Math.max(0, completedToday),
+    };
+  });
+
+  const [customDaysInput, setCustomDaysInput] = useState<string>(String(plan.targetDays));
+  const [rebalanceNotice, setRebalanceNotice] = useState<string | null>(null);
+
+  const persistPlan = (next: KhatmahPlanState) => {
+    setPlan(next);
+    try {
+      localStorage.setItem(KHATMAH_PLAN_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
     }
   };
 
+  const todayIso = getTodayIso();
+  const elapsedDays = diffDaysInclusive(plan.startDateIso, todayIso);
+  const remainingDays = Math.max(1, plan.targetDays - elapsedDays + 1);
+  const actualReadPages = Math.min(
+    TOTAL_MUSHAF_PAGES,
+    Math.max(plan.pagesCompletedTotal, Math.max(0, currentPage - 1))
+  );
+  const remainingPages = Math.max(0, TOTAL_MUSHAF_PAGES - actualReadPages);
+  const baseDailyTarget = Math.max(1, Math.ceil((TOTAL_MUSHAF_PAGES - (plan.startPage - 1)) / plan.targetDays));
+  const expectedByToday = Math.min(
+    TOTAL_MUSHAF_PAGES,
+    (plan.startPage - 1) + baseDailyTarget * Math.max(0, elapsedDays - 1)
+  );
+  const missedPages = Math.max(0, expectedByToday - actualReadPages);
+  const adjustedDailyTarget =
+    remainingPages === 0 ? 0 : Math.max(1, Math.ceil(remainingPages / remainingDays));
+  const planPercent = Math.min(100, Math.round((actualReadPages / TOTAL_MUSHAF_PAGES) * 100));
+  const estimatedFinishDate = useMemo(() => {
+    const finish = new Date();
+    finish.setDate(finish.getDate() + Math.max(0, remainingDays - 1));
+    return formatGregorianDateAr(finish, false);
+  }, [remainingDays]);
+
+  const totalSessionPages = sessions.reduce((sum, s) => sum + s.pages, 0);
+  const totalMinutes = sessions.reduce((sum, s) => sum + s.minutes, 0);
+
+  const handleSelectTargetDays = (days: number) => {
+    const clamped = Math.max(5, Math.min(365, Math.round(days)));
+    setCustomDaysInput(String(clamped));
+    persistPlan({
+      targetDays: clamped,
+      startDateIso: todayIso,
+      startPage: Math.min(TOTAL_MUSHAF_PAGES, actualReadPages + 1),
+      pagesCompletedTotal: actualReadPages,
+    });
+    setRebalanceNotice(
+      `تم تحديث الخطة إلى ${toArabicDigits(clamped)} يوماً بورد يومي ${toArabicDigits(
+        Math.max(1, Math.ceil(Math.max(1, TOTAL_MUSHAF_PAGES - actualReadPages) / clamped))
+      )} صفحة`
+    );
+    window.setTimeout(() => setRebalanceNotice(null), 3000);
+  };
+
+  const handleAutoRebalance = () => {
+    const newStartPage = Math.min(TOTAL_MUSHAF_PAGES, actualReadPages + 1);
+    const nextPlan: KhatmahPlanState = {
+      targetDays: remainingDays,
+      startDateIso: todayIso,
+      startPage: newStartPage,
+      pagesCompletedTotal: actualReadPages,
+    };
+    persistPlan(nextPlan);
+    setRebalanceNotice(
+      `تمت إعادة التوزيع تلقائياً: ${toArabicDigits(adjustedDailyTarget)} صفحة يومياً خلال ${toArabicDigits(remainingDays)} يوماً`
+    );
+    window.setTimeout(() => setRebalanceNotice(null), 3200);
+  };
+
+  const handleLogPages = (pagesToAdd: number, minutesToAdd: number) => {
+    const nextSession: ReadingSessionItem = {
+      id: `s_${Date.now()}`,
+      date: getTodayGregorianLabel(),
+      pages: pagesToAdd,
+      minutes: minutesToAdd,
+    };
+    const updatedSessions = [nextSession, ...sessions].slice(0, 12);
+    setSessions(updatedSessions);
+    try {
+      localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(updatedSessions));
+    } catch {
+      // ignore storage quota
+    }
+    const nextTotal = Math.min(TOTAL_MUSHAF_PAGES, actualReadPages + pagesToAdd);
+    persistPlan({
+      ...plan,
+      pagesCompletedTotal: nextTotal,
+    });
+  };
+
+  const handleResetPlan = () => {
+    const reset: KhatmahPlanState = {
+      targetDays: 30,
+      startDateIso: todayIso,
+      startPage: 1,
+      pagesCompletedTotal: 0,
+    };
+    setCustomDaysInput('30');
+    persistPlan(reset);
+    setRebalanceNotice('تم بدء خطة ختمة جديدة من الصفحة ١');
+    window.setTimeout(() => setRebalanceNotice(null), 2600);
+  };
+
+  const effectiveDaily = adjustedDailyTarget || Math.max(4, suggestedDailyPages);
+
   return (
     <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+      {/* خطة الختمة المرنة ذاتية إعادة الجدولة */}
+      <div className={`rounded-2xl border p-3.5 space-y-3 ${palette.card}`}>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-bold">خطة الختمة المرنة</div>
+            <div className={`text-[10px] ${palette.muted}`}>
+              إعادة توزيع تلقائية للصفحات المتبقية عند فوات أي يوم
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleResetPlan}
+            title="بدء ختمة جديدة"
+            className={`p-1.5 rounded-lg border border-[#C9A243]/35 ${palette.muted} hover:opacity-85`}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* اختيار المدة */}
+        <div className="grid grid-cols-4 gap-1.5">
+          {[15, 30, 45, 60].map((d) => {
+            const active = plan.targetDays === d;
+            return (
+              <button
+                key={d}
+                type="button"
+                onClick={() => handleSelectTargetDays(d)}
+                className={`py-1.5 rounded-xl text-[11px] font-bold transition-colors ${
+                  active ? palette.chipActive : palette.chipIdle
+                }`}
+              >
+                {toArabicDigits(d)} يوماً
+              </button>
+            );
+          })}
+        </div>
+
+        {/* مدة مخصصة */}
+        <div className="flex items-center gap-2">
+          <input
+            type="number"
+            min={5}
+            max={365}
+            value={customDaysInput}
+            onChange={(e) => setCustomDaysInput(e.target.value)}
+            className="flex-1 min-h-[34px] px-2.5 rounded-xl border border-[#C9A243]/35 bg-black/5 dark:bg-white/5 text-xs font-bold tabular-nums focus:outline-none"
+            placeholder="عدد أيام مخصص (٥-٣٦٥)"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const num = Number(customDaysInput);
+              if (Number.isFinite(num) && num >= 5) handleSelectTargetDays(num);
+            }}
+            className={`min-h-[34px] px-3 rounded-xl text-[11px] font-bold ${palette.primaryBg} text-white`}
+          >
+            اعتماد
+          </button>
+        </div>
+
+        {/* ملخص الخطة الذكي */}
+        <div className="grid grid-cols-3 gap-1.5 text-center">
+          <div className="rounded-xl bg-black/[0.04] dark:bg-white/[0.05] p-2">
+            <div className={`text-[9.5px] ${palette.muted}`}>الورد اليومي</div>
+            <div className={`text-sm font-bold tabular-nums ${palette.accent}`}>
+              {toArabicDigits(adjustedDailyTarget)} ص
+            </div>
+          </div>
+          <div className="rounded-xl bg-black/[0.04] dark:bg-white/[0.05] p-2">
+            <div className={`text-[9.5px] ${palette.muted}`}>المتبقي</div>
+            <div className={`text-sm font-bold tabular-nums ${palette.accent}`}>
+              {toArabicDigits(remainingPages)} ص
+            </div>
+          </div>
+          <div className="rounded-xl bg-black/[0.04] dark:bg-white/[0.05] p-2">
+            <div className={`text-[9.5px] ${palette.muted}`}>الأيام المتبقية</div>
+            <div className={`text-sm font-bold tabular-nums ${palette.accent}`}>
+              {toArabicDigits(remainingDays)} ي
+            </div>
+          </div>
+        </div>
+
+        {/* شريط التقدم العام */}
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[10.5px]">
+            <span className="font-semibold">
+              التقدم الكلي: {toArabicDigits(actualReadPages)} / ٦٠٤ صفحة
+            </span>
+            <span className={`font-bold tabular-nums ${palette.accent}`}>
+              {toArabicDigits(planPercent)}%
+            </span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+            <div
+              className={`h-full ${palette.primaryBg} transition-[width] duration-300`}
+              style={{ width: `${planPercent}%` }}
+            />
+          </div>
+          <div className={`text-[10px] ${palette.muted}`}>
+            تاريخ الختمة المتوقع: {estimatedFinishDate}
+          </div>
+        </div>
+
+        {/* تنبيه إعادة الجدولة عند التأخر */}
+        {missedPages > 0 ? (
+          <div className="rounded-xl bg-amber-500/12 border border-amber-500/40 p-2.5 space-y-2">
+            <div className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
+              متأخر عن الجدول بـ {toArabicDigits(missedPages)} صفحة
+            </div>
+            <button
+              type="button"
+              onClick={handleAutoRebalance}
+              className="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold"
+            >
+              إعادة توزيع المتبقي تلقائياً ({toArabicDigits(adjustedDailyTarget)} ص/يوم)
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleAutoRebalance}
+            className={`w-full py-2 rounded-xl border border-[#C9A243]/40 text-[11px] font-bold ${palette.accent} hover:bg-[#C9A243]/10`}
+          >
+            تحديث وإعادة موازنة الجدول اليومي
+          </button>
+        )}
+
+        {rebalanceNotice && (
+          <div className="text-[10.5px] font-bold text-center text-emerald-700 dark:text-emerald-300 bg-emerald-600/10 border border-emerald-500/35 rounded-xl py-1.5 px-2">
+            {rebalanceNotice}
+          </div>
+        )}
+      </div>
+
+      {/* إحصائيات القراءة السريعة */}
       <div className="grid grid-cols-2 gap-2">
         <div className={`rounded-2xl border p-3 space-y-1 ${palette.card}`}>
           <div className={`text-[10px] ${palette.muted}`}>تقدم المصحف</div>
-          <div className={`text-xl font-bold tabular-nums ${palette.accent}`}>{khatmahPercent}%</div>
-          <div className={`text-[10px] tabular-nums ${palette.muted}`}>صفحة {currentPage} من ٦٠٤</div>
+          <div className={`text-xl font-bold tabular-nums ${palette.accent}`}>
+            {toArabicDigits(Math.max(khatmahPercent, planPercent))}%
+          </div>
+          <div className={`text-[10px] tabular-nums ${palette.muted}`}>
+            صفحة {toArabicDigits(currentPage)} من ٦٠٤
+          </div>
         </div>
         <div className={`rounded-2xl border p-3 space-y-1 ${palette.card}`}>
           <div className={`text-[10px] ${palette.muted}`}>إجمالي وقت القراءة</div>
-          <div className={`text-xl font-bold tabular-nums ${palette.accent}`}>{totalMinutes} د</div>
-          <div className={`text-[10px] tabular-nums ${palette.muted}`}>{totalSessionPages} صفحة مسجلة</div>
+          <div className={`text-xl font-bold tabular-nums ${palette.accent}`}>
+            {toArabicDigits(totalMinutes)} د
+          </div>
+          <div className={`text-[10px] tabular-nums ${palette.muted}`}>
+            {toArabicDigits(totalSessionPages)} صفحة مسجلة
+          </div>
         </div>
       </div>
 
-      <div className={`rounded-2xl border p-3.5 space-y-2 ${palette.card}`}>
-        <div className="flex items-center justify-between text-xs">
-          <span className="font-bold">إنجاز الورد اليومي</span>
-          <span className={`font-bold tabular-nums ${palette.accent}`}>
-            {completedToday} / {suggestedDailyPages} ص
-          </span>
-        </div>
-        <div className="w-full h-2 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-          <div
-            className={`h-full ${palette.primaryBg}`}
-            style={{
-              width: `${
-                suggestedDailyPages > 0
-                  ? Math.min(100, Math.round((completedToday / suggestedDailyPages) * 100))
-                  : 100
-              }%`,
-            }}
-          />
-        </div>
-        <div className="flex items-center gap-2 pt-1">
+      {/* أزرار تسجيل القراءة السريعة */}
+      <div className={`rounded-2xl border p-3 space-y-2 ${palette.card}`}>
+        <div className="text-[11px] font-bold">تسجيل سريع لقراءة اليوم</div>
+        <div className="grid grid-cols-3 gap-1.5">
           <button
             type="button"
-            onClick={onOpenMushaf}
-            className={`flex-1 min-h-[38px] rounded-xl ${palette.primaryBg} text-white text-xs font-bold`}
+            onClick={() => handleLogPages(4, 10)}
+            className={`py-2 rounded-xl border border-[#C9A243]/35 text-[11px] font-bold ${palette.accent}`}
           >
-            افتح المصحف الآن
+            +٤ ص
           </button>
           <button
             type="button"
-            onClick={handleAddSession}
-            className={`min-h-[38px] px-3 rounded-xl border border-[#C9A243]/40 text-xs font-semibold inline-flex items-center gap-1 ${palette.accent}`}
+            onClick={() => handleLogPages(effectiveDaily, 20)}
+            className={`py-2 rounded-xl border border-[#C9A243]/35 text-[11px] font-bold ${palette.accent}`}
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>تسجيل جلسة</span>
+            +ورد اليوم ({toArabicDigits(effectiveDaily)})
+          </button>
+          <button
+            type="button"
+            onClick={() => handleLogPages(20, 35)}
+            className={`py-2 rounded-xl border border-[#C9A243]/35 text-[11px] font-bold ${palette.accent}`}
+          >
+            +جزء (٢٠)
           </button>
         </div>
+        <button
+          type="button"
+          onClick={onOpenMushaf}
+          className={`w-full min-h-[38px] rounded-xl ${palette.primaryBg} text-white text-xs font-bold inline-flex items-center justify-center gap-1.5`}
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>افتح المصحف لمتابعة الورد</span>
+        </button>
       </div>
 
       <div className="space-y-1.5">
@@ -677,10 +955,12 @@ export function ReadingStatsPhoneTab({
         {sessions.map((s) => (
           <div key={s.id} className={`rounded-xl border px-3 py-2 flex items-center justify-between text-xs ${palette.card}`}>
             <div>
-              <div className="font-semibold tabular-nums">{s.pages} صفحات</div>
+              <div className="font-semibold tabular-nums">{toArabicDigits(s.pages)} صفحات</div>
               <div className={`text-[10px] ${palette.muted}`}>{s.date}</div>
             </div>
-            <span className={`text-[11px] font-bold tabular-nums ${palette.accent}`}>{s.minutes} دقيقة</span>
+            <span className={`text-[11px] font-bold tabular-nums ${palette.accent}`}>
+              {toArabicDigits(s.minutes)} دقيقة
+            </span>
           </div>
         ))}
       </div>

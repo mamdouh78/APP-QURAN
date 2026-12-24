@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { BookOpen, ChevronDown, ChevronLeft, GitCompareArrows, Search, Sparkles } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronLeft, GitCompareArrows, Search, Sparkles, Trophy } from 'lucide-react';
 import {
   MUTASHABIHAT_CATEGORIES,
   MUTASHABIHAT_GROUPS,
   type MutashabihGroup,
 } from '../data/mutashabihatCatalog';
 import type { PhonePalette } from './MoreUsefulPanels';
+import { MutashabihatQuizPanel } from './MutashabihatQuizPanel';
 
 function normalizeArabicForSearch(input: string): string {
   return input
@@ -30,6 +31,7 @@ export function MutashabihatPhoneTab({
   palette,
   onOpenVersePage,
 }: MutashabihatPhoneTabProps) {
+  const [activeMode, setActiveMode] = useState<'browse' | 'quiz'>('browse');
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('الكل');
   const [expandedId, setExpandedId] = useState<string | null>(
@@ -78,6 +80,37 @@ export function MutashabihatPhoneTab({
         </div>
       </div>
 
+      {/* التبديل بين الفهرس والاختبار السريع */}
+      <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-2xl border ${palette.card}`}>
+        <button
+          type="button"
+          onClick={() => setActiveMode('browse')}
+          className={`py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+            activeMode === 'browse' ? palette.chipActive : palette.muted
+          }`}
+        >
+          <GitCompareArrows className="w-3.5 h-3.5" />
+          <span>فهرس المتشابهات</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveMode('quiz')}
+          className={`py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+            activeMode === 'quiz' ? palette.chipActive : palette.muted
+          }`}
+        >
+          <Trophy className="w-3.5 h-3.5" />
+          <span>اختبار الحفظ السريع</span>
+        </button>
+      </div>
+
+      {activeMode === 'quiz' ? (
+        <MutashabihatQuizPanel
+          palette={palette}
+          onOpenVersePage={onOpenVersePage}
+        />
+      ) : (
+        <>
       {/* مربع البحث */}
       <div className="relative">
         <Search className={`w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 ${palette.muted}`} />
@@ -210,6 +243,8 @@ export function MutashabihatPhoneTab({
           </>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

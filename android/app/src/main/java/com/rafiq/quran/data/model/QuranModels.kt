@@ -6,6 +6,9 @@ enum class AppThemeMode(val titleAr: String, val subtitleAr: String, val preview
     EYE_COMFORT("ورق المصحف", "مريح للعين", 0xFFF5EFE0L),
     LIGHT("نهاري ناصع", "إضاءة واضحة", 0xFFFFFFFFL),
     PARCHMENT("رق عتيق", "تراثي دافئ", 0xFFEFE3C8L),
+    ALAZHAR("مصحف الأزهر", "أخضر هادئ", 0xFFEEF3EAL),
+    SHAMARLY("مصحف الشمرلي", "عاجي مذهب", 0xFFF7EFDDL),
+    ANDALUS("الأندلسي", "تراثي مزخرف", 0xFFF2ECDDL),
     MINT("زمردي هادئ", "مريح للأعصاب", 0xFFE9F3EEL),
     DARK("ليلي هادئ", "كحلي داكن", 0xFF131C26L),
     AMOLED("داكن جداً", "أسود ليلي", 0xFF000000L),
@@ -52,7 +55,10 @@ enum class Riwayah(val titleAr: String, val code: String) {
     WARSH("ورش عن نافع", "warsh"),
     QALOON("قالون عن نافع", "qaloon"),
     SHUBAH("شعبة عن عاصم", "shubah"),
-    DURI("الدوري عن أبي عمرو", "duri")
+    DURI("الدوري عن أبي عمرو", "duri"),
+    SOOSI("السوسي عن أبي عمرو", "soosi"),
+    BAZZI("البزي عن ابن كثير", "bazzi"),
+    QUNBUL("قنبل عن ابن كثير", "qunbul")
 }
 
 enum class MushafEdition(
@@ -102,6 +108,46 @@ enum class MushafEdition(
         badgeAr = "الدار الجماهيرية",
         publisherAr = "طبعة الدار الجماهيرية — رواية قالون",
         descriptionAr = "النص المعتمد برواية الإمام قالون عن نافع المدني على وفق طبعة الدار الجماهيرية."
+    ),
+    SHUBAH(
+        id = "shubah",
+        titleAr = "مصحف رواية شعبة عن عاصم",
+        shortLabelAr = "رواية شعبة",
+        badgeAr = "قراءة عاصم",
+        publisherAr = "رواية الإمام شعبة بن عياش عن عاصم الكوفي",
+        descriptionAr = "النص المتواتر برواية شعبة عن عاصم من طريق الشاطبية بطابع كوفي واضح."
+    ),
+    DURI(
+        id = "dori",
+        titleAr = "مصحف رواية الدوري عن أبي عمرو",
+        shortLabelAr = "رواية الدوري",
+        badgeAr = "قراءة أبي عمرو",
+        publisherAr = "رواية الإمام حفص الدوري عن أبي عمرو البصري",
+        descriptionAr = "النص المتواتر برواية الدوري عن أبي عمرو البصري المشتهرة في شرق أفريقيا والسودان."
+    ),
+    SOOSI(
+        id = "soosi",
+        titleAr = "مصحف رواية السوسي عن أبي عمرو",
+        shortLabelAr = "رواية السوسي",
+        badgeAr = "قراءة أبي عمرو",
+        publisherAr = "رواية الإمام صالح السوسي عن أبي عمرو البصري",
+        descriptionAr = "النص المتواتر برواية السوسي عن أبي عمرو البصري مع مراعاة الإدغام الكبير."
+    ),
+    BAZZI(
+        id = "bazzi",
+        titleAr = "مصحف رواية البزي عن ابن كثير",
+        shortLabelAr = "رواية البزي",
+        badgeAr = "قراءة مكة",
+        publisherAr = "رواية الإمام البزي عن ابن كثير المكي",
+        descriptionAr = "النص المتواتر برواية البزي عن الإمام ابن كثير قارئ مكة المكرمة."
+    ),
+    QUNBUL(
+        id = "qunbul",
+        titleAr = "مصحف رواية قنبل عن ابن كثير",
+        shortLabelAr = "رواية قنبل",
+        badgeAr = "قراءة مكة",
+        publisherAr = "رواية الإمام قنبل عن ابن كثير المكي",
+        descriptionAr = "النص المتواتر برواية قنبل عن الإمام ابن كثير المكي من طريق الشاطبية."
     );
 
     companion object {
@@ -152,42 +198,76 @@ data class Qari(
     ): String {
         val folder = if (lowDataSaver) {
             when {
-                id.contains("husary_muallim") -> "Husary_Muallim_128kbps"
+                id == "dosary_warsh" -> "warsh/warsh_ibrahim_aldosary_128kbps"
+                id == "yassin_warsh" -> "warsh/warsh_yassin_al_jazaery_64kbps"
+                id == "abdulbasit_warsh" -> "warsh/warsh_Abdul_Basit_128kbps"
+                id == "husary_muallim" -> "Husary_Muallim_128kbps"
+                id == "minshawi_muallim" -> "Minshawy_Teacher_128kbps"
                 id.contains("husary") -> "Husary_64kbps"
                 id.contains("minshawi_mojawwad") -> "Minshawy_Mujawwad_64kbps"
                 id.contains("minshawi") -> "Menshawi_32kbps"
                 id.contains("abdulbasit_mojawwad") -> "Abdul_Basit_Mujawwad_128kbps"
                 id.contains("abdulbasit") -> "Abdul_Basit_Murattal_64kbps"
+                id.contains("mustafa_ismail") -> "Mustafa_Ismail_48kbps"
+                id.contains("ahmed_neana") -> "Ahmed_Neana_128kbps"
+                id.contains("jibreel") -> "Muhammad_Jibreel_64kbps"
                 id.contains("sudais") -> "Abdurrahmaan_As-Sudais_64kbps"
                 id.contains("shuraim") -> "Saood_ash-Shuraym_64kbps"
                 id.contains("maher") -> "Maher_AlMuaiqly_64kbps"
+                id.contains("hudhaify") -> "Hudhaify_64kbps"
+                id.contains("ali_jaber") -> "Ali_Jaber_64kbps"
                 id.contains("ghamdi") -> "Ghamadi_40kbps"
                 id.contains("dosari") -> "Yasser_Ad-Dussary_128kbps"
                 id.contains("qatami") -> "Nasser_Alqatami_128kbps"
-                id.contains("ajmi") -> "Ahmed_ibn_Ali_al-Ajamy_64kbps"
+                id.contains("ajmi") -> "Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net"
+                id.contains("fares") -> "Fares_Abbad_64kbps"
                 id.contains("shatri") -> "Abu_Bakr_Ash-Shaatree_64kbps"
                 id.contains("ayyub") -> "Muhammad_Ayyoub_64kbps"
                 id.contains("banna") -> "mahmoud_ali_al_banna_32kbps"
+                id.contains("juhany") -> "Abdullaah_3awwaad_Al-Juhaynee_128kbps"
+                id.contains("budair") -> "Salah_Al_Budair_128kbps"
+                id.contains("rifai") -> "Hani_Rifai_64kbps"
+                id.contains("akhdar") -> "Ibrahim_Akhdar_32kbps"
+                id.contains("basfar") -> "Abdullah_Basfar_64kbps"
+                id.contains("tunaiji") -> "khalefa_al_tunaiji_64kbps"
+                id.contains("bukhatir") -> "Salaah_AbdulRahman_Bukhatir_128kbps"
                 else -> "Alafasy_64kbps"
             }
         } else {
             when {
-                id.contains("husary_muallim") -> "Husary_Muallim_128kbps"
+                id == "dosary_warsh" -> "warsh/warsh_ibrahim_aldosary_128kbps"
+                id == "yassin_warsh" -> "warsh/warsh_yassin_al_jazaery_64kbps"
+                id == "abdulbasit_warsh" -> "warsh/warsh_Abdul_Basit_128kbps"
+                id == "husary_muallim" -> "Husary_Muallim_128kbps"
+                id == "minshawi_muallim" -> "Minshawy_Teacher_128kbps"
                 id.contains("husary") -> "Husary_128kbps"
                 id.contains("minshawi_mojawwad") -> "Minshawy_Mujawwad_192kbps"
                 id.contains("minshawi") -> "Minshawy_Murattal_128kbps"
                 id.contains("abdulbasit_mojawwad") -> "Abdul_Basit_Mujawwad_128kbps"
                 id.contains("abdulbasit") -> "Abdul_Basit_Murattal_192kbps"
+                id.contains("mustafa_ismail") -> "Mustafa_Ismail_48kbps"
+                id.contains("ahmed_neana") -> "Ahmed_Neana_128kbps"
+                id.contains("jibreel") -> "Muhammad_Jibreel_128kbps"
                 id.contains("sudais") -> "Abdurrahmaan_As-Sudais_192kbps"
                 id.contains("shuraim") -> "Saood_ash-Shuraym_128kbps"
                 id.contains("maher") -> "MaherAlMuaiqly128kbps"
+                id.contains("hudhaify") -> "Hudhaify_128kbps"
+                id.contains("ali_jaber") -> "Ali_Jaber_64kbps"
                 id.contains("ghamdi") -> "Ghamadi_40kbps"
                 id.contains("dosari") -> "Yasser_Ad-Dussary_128kbps"
                 id.contains("qatami") -> "Nasser_Alqatami_128kbps"
-                id.contains("ajmi") -> "Ahmed_ibn_Ali_al-Ajamy_128kbps"
+                id.contains("ajmi") -> "Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net"
+                id.contains("fares") -> "Fares_Abbad_64kbps"
                 id.contains("shatri") -> "Abu_Bakr_Ash-Shaatree_128kbps"
                 id.contains("ayyub") -> "Muhammad_Ayyoub_128kbps"
                 id.contains("banna") -> "mahmoud_ali_al_banna_32kbps"
+                id.contains("juhany") -> "Abdullaah_3awwaad_Al-Juhaynee_128kbps"
+                id.contains("budair") -> "Salah_Al_Budair_128kbps"
+                id.contains("rifai") -> "Hani_Rifai_192kbps"
+                id.contains("akhdar") -> "Ibrahim_Akhdar_32kbps"
+                id.contains("basfar") -> "Abdullah_Basfar_192kbps"
+                id.contains("tunaiji") -> "khalefa_al_tunaiji_64kbps"
+                id.contains("bukhatir") -> "Salaah_AbdulRahman_Bukhatir_128kbps"
                 else -> "Alafasy_128kbps"
             }
         }
@@ -319,7 +399,8 @@ data class UserPreferences(
     val mushafEdition: MushafEdition = MushafEdition.MADINAH_SCANNED,
     val autoNightModeEnabled: Boolean = false,
     val autoNightLuxThreshold: Float = 25f,
-    val favoriteAyahs: List<FavoriteAyah> = emptyList()
+    val favoriteAyahs: List<FavoriteAyah> = emptyList(),
+    val favoriteQariIds: Set<String> = emptySet()
 )
 
 data class KhatmahPlan(

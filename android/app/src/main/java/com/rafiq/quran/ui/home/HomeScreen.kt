@@ -1,6 +1,5 @@
 package com.rafiq.quran.ui.home
 
-import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,9 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Menu
@@ -41,6 +39,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.ui.text.style.TextAlign
@@ -70,10 +69,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,12 +83,14 @@ import com.rafiq.quran.data.model.AppThemeMode
 import com.rafiq.quran.data.model.DailyAyahCatalog
 import com.rafiq.quran.data.model.MutashabihatCatalog
 import com.rafiq.quran.ui.adhkar.AdhkarAndMoreViewModel
+import com.rafiq.quran.ui.mushaf.AyahShareCardDialog
 import com.rafiq.quran.ui.mushaf.MushafViewModel
+import com.rafiq.quran.widget.RafiqHomeWidgetProvider
 import com.rafiq.quran.ui.prayer.PrayerViewModel
 import com.rafiq.quran.ui.radio.RadioViewModel
+import com.rafiq.quran.ui.theme.BrandCalligraphyFontFamily
 import com.rafiq.quran.ui.theme.LocalHomePalette
 import com.rafiq.quran.ui.theme.LocalMushafTypography
-import kotlinx.coroutines.delay
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -121,21 +120,13 @@ fun HomeScreen(
     val radioState by radioViewModel.uiState.collectAsStateWithLifecycle()
 
     val homePalette = LocalHomePalette.current
-    val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
     var showMenuSheet by remember { mutableStateOf(false) }
     var showDeveloperDialog by remember { mutableStateOf(false) }
+    var showShareAyahCard by remember { mutableStateOf(false) }
     val defaultDailyAyahIndex = remember { runCatching { DailyAyahCatalog.dailyIndex() }.getOrDefault(0) }
     var ayahIndex by remember { mutableIntStateOf(defaultDailyAyahIndex) }
-    var copiedDailyAyah by remember { mutableStateOf(false) }
     val currentDailyAyah = DailyAyahCatalog.entries[ayahIndex]
-
-    LaunchedEffect(copiedDailyAyah) {
-        if (copiedDailyAyah) {
-            delay(2000L)
-            copiedDailyAyah = false
-        }
-    }
 
     val hijriTodayText = remember {
         runCatching {
@@ -151,6 +142,22 @@ fun HomeScreen(
         adhkarState.dhikrCounts.values.sum() + adhkarState.tasbih.currentCount
     }
 
+    LaunchedEffect(
+        nextPrayerTitle,
+        nextPrayerTimeText,
+        prayerState.countdownText,
+        mushafState.lastReadSurahNameAr,
+        mushafState.preferences.lastReadPage
+    ) {
+        runCatching {
+            RafiqHomeWidgetProvider.saveSnapshot(
+                context = context,
+                nextPrayerText = "$nextPrayerTitle $nextPrayerTimeText · ${prayerState.countdownText}",
+                lastReadText = "آخر موضع: سورة ${mushafState.lastReadSurahNameAr} · ص ${mushafState.preferences.lastReadPage.coerceIn(1, 604)}"
+            )
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -158,133 +165,155 @@ fun HomeScreen(
         contentPadding = PaddingValues(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // ١. رأس علوي أخضر زمردي داكن مع زخارف إسلامية هادئة وزر قائمة
+        // ١. واجهة البداية بالمحراب الإسلامي المذهّب والخط العربي المميز
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
-                    .background(homePalette.emeraldHeaderBg)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                IslamicHeaderRosettePattern(
-                    strokeColor = homePalette.emeraldHeaderBorder,
-                    modifier = Modifier.matchParentSize()
-                )
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
+                        .background(if (homePalette.isDark) Color(0xFF0F1722) else Color(0xFFFAF8F4))
                         .statusBarsPadding()
-                        .padding(horizontal = 18.dp, vertical = 18.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(463f / 261f)
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        Image(
+                            painter = painterResource(id = R.drawable.home_arch_hero),
+                            contentDescription = "واجهة رفيق القرآن الكريم",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (homePalette.isDark) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.08f))
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { showMenuSheet = true },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.88f))
+                                .border(
+                                    1.dp,
+                                    Color(0xFFC9A243).copy(alpha = 0.65f),
+                                    RoundedCornerShape(12.dp)
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Menu,
+                                contentDescription = "القائمة الرئيسية",
+                                tint = Color(0xFF0B4F44)
+                            )
+                        }
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .fillMaxWidth(0.56f)
+                                .padding(top = 18.dp, bottom = 8.dp)
+                                .clickable { showDeveloperDialog = true }
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.app_logo),
                                 contentDescription = "أيقونة تطبيق رفيق القرآن - اضغط لعرض معلومات المعد والدعاء",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .border(
                                         1.dp,
-                                        homePalette.emeraldHeaderBorder.copy(alpha = 0.6f),
-                                        RoundedCornerShape(12.dp)
+                                        Color(0xFFC9A243).copy(alpha = 0.7f),
+                                        RoundedCornerShape(10.dp)
                                     )
-                                    .clickable { showDeveloperDialog = true }
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "رفيق القرآن",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = homePalette.onEmeraldHeader,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = hijriTodayText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = homePalette.onEmeraldHeader.copy(alpha = 0.88f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        IconButton(
-                            onClick = { showMenuSheet = true },
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(homePalette.onEmeraldHeader.copy(alpha = 0.12f))
-                                .border(
-                                    1.dp,
-                                    homePalette.emeraldHeaderBorder.copy(alpha = 0.45f),
-                                    RoundedCornerShape(14.dp)
-                                )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Menu,
-                                contentDescription = "القائمة الرئيسية",
-                                tint = homePalette.onEmeraldHeader
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "رفيق القرآن",
+                                fontFamily = BrandCalligraphyFontFamily,
+                                fontSize = 27.sp,
+                                lineHeight = 32.sp,
+                                color = Color(0xFF0A4B40),
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "الكريم الشامل",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF8A6118),
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = hijriTodayText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF1E3B34),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // شريط ميعاد أقرب صلاة قادمة بجوار/أسفل التاريخ
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = homePalette.onEmeraldHeader.copy(alpha = 0.12f),
+                // شريط ميعاد أقرب صلاة قادمة أسفل البانر مباشرة
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(
+                            1.dp,
+                            homePalette.goldBorder,
+                            RoundedCornerShape(14.dp)
+                        )
+                        .clickable(onClick = onOpenPrayer)
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(
-                                1.dp,
-                                homePalette.emeraldHeaderBorder.copy(alpha = 0.45f),
-                                RoundedCornerShape(14.dp)
-                            )
-                            .clickable(onClick = onOpenPrayer)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Explore,
-                                    contentDescription = null,
-                                    tint = homePalette.emeraldHeaderBorder,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "الصلاة القادمة: $nextPrayerTitle · $nextPrayerTimeText",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = homePalette.onEmeraldHeader
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Explore,
+                                contentDescription = null,
+                                tint = homePalette.goldAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
                             Text(
-                                text = "متبقي ${prayerState.countdownText}",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = "الصلاة القادمة: $nextPrayerTitle · $nextPrayerTimeText",
+                                style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = homePalette.emeraldHeaderBorder
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
+                        Text(
+                            text = "متبقي ${prayerState.countdownText}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
@@ -532,37 +561,21 @@ fun HomeScreen(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                             modifier = Modifier
-                                .height(32.dp)
+                                .size(32.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .border(
                                     1.dp,
                                     homePalette.goldBorder,
                                     RoundedCornerShape(8.dp)
                                 )
-                                .clickable {
-                                    clipboardManager.setText(
-                                        AnnotatedString("﴿${currentDailyAyah.ayahText}﴾ — ${currentDailyAyah.surahLabel}")
-                                    )
-                                    copiedDailyAyah = true
-                                    Toast.makeText(context, "تم نسخ الآية الكريمة", Toast.LENGTH_SHORT).show()
-                                }
+                                .clickable { showShareAyahCard = true }
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 10.dp)
-                            ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = if (copiedDailyAyah) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                    contentDescription = "نسخ الآية",
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = "مشاركة الآية كصورة",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = if (copiedDailyAyah) "تم النسخ" else "نسخ",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -578,7 +591,6 @@ fun HomeScreen(
                                     RoundedCornerShape(8.dp)
                                 )
                                 .clickable {
-                                    copiedDailyAyah = false
                                     ayahIndex = DailyAyahCatalog.randomIndex(ayahIndex)
                                 }
                         ) {
@@ -640,6 +652,9 @@ fun HomeScreen(
                     listOf(
                         AppThemeMode.EYE_COMFORT to "ورق المصحف",
                         AppThemeMode.PARCHMENT to "رق عتيق",
+                        AppThemeMode.ALAZHAR to "مصحف الأزهر",
+                        AppThemeMode.SHAMARLY to "الشمرلي",
+                        AppThemeMode.ANDALUS to "الأندلسي",
                         AppThemeMode.MINT to "زمردي هادئ",
                         AppThemeMode.LIGHT to "نهاري",
                         AppThemeMode.DARK to "ليلي",
@@ -694,6 +709,15 @@ fun HomeScreen(
 
     if (showDeveloperDialog) {
         DeveloperDuaaDialog(onDismiss = { showDeveloperDialog = false })
+    }
+
+    if (showShareAyahCard) {
+        AyahShareCardDialog(
+            ayahText = currentDailyAyah.ayahText,
+            surahLabel = currentDailyAyah.surahLabel,
+            reflection = currentDailyAyah.reflection,
+            onDismiss = { showShareAyahCard = false }
+        )
     }
 }
 

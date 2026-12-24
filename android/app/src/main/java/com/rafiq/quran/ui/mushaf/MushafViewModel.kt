@@ -268,11 +268,13 @@ class MushafViewModel @Inject constructor(
         val bringIntoViewTick = values[25] as Int
 
         val qari = allQaris.firstOrNull { it.id == prefs.selectedQariId } ?: allQaris.first()
-        val filteredQaris = allQaris.filter { item ->
-            val matchesRiwayah = riwayahFilter == null || item.riwayah == riwayahFilter
-            val matchesQuery = qariQuery.isBlank() || item.nameAr.contains(qariQuery.trim())
-            matchesRiwayah && matchesQuery
-        }
+        val filteredQaris = allQaris
+            .filter { item ->
+                val matchesRiwayah = riwayahFilter == null || item.riwayah == riwayahFilter
+                val matchesQuery = qariQuery.isBlank() || item.nameAr.contains(qariQuery.trim())
+                matchesRiwayah && matchesQuery
+            }
+            .sortedByDescending { it.id in prefs.favoriteQariIds }
 
         val pageData = mushafDownloadManager.getPage(page)
         val currentSurahEntry = allSurahDirectory.firstOrNull { it.number == pageData.primarySurahNumber }
@@ -1479,6 +1481,12 @@ class MushafViewModel @Inject constructor(
     fun selectQari(qariId: String) {
         viewModelScope.launch {
             preferencesDataStore.setSelectedQari(qariId)
+        }
+    }
+
+    fun toggleFavoriteQari(qariId: String) {
+        viewModelScope.launch {
+            preferencesDataStore.toggleFavoriteQari(qariId)
         }
     }
 

@@ -77,6 +77,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
@@ -91,6 +92,8 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.material3.AlertDialog
@@ -245,6 +248,7 @@ fun MushafScreen(
     var pageActionTarget by remember { mutableStateOf<MushafPageData?>(null) }
     var quickActionAyah by remember { mutableStateOf<MushafPageAyah?>(null) }
     var mutashabihatTargetAyah by remember { mutableStateOf<MushafPageAyah?>(null) }
+    var shareCardTargetAyah by remember { mutableStateOf<MushafPageAyah?>(null) }
     var controlsInteractionTick by remember { mutableIntStateOf(0) }
     var scrubberDragPage by remember { mutableStateOf<Float?>(null) }
     val activeEdition = state.preferences.mushafEdition
@@ -1367,6 +1371,27 @@ fun MushafScreen(
                                     } else {
                                         "متشابهات هذه الآية"
                                     },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    quickActionAyah = null
+                                    shareCardTargetAyah = tappedAyah
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "مشاركة الآية كصورة (#رفيق_القرآن)",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -2533,6 +2558,13 @@ fun MushafScreen(
 
     // ورقة اختيار وتنزيل مكتبة الشيوخ الكبيرة
     if (showQariSheet) {
+        var showOnlyFavoriteQaris by remember { mutableStateOf(false) }
+        val favoriteQariIds = state.preferences.favoriteQariIds
+        val displayedQaris = if (showOnlyFavoriteQaris) {
+            state.qaris.filter { it.id in favoriteQariIds }
+        } else {
+            state.qaris
+        }
         ModalBottomSheet(
             onDismissRequest = { showQariSheet = false },
             containerColor = MaterialTheme.colorScheme.surface
@@ -2545,7 +2577,7 @@ fun MushafScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "مكتبة الشيوخ والقراءات (${state.qaris.size} قارئاً)",
+                    text = "مكتبة الشيوخ والقراءات (${state.qaris.size} قارئاً · المفضلة: ${favoriteQariIds.size})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -2563,66 +2595,119 @@ fun MushafScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
-                        selected = state.selectedRiwayahFilter == null,
-                        onClick = { viewModel.setRiwayahFilter(null) },
+                        selected = !showOnlyFavoriteQaris && state.selectedRiwayahFilter == null,
+                        onClick = {
+                            showOnlyFavoriteQaris = false
+                            viewModel.setRiwayahFilter(null)
+                        },
                         label = { Text("الكل") }
+                    )
+                    FilterChip(
+                        selected = showOnlyFavoriteQaris,
+                        onClick = { showOnlyFavoriteQaris = !showOnlyFavoriteQaris },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = Color(0xFFD4AF37),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                if (favoriteQariIds.isNotEmpty()) "المفضلة (${favoriteQariIds.size})"
+                                else "المفضلة"
+                            )
+                        }
                     )
                     Riwayah.entries.forEach { r ->
                         FilterChip(
-                            selected = state.selectedRiwayahFilter == r,
-                            onClick = { viewModel.setRiwayahFilter(r) },
+                            selected = !showOnlyFavoriteQaris && state.selectedRiwayahFilter == r,
+                            onClick = {
+                                showOnlyFavoriteQaris = false
+                                viewModel.setRiwayahFilter(r)
+                            },
                             label = { Text(r.titleAr) }
                         )
                     }
                 }
 
-                LazyColumn(
-                    modifier = Modifier.height(380.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(state.qaris, key = { it.id }) { qari ->
-                        val isSelected = qari.id == state.selectedQari?.id
-                        val cachedCount = viewModel.getCachedCountForQari(qari.id)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                                    else MaterialTheme.colorScheme.surface
-                                )
-                                .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                                    RoundedCornerShape(12.dp)
-                                )
-                                .clickable {
-                                    viewModel.selectQari(qari.id)
-                                    showQariSheet = false
-                                }
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = qari.nameAr,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "${qari.riwayah.titleAr} · ${qari.countryAr} · محفوظ $cachedCount/114",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { viewModel.downloadAllSurahsForQari(qari) },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                if (displayedQaris.isEmpty() && showOnlyFavoriteQaris) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "اضغط على النجمة بجانب أي شيخ لإضافته إلى مفضلتك",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.height(380.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(displayedQaris, key = { it.id }) { qari ->
+                            val isSelected = qari.id == state.selectedQari?.id
+                            val isFavorite = qari.id in favoriteQariIds
+                            val cachedCount = viewModel.getCachedCountForQari(qari.id)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        when {
+                                            isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                                            isFavorite -> Color(0xFFD4AF37).copy(alpha = 0.12f)
+                                            else -> MaterialTheme.colorScheme.surface
+                                        }
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (isFavorite) Color(0xFFD4AF37).copy(alpha = 0.55f)
+                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable {
+                                        viewModel.selectQari(qari.id)
+                                        showQariSheet = false
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("تنزيل الكل")
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = qari.nameAr,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "${qari.riwayah.titleAr} · ${qari.countryAr} · محفوظ $cachedCount/114",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { viewModel.toggleFavoriteQari(qari.id) }
+                                ) {
+                                    Icon(
+                                        imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                        contentDescription = if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                                        tint = if (isFavorite) Color(0xFFD4AF37) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { viewModel.downloadAllSurahsForQari(qari) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("تنزيل الكل")
+                                }
                             }
                         }
                     }
@@ -2758,6 +2843,14 @@ fun MushafScreen(
                 viewModel.jumpToPage(page)
             },
             onOpenAllMutashabihat = onOpenAllMutashabihat
+        )
+    }
+
+    shareCardTargetAyah?.let { targetAyah ->
+        AyahShareCardDialog(
+            ayahText = targetAyah.textUthmani,
+            surahLabel = "سورة ${targetAyah.surahNameAr} · آية ${targetAyah.numberInSurah}",
+            onDismiss = { shareCardTargetAyah = null }
         )
     }
 
@@ -3229,6 +3322,11 @@ private fun MushafPrintedPageView(
     val frameGold = when (edition) {
         MushafEdition.WARSH -> Color(0xFF1B6B52)
         MushafEdition.QALUN -> Color(0xFF1D4E78)
+        MushafEdition.SHUBAH -> Color(0xFF7C4D1E)
+        MushafEdition.DURI -> Color(0xFF5B3A6B)
+        MushafEdition.SOOSI -> Color(0xFF285943)
+        MushafEdition.BAZZI -> Color(0xFF8C3B2B)
+        MushafEdition.QUNBUL -> Color(0xFF2F5D7C)
         MushafEdition.TAJWEED_COLORED -> Color(0xFF0F766E)
         MushafEdition.MADINAH_DIGITAL -> primaryColor
         MushafEdition.MADINAH_SCANNED -> Color(0xFF9E7B3A)
@@ -3238,6 +3336,11 @@ private fun MushafPrintedPageView(
         isDarkPalette -> MaterialTheme.colorScheme.surface
         edition == MushafEdition.WARSH -> Color(0xFFFAF2DB)
         edition == MushafEdition.QALUN -> Color(0xFFF3F8FA)
+        edition == MushafEdition.SHUBAH -> Color(0xFFFAF1E4)
+        edition == MushafEdition.DURI -> Color(0xFFF7F2FA)
+        edition == MushafEdition.SOOSI -> Color(0xFFF2F8F4)
+        edition == MushafEdition.BAZZI -> Color(0xFFFCF3EF)
+        edition == MushafEdition.QUNBUL -> Color(0xFFF1F6FA)
         edition == MushafEdition.TAJWEED_COLORED -> Color(0xFFFDFBF5)
         edition == MushafEdition.MADINAH_DIGITAL -> Color(0xFFFFFFFF)
         else -> MaterialTheme.colorScheme.surface
@@ -3245,7 +3348,13 @@ private fun MushafPrintedPageView(
 
     val effectiveFontFamily = remember(edition, fontFamily) {
         when (edition) {
-            MushafEdition.WARSH, MushafEdition.QALUN -> fontFamilyForChoice(QuranFontChoice.AMIRI_CLASSIC)
+            MushafEdition.WARSH,
+            MushafEdition.QALUN,
+            MushafEdition.SHUBAH,
+            MushafEdition.DURI,
+            MushafEdition.SOOSI,
+            MushafEdition.BAZZI,
+            MushafEdition.QUNBUL -> fontFamilyForChoice(QuranFontChoice.AMIRI_CLASSIC)
             else -> fontFamily
         }
     }

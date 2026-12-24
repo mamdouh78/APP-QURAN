@@ -35,6 +35,10 @@ export function SectionArtwork({ id, className = 'w-[52px] h-[52px]' }: { id: Ho
       <img
         src={realisticSrc}
         alt=""
+        width={52}
+        height={52}
+        decoding="async"
+        loading="lazy"
         referrerPolicy="no-referrer"
         className={`${className} object-cover select-none`}
         draggable={false}

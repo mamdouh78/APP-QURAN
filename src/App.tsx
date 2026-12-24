@@ -28,11 +28,11 @@ export default function App() {
             <AppIcon className="w-10 h-10 rounded-xl shadow-md" />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold text-emerald-400">
+                <h1 className="font-ruqaa text-2xl leading-tight font-bold text-emerald-400">
                   رفيق القرآن الكريم الشامل
                 </h1>
                 <span className="text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-full font-semibold">
-                  v2.6.8-beta · نسخة تجريبية
+                  v2.6.9-beta · نسخة تجريبية
                 </span>
               </div>
               <p className="text-xs text-slate-400">

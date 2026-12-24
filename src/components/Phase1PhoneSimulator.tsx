@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Bookmark,
   BookOpen,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -14,29 +15,34 @@ import {
   Loader2,
   Mic,
   Minimize2,
-  Minus,
   Pause,
   Play,
-  Plus,
   Radio,
   Repeat,
-  Repeat1,
   Search,
   Settings,
+  Share2,
   SkipBack,
   SkipForward,
   Sparkles,
   Square,
+  Star,
   Tag,
   Volume2,
   X,
-  ZoomIn,
-  ZoomOut,
   Gauge,
   Globe,
 } from 'lucide-react';
 import {
-  fetchPageAyahs,
+  AyahShareCardModal,
+  type ShareableAyahData,
+} from './AyahShareCardModal';
+import { AndroidWidgetPreviewModal } from './AndroidWidgetPreviewCard';
+import {
+  DAILY_AYAH_REFLECTIONS,
+  getDailyAyahIndex,
+} from '../utils/dailyAyahCatalog';
+import {
   fetchPageByEdition,
   fetchSurahAyahs,
   FULL_SURAH_DIRECTORY,
@@ -138,14 +144,39 @@ type RepeatMode = 'off' | 'ayah' | 'surah';
 
 const MUSHAF_RECITERS = [
   { id: 'Alafasy_128kbps', lowId: 'Alafasy_64kbps', name: 'مشاري راشد العفاسي' },
-  { id: 'Husary_128kbps', lowId: 'Husary_64kbps', name: 'محمود خليل الحصري' },
-  { id: 'Minshawy_Murattal_128kbps', lowId: 'Menshawi_32kbps', name: 'محمد صديق المنشاوي' },
-  { id: 'Abdul_Basit_Murattal_192kbps', lowId: 'Abdul_Basit_Murattal_64kbps', name: 'عبد الباسط عبد الصمد' },
-  { id: 'MaherAlMuaiqly128kbps', lowId: 'Maher_AlMuaiqly_64kbps', name: 'ماهر المعيقلي' },
+  { id: 'Husary_128kbps', lowId: 'Husary_64kbps', name: 'محمود خليل الحصري (مرتل)' },
+  { id: 'Husary_Muallim_128kbps', lowId: 'Husary_Muallim_128kbps', name: 'الحصري — المصحف المعلم' },
+  { id: 'Minshawy_Murattal_128kbps', lowId: 'Menshawi_32kbps', name: 'محمد صديق المنشاوي (مرتل)' },
+  { id: 'Minshawy_Mujawwad_192kbps', lowId: 'Menshawi_32kbps', name: 'محمد صديق المنشاوي (مجود)' },
+  { id: 'Abdul_Basit_Murattal_192kbps', lowId: 'Abdul_Basit_Murattal_64kbps', name: 'عبد الباسط عبد الصمد (مرتل)' },
+  { id: 'Abdul_Basit_Mujawwad_128kbps', lowId: 'Abdul_Basit_Murattal_64kbps', name: 'عبد الباسط عبد الصمد (مجود)' },
+  { id: 'mahmoud_ali_al_banna_32kbps', lowId: 'mahmoud_ali_al_banna_32kbps', name: 'محمود علي البنا' },
+  { id: 'Mustafa_Ismail_48kbps', lowId: 'Mustafa_Ismail_48kbps', name: 'مصطفى إسماعيل' },
   { id: 'Muhammad_Jibreel_128kbps', lowId: 'Muhammad_Jibreel_64kbps', name: 'محمد جبريل' },
+  { id: 'Ahmed_Neana_128kbps', lowId: 'Ahmed_Neana_128kbps', name: 'أحمد نعينع' },
+  { id: 'Hudhaify_128kbps', lowId: 'Hudhaify_128kbps', name: 'علي الحذيفي' },
+  { id: 'MaherAlMuaiqly128kbps', lowId: 'Maher_AlMuaiqly_64kbps', name: 'ماهر المعيقلي' },
   { id: 'Saood_ash-Shuraym_128kbps', lowId: 'Saood_ash-Shuraym_64kbps', name: 'سعود الشريم' },
   { id: 'Abdurrahmaan_As-Sudais_192kbps', lowId: 'Abdurrahmaan_As-Sudais_64kbps', name: 'عبد الرحمن السديس' },
   { id: 'Yasser_Ad-Dussary_128kbps', lowId: 'Yasser_Ad-Dussary_128kbps', name: 'ياسر الدوسري' },
+  { id: 'Ghamadi_40kbps', lowId: 'Ghamadi_40kbps', name: 'سعد الغامدي' },
+  { id: 'Abu_Bakr_Ash-Shaatree_128kbps', lowId: 'Abu_Bakr_Ash-Shaatree_128kbps', name: 'أبو بكر الشاطري' },
+  { id: 'Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net', lowId: 'Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net', name: 'أحمد بن علي العجمي' },
+  { id: 'Fares_Abbad_64kbps', lowId: 'Fares_Abbad_64kbps', name: 'فارس عباد' },
+  { id: 'Nasser_Alqatami_128kbps', lowId: 'Nasser_Alqatami_128kbps', name: 'ناصر القطامي' },
+  { id: 'Muhammad_Ayyoub_128kbps', lowId: 'Muhammad_Ayyoub_128kbps', name: 'محمد أيوب' },
+  { id: 'Ali_Jaber_64kbps', lowId: 'Ali_Jaber_64kbps', name: 'علي جابر' },
+  { id: 'Salah_Al_Budair_128kbps', lowId: 'Salah_Al_Budair_128kbps', name: 'صلاح البدير' },
+  { id: 'Abdullaah_3awwaad_Al-Juhaynee_128kbps', lowId: 'Abdullaah_3awwaad_Al-Juhaynee_128kbps', name: 'عبد الله الجهني' },
+  { id: 'Hani_Rifai_192kbps', lowId: 'Hani_Rifai_192kbps', name: 'هاني الرفاعي' },
+  { id: 'Ibrahim_Akhdar_32kbps', lowId: 'Ibrahim_Akhdar_32kbps', name: 'إبراهيم الأخضر' },
+  { id: 'Ayman_Sowaid_64kbps', lowId: 'Ayman_Sowaid_64kbps', name: 'أيمن سويد (تعليمي)' },
+  { id: 'Abdullah_Basfar_192kbps', lowId: 'Abdullah_Basfar_192kbps', name: 'عبد الله بصفر' },
+  { id: 'khalefa_al_tunaiji_64kbps', lowId: 'khalefa_al_tunaiji_64kbps', name: 'خليفة الطنيجي' },
+  { id: 'Salaah_AbdulRahman_Bukhatir_128kbps', lowId: 'Salaah_AbdulRahman_Bukhatir_128kbps', name: 'صلاح بو خاطر' },
+  { id: 'warsh/warsh_ibrahim_aldosary_128kbps', lowId: 'warsh/warsh_ibrahim_aldosary_128kbps', name: 'إبراهيم الدوسري (ورش)' },
+  { id: 'warsh/warsh_yassin_al_jazaery_64kbps', lowId: 'warsh/warsh_yassin_al_jazaery_64kbps', name: 'ياسين الجزائري (ورش)' },
+  { id: 'warsh/warsh_Abdul_Basit_128kbps', lowId: 'warsh/warsh_Abdul_Basit_128kbps', name: 'عبد الباسط (ورش)' },
 ] as const;
 
 const JALALAH_BASES = new Set([
@@ -332,6 +363,27 @@ export function Phase1PhoneSimulator({
   const [shortAdhan, setShortAdhan] = useState(false);
   const [showNextPrayerNotif, setShowNextPrayerNotif] = useState(true);
   const [showDeveloperModal, setShowDeveloperModal] = useState(false);
+  const [showWelcomeSplash, setShowWelcomeSplash] = useState(true);
+  const [shareCardAyah, setShareCardAyah] = useState<ShareableAyahData | null>(null);
+  const [showWidgetPreview, setShowWidgetPreview] = useState(false);
+  const [welcomeProgress, setWelcomeProgress] = useState(0);
+
+  useEffect(() => {
+    if (!showWelcomeSplash) return;
+    setWelcomeProgress(0);
+    const totalMs = 2800;
+    const start = Date.now();
+    const interval = window.setInterval(() => {
+      const elapsed = Date.now() - start;
+      const pct = Math.min(100, Math.round((elapsed / totalMs) * 100));
+      setWelcomeProgress(pct);
+      if (elapsed >= totalMs) {
+        window.clearInterval(interval);
+        setShowWelcomeSplash(false);
+      }
+    }, 40);
+    return () => window.clearInterval(interval);
+  }, [showWelcomeSplash]);
 
   // Wird & Adhkar reminder state (persisted in localStorage)
   const [wirdEnabled, setWirdEnabled] = useState(() => {
@@ -421,6 +473,11 @@ export function Phase1PhoneSimulator({
       'tajweed-colored',
       'warsh',
       'qalun',
+      'shubah',
+      'dori',
+      'soosi',
+      'bazzi',
+      'qunbul',
     ];
     try {
       const fromLocal = localStorage.getItem('rafiq_mushaf_edition');
@@ -466,9 +523,35 @@ export function Phase1PhoneSimulator({
   const suppressAyahClickRef = useRef(false);
 
   // Mushaf Audio & Advanced Repeat
-  const [selectedReciterId, setSelectedReciterId] = useState<string>(
-    MUSHAF_RECITERS[0].id
-  );
+  const [selectedReciterId, setSelectedReciterId] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem('rafiq_selected_reciter_v1');
+      if (saved && MUSHAF_RECITERS.some((r) => r.id === saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return MUSHAF_RECITERS[0].id;
+  });
+  const [favoriteReciterIds, setFavoriteReciterIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('rafiq_favorite_reciters_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(
+            (id): id is string =>
+              typeof id === 'string' && MUSHAF_RECITERS.some((r) => r.id === id)
+          );
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
+  const [showReciterPicker, setShowReciterPicker] = useState<boolean>(false);
+  const [reciterSearchQuery, setReciterSearchQuery] = useState<string>('');
+  const [reciterFilter, setReciterFilter] = useState<'all' | 'favorites' | 'hafs' | 'warsh' | 'mujawwad' | 'muallim'>('all');
   const [playingAyahKey, setPlayingAyahKey] = useState<string | null>(null);
   const [isAyahAudioPlaying, setIsAyahAudioPlaying] = useState(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
@@ -477,7 +560,7 @@ export function Phase1PhoneSimulator({
   const [repeatCountTarget, setRepeatCountTarget] = useState<number>(3);
   const [currentRepeatCount, setCurrentRepeatCount] = useState<number>(0);
   const [continueAfterRepeat, setContinueAfterRepeat] = useState<boolean>(true);
-  const [autoPlayNextSurah, setAutoPlayNextSurah] = useState<boolean>(true);
+  const [autoPlayNextSurah] = useState<boolean>(true);
   const [showRepeatSheet, setShowRepeatSheet] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
   const [repeatEachAyahCount, setRepeatEachAyahCount] = useState<number>(1);
@@ -663,6 +746,48 @@ export function Phase1PhoneSimulator({
         chipActive: `${primaryBg} text-white`,
         chipIdle: 'bg-[#DCECE5] text-[#224A3C] hover:bg-[#CFE3DA]',
         primaryBg,
+      };
+    }
+
+    if (effectiveTheme === 'alazhar') {
+      return {
+        bg: 'bg-[#EEF3EA]',
+        surface: 'bg-[#F7FAF4]',
+        card: 'bg-[#F7FAF4] border-[#3F6B4B]/40',
+        text: 'text-[#16291C]',
+        muted: 'text-[#47614E]',
+        accent: 'text-[#1E5631]',
+        chipActive: 'bg-[#1E5631] text-white',
+        chipIdle: 'bg-[#DFE9DA] text-[#21452C] hover:bg-[#D1DFCB]',
+        primaryBg: 'bg-[#1E5631]',
+      };
+    }
+
+    if (effectiveTheme === 'shamarly') {
+      return {
+        bg: 'bg-[#F7EFDD]',
+        surface: 'bg-[#FCF6E8]',
+        card: 'bg-[#FCF6E8] border-[#B48A3B]/45',
+        text: 'text-[#281F12]',
+        muted: 'text-[#6A5739]',
+        accent: 'text-[#875B12]',
+        chipActive: 'bg-[#7A5210] text-white',
+        chipIdle: 'bg-[#ECE0C4] text-[#4A3A20] hover:bg-[#E1D2AE]',
+        primaryBg: 'bg-[#7A5210]',
+      };
+    }
+
+    if (effectiveTheme === 'andalus') {
+      return {
+        bg: 'bg-[#F2ECDD]',
+        surface: 'bg-[#F8F3E8]',
+        card: 'bg-[#F8F3E8] border-[#1F6A56]/45',
+        text: 'text-[#192822]',
+        muted: 'text-[#4A6258]',
+        accent: 'text-[#125543]',
+        chipActive: 'bg-[#125543] text-white',
+        chipIdle: 'bg-[#E1EBDF] text-[#1D4E40] hover:bg-[#D3E1D1]',
+        primaryBg: 'bg-[#125543]',
       };
     }
 
@@ -988,6 +1113,17 @@ export function Phase1PhoneSimulator({
       }
     },
     [pauseCompetingAudio, shortAdhan, tafsirSpeech]
+  );
+
+  const handlePrayerPrefsChange = useCallback(() => {
+    setPrayerPrefsVersion((v) => v + 1);
+  }, []);
+
+  const handleTriggerAdhanHeadsUp = useCallback(
+    (prayer: string, time: string, muezzin: string, audioUrl?: string) => {
+      playAdhanAlert(prayer, time, muezzin, audioUrl, false);
+    },
+    [playAdhanAlert]
   );
 
   useEffect(() => {
@@ -1623,6 +1759,11 @@ export function Phase1PhoneSimulator({
     (nextReciterId: string) => {
       setSelectedReciterId(nextReciterId);
       repeatConfigRef.current.selectedReciterId = nextReciterId;
+      try {
+        window.localStorage.setItem('rafiq_selected_reciter_v1', nextReciterId);
+      } catch {
+        // ignore storage errors
+      }
       if (isAyahAudioPlaying && playingAyahKey) {
         const [sStr, aStr] = playingAyahKey.split('_');
         const s = Number(sStr);
@@ -1634,6 +1775,20 @@ export function Phase1PhoneSimulator({
     },
     [isAyahAudioPlaying, playSurahAyah, playingAyahKey]
   );
+
+  const toggleFavoriteReciter = useCallback((reciterId: string) => {
+    setFavoriteReciterIds((prev) => {
+      const next = prev.includes(reciterId)
+        ? prev.filter((id) => id !== reciterId)
+        : [reciterId, ...prev];
+      try {
+        window.localStorage.setItem('rafiq_favorite_reciters_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   // Radio Stream player
   const startLiveStream = useCallback(
@@ -2036,6 +2191,7 @@ export function Phase1PhoneSimulator({
       activeScreen !== 'mushaf' ||
       !mushafControlsVisible ||
       showRepeatSheet ||
+      showReciterPicker ||
       showMultiSurahPlayModal ||
       showSurahPickerModal ||
       showPageJumpInput ||
@@ -2056,6 +2212,7 @@ export function Phase1PhoneSimulator({
     mushafControlsVisible,
     mushafControlsTick,
     showRepeatSheet,
+    showReciterPicker,
     showMultiSurahPlayModal,
     showSurahPickerModal,
     showPageJumpInput,
@@ -2071,6 +2228,7 @@ export function Phase1PhoneSimulator({
     if (
       activeScreen !== 'mushaf' ||
       showRepeatSheet ||
+      showReciterPicker ||
       showMultiSurahPlayModal ||
       showSurahPickerModal ||
       showPageJumpInput ||
@@ -2096,6 +2254,7 @@ export function Phase1PhoneSimulator({
   }, [
     activeScreen,
     showRepeatSheet,
+    showReciterPicker,
     showMultiSurahPlayModal,
     showSurahPickerModal,
     showPageJumpInput,
@@ -2104,35 +2263,7 @@ export function Phase1PhoneSimulator({
     tafsirAyah,
   ]);
 
-  const setSafeRepeatRange = useCallback(
-    (start: number, end: number) => {
-      const safeStart = Math.max(1, Math.min(activeRepeatSurahAyahCount, start));
-      const safeEnd = Math.max(safeStart, Math.min(activeRepeatSurahAyahCount, end));
-      setRepeatStartAyah(safeStart);
-      setRepeatEndAyah(safeEnd);
-      setCurrentRepeatCount(0);
-    },
-    [activeRepeatSurahAyahCount]
-  );
-
-  const applyQuickAyahCount = useCallback(
-    (count: number) => {
-      const safeStart = Math.max(1, Math.min(activeRepeatSurahAyahCount, repeatStartAyah));
-      const safeEnd = Math.min(activeRepeatSurahAyahCount, safeStart + count - 1);
-      setRepeatStartAyah(safeStart);
-      setRepeatEndAyah(safeEnd);
-      setCurrentRepeatCount(0);
-    },
-    [activeRepeatSurahAyahCount, repeatStartAyah]
-  );
-
   const isMushafPageOnly = activeScreen === 'mushaf' && !mushafControlsVisible;
-
-  const adjustZoom = useCallback((delta: number) => {
-    setZoomScale((prev) =>
-      Number(Math.min(2.2, Math.max(0.75, prev + delta)).toFixed(2))
-    );
-  }, []);
 
   const turnPageBySwipe = useCallback((deltaX: number) => {
     // RTL Mushaf book gesture: drag right (deltaX > 0) -> next page, drag left -> previous page
@@ -2298,6 +2429,9 @@ export function Phase1PhoneSimulator({
                 }}
                 onOpenSettings={() => setActiveScreen('settings')}
                 onOpenDeveloperInfo={() => setShowDeveloperModal(true)}
+                onOpenWelcome={() => setShowWelcomeSplash(true)}
+                onShareAyahCard={(data) => setShareCardAyah(data)}
+                onOpenWidgetPreview={() => setShowWidgetPreview(true)}
               />
             )}
 
@@ -2424,16 +2558,26 @@ export function Phase1PhoneSimulator({
                     <div
                       className={`${palette.surface} ${palette.text} rounded-xl p-2 shadow-md border border-slate-500/20`}
                     >
-                      <div
-                        className={`flex items-center justify-between px-2 pb-1 text-[10px] ${palette.muted} border-b border-slate-500/15`}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          bumpMushafControlsTimer();
+                          setShowReciterPicker(true);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2 py-1 rounded-lg hover:bg-slate-500/10 text-[10px] border-b border-slate-500/15 transition-colors cursor-pointer`}
+                        title="اضغط لاختيار القارئ من القائمة الكاملة"
                       >
-                        <span className="truncate">
+                        <span className={`truncate font-semibold ${palette.text}`}>
                           القارئ: {MUSHAF_RECITERS.find((r) => r.id === selectedReciterId)?.name}
                         </span>
-                        {playbackSpeed !== 1 && (
-                          <span className={`${palette.accent} font-bold`}>{playbackSpeed}x</span>
-                        )}
-                      </div>
+                        <span className="inline-flex items-center gap-1 shrink-0">
+                          {playbackSpeed !== 1 && (
+                            <span className={`${palette.accent} font-bold`}>{playbackSpeed}x</span>
+                          )}
+                          <span className={`${palette.accent} font-bold`}>تغيير</span>
+                          <ChevronDown className={`w-3.5 h-3.5 ${palette.accent}`} />
+                        </span>
+                      </button>
                       <div className="flex items-center justify-around pt-1.5">
                         {/* 1. Stop */}
                         <button
@@ -2532,22 +2676,17 @@ export function Phase1PhoneSimulator({
                           <Gauge className="w-4 h-4" />
                         </button>
 
-                        {/* 7. Settings / Reciter */}
+                        {/* 7. Open Reciter Picker */}
                         <button
                           type="button"
                           onClick={() => {
                             bumpMushafControlsTimer();
-                            const currentIdx = MUSHAF_RECITERS.findIndex(
-                              (r) => r.id === selectedReciterId
-                            );
-                            const nextReciter =
-                              MUSHAF_RECITERS[(currentIdx + 1) % MUSHAF_RECITERS.length];
-                            handleChangeReciter(nextReciter.id);
+                            setShowReciterPicker(true);
                           }}
                           className={`p-1.5 rounded-lg hover:bg-slate-500/10 ${palette.text} cursor-pointer`}
-                          title="تغيير المقرئ"
+                          title="اختيار القارئ من القائمة"
                         >
-                          <Settings className="w-4 h-4 opacity-85" />
+                          <Mic className="w-4 h-4 opacity-85" />
                         </button>
                       </div>
                     </div>
@@ -2694,6 +2833,12 @@ export function Phase1PhoneSimulator({
                       ? 'bg-[#FAF2DB]'
                       : mushafEdition === 'qalun'
                       ? 'bg-[#F3F8FA]'
+                      : mushafEdition === 'shubah'
+                      ? 'bg-[#F9F3E6]'
+                      : mushafEdition === 'dori' || mushafEdition === 'soosi'
+                      ? 'bg-[#F4F7F1]'
+                      : mushafEdition === 'bazzi' || mushafEdition === 'qunbul'
+                      ? 'bg-[#FAF4EE]'
                       : mushafEdition === 'tajweed-colored'
                       ? 'bg-[#FFFDF7]'
                       : mushafEdition === 'madinah-digital'
@@ -2706,6 +2851,12 @@ export function Phase1PhoneSimulator({
                             ? 'border-[#1B6B52]/75'
                             : mushafEdition === 'qalun'
                             ? 'border-[#1D4E78]/75'
+                            : mushafEdition === 'shubah'
+                            ? 'border-[#8A5A19]/75'
+                            : mushafEdition === 'dori' || mushafEdition === 'soosi'
+                            ? 'border-[#2E6B46]/75'
+                            : mushafEdition === 'bazzi' || mushafEdition === 'qunbul'
+                            ? 'border-[#7C3F2C]/70'
                             : mushafEdition === 'tajweed-colored'
                             ? 'border-[#B43448]/65'
                             : mushafEdition === 'madinah-digital'
@@ -3021,7 +3172,9 @@ export function Phase1PhoneSimulator({
                       ) : (
                         <div
                           className={`space-y-3 ${
-                            mushafEdition === 'warsh' || mushafEdition === 'qalun'
+                            mushafEdition !== 'madinah-scanned' &&
+                            mushafEdition !== 'madinah-digital' &&
+                            mushafEdition !== 'tajweed-colored'
                               ? 'font-amiri'
                               : getFontClassName(fontStyle)
                           }`}
@@ -3045,6 +3198,10 @@ export function Phase1PhoneSimulator({
                                           ? 'border-[#1B6B52]/70 bg-gradient-to-l from-[#1B6B52]/15 via-amber-500/10 to-[#1B6B52]/15'
                                           : mushafEdition === 'qalun'
                                           ? 'border-[#1D4E78]/70 bg-gradient-to-l from-[#1D4E78]/15 via-amber-500/10 to-[#1D4E78]/15'
+                                          : mushafEdition === 'dori' || mushafEdition === 'soosi'
+                                          ? 'border-[#2E6B46]/70 bg-gradient-to-l from-[#2E6B46]/15 via-amber-500/10 to-[#2E6B46]/15'
+                                          : mushafEdition === 'bazzi' || mushafEdition === 'qunbul'
+                                          ? 'border-[#7C3F2C]/70 bg-gradient-to-l from-[#7C3F2C]/15 via-amber-500/10 to-[#7C3F2C]/15'
                                           : 'border-[#9E7B3A]/75 bg-gradient-to-l from-[#9E7B3A]/15 via-[#0B4F44]/10 to-[#9E7B3A]/15'
                                       }`}
                                     >
@@ -3410,6 +3567,24 @@ export function Phase1PhoneSimulator({
                         </button>
                       </div>
 
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = selectedQuickAyah;
+                          setSelectedQuickAyah(null);
+                          setShareCardAyah({
+                            textUthmani: target.textUthmani,
+                            surahLabel: `سورة ${target.surahNameAr} · آية ${toArabicIndic(
+                              target.numberInSurah
+                            )}`,
+                          });
+                        }}
+                        className={`w-full py-2 px-3 rounded-xl border border-[#D8B25C]/50 bg-[#D8B25C]/12 text-[11px] font-bold flex items-center justify-center gap-1.5 ${palette.accent}`}
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>مشاركة الآية كصورة مزخرفة (#رفيق_القرآن)</span>
+                      </button>
+
                       {(() => {
                         const matchCount = countLinkedMutashabihatForAyah(
                           selectedQuickAyah.surahNumber,
@@ -3445,6 +3620,170 @@ export function Phase1PhoneSimulator({
                     </div>
                   </div>
                 )}
+
+                {/* Searchable Reciter Picker Bottom Sheet */}
+                {showReciterPicker && (() => {
+                  const q = reciterSearchQuery.trim();
+                  const favSet = new Set(favoriteReciterIds);
+                  const filtered = MUSHAF_RECITERS.filter((r) => {
+                    if (reciterFilter === 'favorites' && !favSet.has(r.id)) return false;
+                    if (reciterFilter === 'warsh' && !r.name.includes('ورش')) return false;
+                    if (reciterFilter === 'mujawwad' && !r.name.includes('مجود')) return false;
+                    if (reciterFilter === 'muallim' && !r.name.includes('معلم') && !r.name.includes('تعليمي')) return false;
+                    if (reciterFilter === 'hafs' && r.name.includes('ورش')) return false;
+                    if (!q) return true;
+                    return r.name.includes(q);
+                  });
+                  const sorted = [...filtered].sort((a, b) => {
+                    const aFav = favSet.has(a.id) ? 1 : 0;
+                    const bFav = favSet.has(b.id) ? 1 : 0;
+                    return bFav - aFav;
+                  });
+                  const hasBothGroups =
+                    reciterFilter !== 'favorites' &&
+                    sorted.some((r) => favSet.has(r.id)) &&
+                    sorted.some((r) => !favSet.has(r.id));
+                  return (
+                    <div
+                      onClick={() => setShowReciterPicker(false)}
+                      className="absolute inset-0 z-40 bg-black/55 flex flex-col justify-end"
+                    >
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className={`rounded-t-3xl p-4 ${palette.surface} ${palette.text} border-t border-slate-500/20 max-h-[82%] flex flex-col gap-3 shadow-2xl`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm font-bold">اختر القارئ</h3>
+                            <p className={`text-[10px] ${palette.muted}`}>
+                              {MUSHAF_RECITERS.length} قارئاً معتمداً · المفضلة: {favoriteReciterIds.length}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowReciterPicker(false)}
+                            aria-label="إغلاق قائمة القراء"
+                            className="w-8 h-8 rounded-full hover:bg-slate-500/15 flex items-center justify-center cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="relative">
+                          <Search className={`w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 ${palette.muted}`} />
+                          <input
+                            type="text"
+                            value={reciterSearchQuery}
+                            onChange={(e) => setReciterSearchQuery(e.target.value)}
+                            placeholder="ابحث باسم الشيخ..."
+                            className="w-full rounded-xl border border-slate-500/30 bg-transparent pr-8 pl-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-teal-600/40"
+                          />
+                        </div>
+
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                          {(
+                            [
+                              { id: 'all', label: 'الكل' },
+                              {
+                                id: 'favorites',
+                                label:
+                                  favoriteReciterIds.length > 0
+                                    ? `المفضلة (${favoriteReciterIds.length})`
+                                    : 'المفضلة',
+                              },
+                              { id: 'hafs', label: 'حفص' },
+                              { id: 'warsh', label: 'ورش' },
+                              { id: 'mujawwad', label: 'مجود' },
+                              { id: 'muallim', label: 'معلم' },
+                            ] as const
+                          ).map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setReciterFilter(tab.id)}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${
+                                reciterFilter === tab.id ? palette.chipActive : palette.chipIdle
+                              }`}
+                            >
+                              {tab.id === 'favorites' && (
+                                <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                              )}
+                              <span>{tab.label}</span>
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto space-y-1 pr-0.5">
+                          {sorted.length === 0 ? (
+                            <div className={`text-center py-8 text-xs ${palette.muted}`}>
+                              {reciterFilter === 'favorites' && !q
+                                ? 'اضغط على النجمة بجانب أي شيخ لإضافته إلى مفضلتك'
+                                : 'لا يوجد قارئ مطابق للبحث'}
+                            </div>
+                          ) : (
+                            sorted.map((reciter, idx) => {
+                              const isSelected = reciter.id === selectedReciterId;
+                              const isFav = favSet.has(reciter.id);
+                              const prevIsFav = idx > 0 && favSet.has(sorted[idx - 1].id);
+                              return (
+                                <div key={reciter.id}>
+                                  {hasBothGroups && idx === 0 && isFav && (
+                                    <div className="text-[10px] font-bold text-amber-600 dark:text-amber-400 px-2 pt-0.5 pb-1">
+                                      الشيوخ المفضّلون
+                                    </div>
+                                  )}
+                                  {hasBothGroups && !isFav && prevIsFav && (
+                                    <div className={`text-[10px] font-bold ${palette.muted} px-2 pt-2.5 pb-1 border-t border-slate-500/15 mt-1.5`}>
+                                      باقي القراء
+                                    </div>
+                                  )}
+                                  <div
+                                    className={`w-full flex items-center justify-between gap-1.5 rounded-xl px-2 py-1 transition-colors ${
+                                      isSelected
+                                        ? `${palette.primaryBg} text-white font-bold`
+                                        : isFav
+                                        ? 'bg-amber-500/10 hover:bg-amber-500/15'
+                                        : 'hover:bg-slate-500/10'
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        handleChangeReciter(reciter.id);
+                                        setShowReciterPicker(false);
+                                      }}
+                                      className="flex-1 min-w-0 flex items-center justify-between gap-2 px-1 py-1.5 text-right text-xs cursor-pointer"
+                                    >
+                                      <span className="truncate">{reciter.name}</span>
+                                      {isSelected && <Check className="w-4 h-4 shrink-0" />}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleFavoriteReciter(reciter.id)}
+                                      aria-label={isFav ? 'إزالة من المفضلة' : 'إضافة إلى المفضلة'}
+                                      title={isFav ? 'إزالة من المفضلة' : 'إضافة إلى المفضلة'}
+                                      className="p-1.5 rounded-lg hover:bg-black/10 shrink-0 cursor-pointer"
+                                    >
+                                      <Star
+                                        className={`w-4 h-4 ${
+                                          isFav
+                                            ? 'fill-amber-400 text-amber-400'
+                                            : isSelected
+                                            ? 'text-white/75'
+                                            : 'text-slate-400'
+                                        }`}
+                                      />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Advanced Repeat Settings Bottom Sheet Matching Ayah App Screenshot 1 */}
                 {showRepeatSheet && (() => {
@@ -4620,10 +4959,8 @@ export function Phase1PhoneSimulator({
                 palette={palette}
                 showNextPrayerNotif={showNextPrayerNotif}
                 onToggleNextPrayerNotif={setShowNextPrayerNotif}
-                onPrayerPrefsChange={() => setPrayerPrefsVersion((v) => v + 1)}
-                onTriggerAdhanHeadsUp={(prayer, time, muezzin, audioUrl) => {
-                  playAdhanAlert(prayer, time, muezzin, audioUrl, false);
-                }}
+                onPrayerPrefsChange={handlePrayerPrefsChange}
+                onTriggerAdhanHeadsUp={handleTriggerAdhanHeadsUp}
               />
             )}
 
@@ -4753,6 +5090,10 @@ export function Phase1PhoneSimulator({
                 onToggleAutoCache={setAutoCache}
                 dataSaverAudio={dataSaverAudio}
                 onToggleDataSaverAudio={handleToggleDataSaverAudio}
+                selectedReciterId={selectedReciterId}
+                favoriteReciterIds={favoriteReciterIds}
+                reciters={MUSHAF_RECITERS}
+                onChangeReciter={handleChangeReciter}
                 flipToSilence={flipToSilence}
                 onToggleFlipToSilence={setFlipToSilence}
                 flashWithAdhan={flashWithAdhan}
@@ -4835,6 +5176,53 @@ export function Phase1PhoneSimulator({
                   </button>
                 );
               })}
+            </div>
+          )}
+
+          {/* شاشة رسالة الترحيب الافتتاحية بالخلفية الإسلامية (دخول تلقائي) */}
+          {showWelcomeSplash && (
+            <div
+              onClick={() => setShowWelcomeSplash(false)}
+              className="absolute inset-0 z-50 flex items-center justify-center overflow-hidden bg-[#052620] cursor-pointer"
+              dir="rtl"
+            >
+              <img
+                src="/assets/aistudio/image_19c86119.png"
+                alt="خلفية رسالة الترحيب"
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover object-center select-none"
+              />
+              <div className="relative z-10 -mt-3 w-[83%] max-w-[318px] rounded-[26px] bg-[#052620]/84 backdrop-blur-md border-[1.5px] border-[#D8B25C]/75 px-5 py-5 text-center shadow-[0_20px_50px_rgba(0,0,0,0.55)] flex flex-col items-center gap-2.5">
+                <div className="w-[74px] h-[74px] rounded-2xl bg-[#04201B] border-[1.5px] border-[#D8B25C]/80 p-1 shadow-md overflow-hidden">
+                  <AppIcon className="w-full h-full rounded-xl" />
+                </div>
+
+                <h2 className="font-ruqaa text-[32px] leading-tight font-bold text-[#FAF6EC] drop-shadow">
+                  رفيق القرآن
+                </h2>
+
+                <div className="inline-flex items-center justify-center rounded-full bg-[#D8B25C]/18 border border-[#D8B25C]/55 px-3.5 py-1">
+                  <span className="text-[12px] font-bold text-[#FDE68A]">
+                    السلام عليكم ورحمة الله وبركاته
+                  </span>
+                </div>
+
+                <p className="text-[12.5px] leading-relaxed text-[#E6F6F1] font-medium">
+                  أهلاً بك في رحاب القرآن الكريم
+                  <br />
+                  نورٌ للقلب وهدايةٌ في كل وقت
+                </p>
+
+                <div className="mt-1.5 w-36 h-1 rounded-full bg-white/20 overflow-hidden">
+                  <div
+                    className="h-full bg-[#D8B25C] transition-[width] duration-75 ease-linear"
+                    style={{ width: `${welcomeProgress}%` }}
+                  />
+                </div>
+                <span className="text-[10.5px] font-semibold text-[#A7F3D0]">
+                  جاري الدخول تلقائياً... (اضغط للدخول فوراً)
+                </span>
+              </div>
             </div>
           )}
         </div>
@@ -4977,6 +5365,37 @@ export function Phase1PhoneSimulator({
           onClose={() => setShowDeveloperModal(false)}
         />
       )}
+
+      {shareCardAyah && (
+        <AyahShareCardModal
+          ayah={shareCardAyah}
+          onClose={() => setShareCardAyah(null)}
+        />
+      )}
+
+      {showWidgetPreview && (() => {
+        const dailyItem =
+          DAILY_AYAH_REFLECTIONS[getDailyAyahIndex()] ?? DAILY_AYAH_REFLECTIONS[0];
+        const nextEntry =
+          homeFivePrayers.find((p) => p.isNext) ?? homeFivePrayers[0];
+        return (
+          <AndroidWidgetPreviewModal
+            nextPrayerName={homePrayerStatus.nextPrayer.nameAr}
+            nextPrayerTime={nextEntry?.time ?? '--:--'}
+            countdownText={homePrayerStatus.formattedCountdown}
+            savedSurahName={currentPrimarySurah}
+            savedPage={currentPage}
+            dailyAyahText={dailyItem.ayah}
+            dailyAyahSurah={dailyItem.surah}
+            onOpenMushaf={() => {
+              setShowSurahPickerModal(false);
+              setActiveScreen('mushaf');
+            }}
+            onOpenPrayer={() => setActiveScreen('prayer')}
+            onClose={() => setShowWidgetPreview(false)}
+          />
+        );
+      })()}
     </div>
   );
 }

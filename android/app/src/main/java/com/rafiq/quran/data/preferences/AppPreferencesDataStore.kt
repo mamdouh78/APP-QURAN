@@ -85,6 +85,7 @@ class AppPreferencesDataStore @Inject constructor(
         val EVENING_ADHKAR_HOUR = intPreferencesKey("evening_adhkar_hour")
         val EVENING_ADHKAR_MINUTE = intPreferencesKey("evening_adhkar_minute")
         val FAVORITE_AYAHS_JSON = stringPreferencesKey("favorite_ayahs_json")
+        val FAVORITE_QARI_IDS = stringSetPreferencesKey("favorite_qari_ids")
     }
 
     private val favoritesJson = Json { ignoreUnknownKeys = true }
@@ -188,7 +189,8 @@ class AppPreferencesDataStore @Inject constructor(
             mushafEdition = resolvedEdition,
             autoNightModeEnabled = prefs[Keys.AUTO_NIGHT_MODE] ?: false,
             autoNightLuxThreshold = prefs[Keys.AUTO_NIGHT_LUX_THRESHOLD] ?: 25f,
-            favoriteAyahs = decodeFavorites(prefs[Keys.FAVORITE_AYAHS_JSON])
+            favoriteAyahs = decodeFavorites(prefs[Keys.FAVORITE_AYAHS_JSON]),
+            favoriteQariIds = prefs[Keys.FAVORITE_QARI_IDS] ?: emptySet()
         )
     }
 
@@ -216,6 +218,13 @@ class AppPreferencesDataStore @Inject constructor(
 
     suspend fun setSelectedQari(qariId: String) {
         context.dataStore.edit { prefs -> prefs[Keys.SELECTED_QARI_ID] = qariId }
+    }
+
+    suspend fun toggleFavoriteQari(qariId: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITE_QARI_IDS] ?: emptySet()
+            prefs[Keys.FAVORITE_QARI_IDS] = if (qariId in current) current - qariId else current + qariId
+        }
     }
 
     suspend fun setSelectedTafsirBook(bookId: String) {

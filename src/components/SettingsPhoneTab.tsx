@@ -5,7 +5,16 @@ import type { MushafEditionId } from '../utils/mushafStore';
 
 export type { MushafEditionId };
 
-export type PhoneTheme = 'light' | 'eye-comfort' | 'parchment' | 'mint' | 'dark' | 'amoled';
+export type PhoneTheme =
+  | 'light'
+  | 'eye-comfort'
+  | 'parchment'
+  | 'mint'
+  | 'alazhar'
+  | 'shamarly'
+  | 'andalus'
+  | 'dark'
+  | 'amoled';
 export type AppColorTheme =
   | 'teal'
   | 'gold'
@@ -79,6 +88,46 @@ export const APPROVED_MUSHAF_EDITIONS: Array<{
     badge: 'الدار الجماهيرية',
     publisher: 'طبعة الدار الجماهيرية — برواية قالون عن نافع',
     description: 'النص الكامل برواية الإمام قالون عن نافع المدني المعتمدة في ليبيا وتونس.'
+  },
+  {
+    id: 'shubah',
+    name: 'مصحف رواية شعبة عن عاصم',
+    shortLabel: 'رواية شعبة',
+    badge: 'متواترة معتمدة',
+    publisher: 'برواية الإمام شعبة بن عياش عن عاصم الكوفي',
+    description: 'إحدى الروايتين المتواترتين عن الإمام عاصم الكوفي بضبطها المعتمد.'
+  },
+  {
+    id: 'dori',
+    name: 'مصحف رواية الدوري عن أبي عمرو',
+    shortLabel: 'رواية الدوري',
+    badge: 'أبي عمرو البصري',
+    publisher: 'برواية الإمام الدوري عن أبي عمرو البصري',
+    description: 'الرواية المشهورة في السودان وشرق إفريقيا عن الإمام أبي عمرو البصري.'
+  },
+  {
+    id: 'soosi',
+    name: 'مصحف رواية السوسي عن أبي عمرو',
+    shortLabel: 'رواية السوسي',
+    badge: 'أبي عمرو البصري',
+    publisher: 'برواية الإمام السوسي عن أبي عمرو البصري',
+    description: 'الرواية المتواترة الثانية عن الإمام أبي عمرو البصري.'
+  },
+  {
+    id: 'bazzi',
+    name: 'مصحف رواية البزي عن ابن كثير',
+    shortLabel: 'رواية البزي',
+    badge: 'قراءة مكة',
+    publisher: 'برواية الإمام البزي عن ابن كثير المكي',
+    description: 'قراءة أهل مكة المكرمة الموثقة برواية الإمام البزي عن ابن كثير.'
+  },
+  {
+    id: 'qunbul',
+    name: 'مصحف رواية قنبل عن ابن كثير',
+    shortLabel: 'رواية قنبل',
+    badge: 'قراءة مكة',
+    publisher: 'برواية الإمام قنبل عن ابن كثير المكي',
+    description: 'الرواية المتواترة الثانية عن الإمام ابن كثير إمام قراء مكة المكرمة.'
   },
 ];
 
@@ -154,6 +203,10 @@ interface Props {
   onToggleAutoCache: (v: boolean) => void;
   dataSaverAudio?: boolean;
   onToggleDataSaverAudio?: (v: boolean) => void;
+  selectedReciterId?: string;
+  favoriteReciterIds?: string[];
+  reciters?: ReadonlyArray<{ id: string; name: string }>;
+  onChangeReciter?: (id: string) => void;
   flipToSilence: boolean;
   onToggleFlipToSilence: (v: boolean) => void;
   flashWithAdhan?: boolean;
@@ -186,6 +239,9 @@ export const PHONE_THEMES: Array<{
   { id: 'light', label: 'نهاري ناصع', desc: 'إضاءة واضحة', previewClass: 'bg-white border-slate-300' },
   { id: 'parchment', label: 'رق عتيق', desc: 'تراثي دافئ', previewClass: 'bg-[#EFE3C8] border-[#C9A86A]' },
   { id: 'mint', label: 'زمردي هادئ', desc: 'مريح للأعصاب', previewClass: 'bg-[#E9F3EE] border-[#9EC7B5]' },
+  { id: 'alazhar', label: 'مصحف الأزهر', desc: 'طابع مصري أصيل', previewClass: 'bg-[#F2F6EE] border-[#3F6B4B]' },
+  { id: 'shamarly', label: 'مصحف الشمرلي', desc: 'ورق كريمي دافئ', previewClass: 'bg-[#F8F1E1] border-[#B48A3B]' },
+  { id: 'andalus', label: 'المخطوط الأندلسي', desc: 'عاجي بإطار زمردي', previewClass: 'bg-[#F4EEE0] border-[#1F6A56]' },
   { id: 'dark', label: 'ليلي هادئ', desc: 'كحلي داكن', previewClass: 'bg-[#131C26] border-slate-700' },
   { id: 'amoled', label: 'داكن جداً', desc: 'أسود ليلي', previewClass: 'bg-black border-neutral-800' },
 ];
@@ -258,6 +314,10 @@ export function SettingsPhoneTab({
   onToggleAutoCache,
   dataSaverAudio = false,
   onToggleDataSaverAudio,
+  selectedReciterId,
+  favoriteReciterIds = [],
+  reciters,
+  onChangeReciter,
   flipToSilence,
   onToggleFlipToSilence,
   flashWithAdhan = true,
@@ -607,8 +667,53 @@ export function SettingsPhoneTab({
       </div>
 
       {/* ٥. التلاوات والشيوخ والأذان */}
-      <div className={`rounded-xl p-3 border ${palette.card} space-y-2`}>
+      <div className={`rounded-xl p-3 border ${palette.card} space-y-2.5`}>
         <div className="text-xs font-bold">التلاوات والأذان</div>
+
+        {reciters && reciters.length > 0 && onChangeReciter && (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-semibold">القارئ الافتراضي للتلاوة</span>
+              <span className={`text-[10px] ${palette.muted}`}>{reciters.length} قارئاً</span>
+            </div>
+            <select
+              value={selectedReciterId ?? reciters[0].id}
+              onChange={(e) => onChangeReciter(e.target.value)}
+              className="w-full rounded-lg border border-slate-400/40 bg-transparent px-2.5 py-2 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-teal-600/40"
+            >
+              {(() => {
+                const favSet = new Set(favoriteReciterIds);
+                const favs = reciters.filter((r) => favSet.has(r.id));
+                const rest = reciters.filter((r) => !favSet.has(r.id));
+                if (favs.length === 0) {
+                  return reciters.map((r) => (
+                    <option key={r.id} value={r.id} className="text-slate-900 bg-white">
+                      {r.name}
+                    </option>
+                  ));
+                }
+                return (
+                  <>
+                    <optgroup label="الشيوخ المفضّلون" className="text-slate-900 bg-white">
+                      {favs.map((r) => (
+                        <option key={r.id} value={r.id} className="text-slate-900 bg-white">
+                          ★ {r.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="باقي القراء" className="text-slate-900 bg-white">
+                      {rest.map((r) => (
+                        <option key={r.id} value={r.id} className="text-slate-900 bg-white">
+                          {r.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </>
+                );
+              })()}
+            </select>
+          </div>
+        )}
 
         <label className="flex items-center justify-between text-[11px] cursor-pointer">
           <span>التحميل عبر Wi-Fi فقط</span>

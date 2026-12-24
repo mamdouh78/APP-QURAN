@@ -12,10 +12,8 @@ import {
   MapPin,
   Play,
   RefreshCw,
-  RotateCcw,
   Search,
   SlidersHorizontal,
-  Smartphone,
   Square,
   Volume2,
   X,
@@ -254,6 +252,10 @@ export function PrayerPhoneTab({
     }
   }, [manualOffsetDeg]);
 
+  const onPrayerPrefsChangeRef = useRef(onPrayerPrefsChange);
+  onPrayerPrefsChangeRef.current = onPrayerPrefsChange;
+  const isFirstPrefsEffectRef = useRef(true);
+
   useEffect(() => {
     savePrayerPrefs(prefs);
     try {
@@ -264,8 +266,12 @@ export function PrayerPhoneTab({
     } catch {
       // ignore
     }
-    onPrayerPrefsChange?.();
-  }, [prefs, shortTakbirs, flipToSilence, flashWithAdhan, vibrateWithAdhan, onPrayerPrefsChange]);
+    if (isFirstPrefsEffectRef.current) {
+      isFirstPrefsEffectRef.current = false;
+      return;
+    }
+    onPrayerPrefsChangeRef.current?.();
+  }, [prefs, shortTakbirs, flipToSilence, flashWithAdhan, vibrateWithAdhan]);
 
   const previewCutoffTimerRef = useRef<number | null>(null);
   const previewWatchdogTimerRef = useRef<number | null>(null);

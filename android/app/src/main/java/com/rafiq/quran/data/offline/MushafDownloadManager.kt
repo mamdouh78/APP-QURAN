@@ -567,7 +567,16 @@ class MushafDownloadManager @Inject constructor(
             return@withContext basePage
         }
 
-        val slug = if (edition == MushafEdition.WARSH) "ara-quranwarsh" else "ara-quranqaloon"
+        val slug = when (edition) {
+            MushafEdition.WARSH -> "ara-quranwarsh"
+            MushafEdition.QALUN -> "ara-quranqaloon"
+            MushafEdition.SHUBAH -> "ara-quranshouba"
+            MushafEdition.DURI -> "ara-qurandoori"
+            MushafEdition.SOOSI -> "ara-quransoosi"
+            MushafEdition.BAZZI -> "ara-quranbazzi"
+            MushafEdition.QUNBUL -> "ara-quranqumbul"
+            else -> "ara-quranuthmanihaf"
+        }
         if (basePage.ayahs.isNotEmpty()) {
             val surahNumbers = basePage.ayahs.map { it.surahNumber }.distinct()
             val chaptersMap = mutableMapOf<Int, Map<Int, String>>()

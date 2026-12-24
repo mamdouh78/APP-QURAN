@@ -176,9 +176,10 @@ private val FontNotoNaskh by lazy {
 private val FontLateef by lazy {
     FontFamily(Font(R.font.font_lateef, FontWeight.Normal))
 }
-private val FontArefRuqaa by lazy {
+val BrandCalligraphyFontFamily by lazy {
     FontFamily(Font(R.font.font_aref_ruqaa, FontWeight.Normal))
 }
+private val FontArefRuqaa get() = BrandCalligraphyFontFamily
 private val FontElMessiri by lazy {
     FontFamily(Font(R.font.font_el_messiri, FontWeight.Normal))
 }
@@ -357,12 +358,63 @@ fun RafiqTheme(
         outline = Color(0xFF2E2A20)
     )
 
+    val alazharColors = lightColorScheme(
+        primary = Color(0xFF1E5631),
+        onPrimary = Color.White,
+        primaryContainer = Color(0xFFD7E8D8),
+        onPrimaryContainer = Color(0xFF11351D),
+        secondary = Color(0xFF3F6B4B),
+        onSecondary = Color.White,
+        background = Color(0xFFEEF3EA),
+        onBackground = Color(0xFF16291C),
+        surface = Color(0xFFF7FAF4),
+        onSurface = Color(0xFF16291C),
+        surfaceVariant = Color(0xFFE1EBDB),
+        onSurfaceVariant = Color(0xFF47614E),
+        outline = Color(0xFFB3C7AE)
+    )
+
+    val shamarlyColors = lightColorScheme(
+        primary = Color(0xFF7A5210),
+        onPrimary = Color(0xFFFAF6EC),
+        primaryContainer = Color(0xFFEDE0C2),
+        onPrimaryContainer = Color(0xFF493008),
+        secondary = Color(0xFFB48A3B),
+        onSecondary = Color.White,
+        background = Color(0xFFF7EFDD),
+        onBackground = Color(0xFF281F12),
+        surface = Color(0xFFFCF6E8),
+        onSurface = Color(0xFF281F12),
+        surfaceVariant = Color(0xFFECE0C4),
+        onSurfaceVariant = Color(0xFF6A5739),
+        outline = Color(0xFFCBB282)
+    )
+
+    val andalusColors = lightColorScheme(
+        primary = Color(0xFF125543),
+        onPrimary = Color.White,
+        primaryContainer = Color(0xFFD2E6DF),
+        onPrimaryContainer = Color(0xFF0A3227),
+        secondary = Color(0xFF9E7324),
+        onSecondary = Color.White,
+        background = Color(0xFFF2ECDD),
+        onBackground = Color(0xFF192822),
+        surface = Color(0xFFF8F3E8),
+        onSurface = Color(0xFF192822),
+        surfaceVariant = Color(0xFFE1EBDF),
+        onSurfaceVariant = Color(0xFF4A6258),
+        outline = Color(0xFF9EC0B3)
+    )
+
     val colorScheme = when (effectiveMode) {
         AppThemeMode.LIGHT -> lightColors
         AppThemeMode.DARK -> darkColors
         AppThemeMode.AMOLED -> amoledColors
         AppThemeMode.EYE_COMFORT -> eyeComfortSepiaColors
         AppThemeMode.PARCHMENT -> parchmentColors
+        AppThemeMode.ALAZHAR -> alazharColors
+        AppThemeMode.SHAMARLY -> shamarlyColors
+        AppThemeMode.ANDALUS -> andalusColors
         AppThemeMode.MINT -> mintColors
         AppThemeMode.SYSTEM -> if (systemDark) darkColors else lightColors
     }

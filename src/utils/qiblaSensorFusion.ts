@@ -137,8 +137,7 @@ export function computeTiltCompensatedHeading(
   const eny = ey / eNorm;
   const enz = ez / eNorm;
 
-  // متجه الشمال الأفقي N = U × E
-  const nx = uy * enz - uz * eny;
+  // متجه الشمال الأفقي N = U × E (المركبة Y فقط مطلوبة لحساب atan2)
   const ny = uz * enx - ux * enz;
 
   // زاوية أعلى الهاتف (Screen +Y) نسبةً للشمال الأفقي
@@ -169,7 +168,6 @@ export function computeTiltCompensatedDeviceOrientationHeading(
 
   const cA = Math.cos(a);
   const sA = Math.sin(a);
-  const cB = Math.cos(b);
   const sB = Math.sin(b);
   const cG = Math.cos(g);
   const sG = Math.sin(g);
@@ -177,8 +175,6 @@ export function computeTiltCompensatedDeviceOrientationHeading(
   // اتجاه محور الشاشة العلوي (+Y) في الإطار الأرضي الشرقي-الشمالي
   const vx = -cA * sG - sA * sB * cG;
   const vy = -sA * sG + cA * sB * cG;
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const _vz = -cB * cG;
 
   // عندما يكون الهاتف مائلاً بشدة للأمام/الخلف قد يقترب متجه الشاشة من الشاقول، فتظل النسبة atan2 دقيقة
   let compassHeading = Math.atan2(vx, vy) * (180 / Math.PI);

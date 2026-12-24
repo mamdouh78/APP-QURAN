@@ -2,15 +2,15 @@ import { useMemo, useState } from 'react';
 import {
   BookOpen,
   CalendarDays,
-  Check,
   ChevronLeft,
   Compass,
-  Copy,
   Menu,
   Mic,
   Radio,
   Settings,
+  Share2,
   Shuffle,
+  Smartphone,
   Sparkles,
   TrendingUp,
   X,
@@ -62,6 +62,9 @@ interface HomePhoneTabProps {
   onOpenAyahPage: (page: number) => void;
   onOpenSettings: () => void;
   onOpenDeveloperInfo?: () => void;
+  onOpenWelcome?: () => void;
+  onShareAyahCard?: (data: { textUthmani: string; surahLabel: string; reflection?: string }) => void;
+  onOpenWidgetPreview?: () => void;
 }
 
 const FIVE_PRAYERS = [
@@ -98,47 +101,18 @@ export function HomePhoneTab({
   onOpenAyahPage,
   onOpenSettings,
   onOpenDeveloperInfo,
+  onOpenWelcome,
+  onShareAyahCard,
+  onOpenWidgetPreview,
 }: HomePhoneTabProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const dualToday = useMemo(() => getTodayDualDateInfo(), []);
   const defaultDailyIndex = useMemo(() => getDailyAyahIndex(), []);
   const [ayahIndex, setAyahIndex] = useState<number>(defaultDailyIndex);
-  const [copiedAyah, setCopiedAyah] = useState(false);
   const dailyAyah = DAILY_AYAH_REFLECTIONS[ayahIndex] ?? DAILY_AYAH_REFLECTIONS[0];
   const prayerList = fivePrayers && fivePrayers.length === 5 ? fivePrayers : FIVE_PRAYERS;
   const nextPrayerEntry = prayerList.find((p) => p.isNext) ?? prayerList[0];
   const nextPrayerTime = nextPrayerEntry?.time ?? '--:--';
-
-  const handleCopyDailyAyah = async () => {
-    const textToCopy = `﴿${dailyAyah.ayah}﴾ — ${dailyAyah.surah}`;
-    try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(textToCopy);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = textToCopy;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
-      }
-      setCopiedAyah(true);
-      window.setTimeout(() => setCopiedAyah(false), 2000);
-    } catch {
-      const textarea = document.createElement('textarea');
-      textarea.value = textToCopy;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-      setCopiedAyah(true);
-      window.setTimeout(() => setCopiedAyah(false), 2000);
-    }
-  };
 
   const headerColorMap: Record<AppColorTheme, string> = {
     teal: 'bg-[#0B4F44]',
@@ -195,6 +169,69 @@ export function HomePhoneTab({
         trackBg: 'bg-[#CDB98D]/50',
         progressFill: 'bg-[#0B5D4E]',
         divider: 'border-[#B68932]/25',
+      }
+    : effectiveTheme === 'alazhar'
+    ? {
+        canvasBg: 'bg-[#EEF3EA]',
+        headerBg: headerColorMap[colorTheme],
+        headerText: 'text-white',
+        headerSub: 'text-[#DCEAE5]',
+        cardBg: 'bg-[#F7FAF4]',
+        cardHover: 'hover:bg-white',
+        goldBorder: 'border-[#3F6B4B]/45',
+        goldStroke: '#3F6B4B',
+        goldText: 'text-[#2B5A39]',
+        textPrimary: 'text-[#16291C]',
+        textMuted: 'text-[#47614E]',
+        emeraldText: 'text-[#1E5631]',
+        emeraldBg: 'bg-[#1E5631] hover:bg-[#256B3D] text-white',
+        nextPrayerBox: 'bg-[#1E5631]/10 border-[#3F6B4B]/55',
+        prayerBox: 'bg-[#E1EBDB] border-transparent',
+        trackBg: 'bg-[#B9CCB0]/60',
+        progressFill: 'bg-[#1E5631]',
+        divider: 'border-[#3F6B4B]/25',
+      }
+    : effectiveTheme === 'shamarly'
+    ? {
+        canvasBg: 'bg-[#F7EFDD]',
+        headerBg: headerColorMap[colorTheme],
+        headerText: 'text-[#FAF6EC]',
+        headerSub: 'text-[#EFE4CA]',
+        cardBg: 'bg-[#FCF6E8]',
+        cardHover: 'hover:bg-[#FFFDF5]',
+        goldBorder: 'border-[#B48A3B]/55',
+        goldStroke: '#9E7324',
+        goldText: 'text-[#875B12]',
+        textPrimary: 'text-[#281F12]',
+        textMuted: 'text-[#6A5739]',
+        emeraldText: 'text-[#7A5210]',
+        emeraldBg: 'bg-[#7A5210] hover:bg-[#8E6116] text-white',
+        nextPrayerBox: 'bg-[#7A5210]/10 border-[#B48A3B]/55',
+        prayerBox: 'bg-[#ECE0C4] border-transparent',
+        trackBg: 'bg-[#D3BF94]/50',
+        progressFill: 'bg-[#7A5210]',
+        divider: 'border-[#B48A3B]/25',
+      }
+    : effectiveTheme === 'andalus'
+    ? {
+        canvasBg: 'bg-[#F2ECDD]',
+        headerBg: headerColorMap[colorTheme],
+        headerText: 'text-white',
+        headerSub: 'text-[#DCEAE5]',
+        cardBg: 'bg-[#F8F3E8]',
+        cardHover: 'hover:bg-white',
+        goldBorder: 'border-[#1F6A56]/50',
+        goldStroke: '#1F6A56',
+        goldText: 'text-[#165A48]',
+        textPrimary: 'text-[#192822]',
+        textMuted: 'text-[#4A6258]',
+        emeraldText: 'text-[#125543]',
+        emeraldBg: 'bg-[#125543] hover:bg-[#176A54] text-white',
+        nextPrayerBox: 'bg-[#125543]/10 border-[#1F6A56]/55',
+        prayerBox: 'bg-[#E1EBDF] border-transparent',
+        trackBg: 'bg-[#B9CFC6]/60',
+        progressFill: 'bg-[#125543]',
+        divider: 'border-[#1F6A56]/25',
       }
     : effectiveTheme === 'mint'
     ? {
@@ -261,100 +298,75 @@ export function HomePhoneTab({
 
   return (
     <div className={`relative flex-1 overflow-y-auto ${themeTokens.canvasBg}`}>
-      {/* ١) رأس علوي أخضر زمردي داكن بعنوان «رفيق القرآن» وعبارة تعريفية وزر قائمة */}
+      {/* ١) واجهة البداية بالمحراب الإسلامي المذهّب والخط العربي المميز */}
       <header
-        className={`relative overflow-hidden ${themeTokens.headerBg} rounded-b-[24px] px-4 pt-4 pb-5 shadow-sm`}
+        className={`relative overflow-hidden rounded-b-[26px] border-b ${themeTokens.goldBorder} shadow-sm ${
+          isDark ? 'bg-[#0F1722]' : 'bg-[#FAF8F4]'
+        }`}
       >
-        {/* نقوش إسلامية هادئة */}
-        <svg
-          className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.14]"
-          aria-hidden="true"
-        >
-          <defs>
-            <pattern
-              id="rafiq-emerald-rosette"
-              width="52"
-              height="52"
-              patternUnits="userSpaceOnUse"
-            >
-              <circle cx="26" cy="26" r="16" fill="none" stroke="#D4AF37" strokeWidth="1" />
-              <rect
-                x="15"
-                y="15"
-                width="22"
-                height="22"
-                fill="none"
-                stroke="#D4AF37"
-                strokeWidth="0.9"
-                transform="rotate(45 26 26)"
-              />
-              <rect
-                x="15"
-                y="15"
-                width="22"
-                height="22"
-                fill="none"
-                stroke="#D4AF37"
-                strokeWidth="0.8"
-              />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill="url(#rafiq-emerald-rosette)" />
-        </svg>
+        <div className="relative w-full aspect-[16/9] min-h-[212px]">
+          <img
+            src="/assets/aistudio/pngtree-islamic-arch-frame-mosque-architecture-image_20862532_08c42c16.webp"
+            alt="واجهة رفيق القرآن الكريم"
+            referrerPolicy="no-referrer"
+            className={`w-full h-full object-cover object-center select-none ${
+              isDark ? 'brightness-[0.88] contrast-[1.04]' : ''
+            }`}
+          />
 
-        <div className="relative z-10 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => onOpenDeveloperInfo?.()}
-            className="flex items-center gap-2.5 min-w-0 text-right group"
-            title="اضغط لعرض بيانات مُعِدّ التطبيق والدعاء له"
-          >
-            <AppIcon className="w-11 h-11 rounded-xl group-hover:scale-105 transition-transform" />
-            <div className="min-w-0">
-              <h2 className={`text-xl font-bold tracking-tight ${themeTokens.headerText} group-hover:underline`}>
-                رفيق القرآن
-              </h2>
-              <p className={`text-[10.5px] mt-0.5 leading-snug ${themeTokens.headerSub}`}>
-                {dualToday.weekday} · {dualToday.hijriDate}
-                <span className="mx-1 opacity-75">|</span>
-                {dualToday.gregorianDate}
-              </p>
-              <p className={`text-[10px] mt-0.5 underline opacity-85 ${themeTokens.headerSub}`}>
-                بيانات المُعِدّ والدعاء
-              </p>
-            </div>
-          </button>
-
+          {/* زر القائمة في الزاوية العليا اليسرى بعيداً عن الفوانيس والمحراب */}
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
             aria-label="قائمة الأقسام والمظهر"
-            className="min-w-[44px] min-h-[44px] rounded-xl bg-white/10 hover:bg-white/20 border border-[#D4AF37]/40 flex items-center justify-center text-white transition-colors shrink-0"
+            className="absolute top-2.5 left-2.5 z-20 min-w-[40px] min-h-[40px] rounded-xl bg-white/85 hover:bg-white backdrop-blur-sm border border-[#C9A243]/60 flex items-center justify-center text-[#0B4F44] shadow-sm transition-colors"
           >
             <Menu className="w-5 h-5" />
           </button>
-        </div>
 
-        {/* شريط ميعاد أقرب صلاة قادمة بجوار/أسفل التاريخ */}
+          {/* اسم التطبيق المميز والأيقونة والتاريخ داخل قلب المحراب المذهّب */}
+          <button
+            type="button"
+            onClick={() => onOpenDeveloperInfo?.()}
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center px-[26%] pt-5 pb-3 text-center group"
+            title="اضغط لعرض بيانات مُعِدّ التطبيق والدعاء له"
+          >
+            <AppIcon className="w-9 h-9 rounded-xl border border-[#C9A243]/65 shadow-sm group-hover:scale-105 transition-transform" />
+            <h2 className="font-ruqaa text-[25px] leading-tight text-[#0A4B40] mt-1.5 drop-shadow-[0_1px_0_rgba(255,255,255,0.85)] group-hover:opacity-90">
+              رفيق القرآن
+            </h2>
+            <span className="font-amiri text-[11px] font-bold text-[#8A6118] -mt-0.5">
+              الكريم الشامل
+            </span>
+            <span className="mt-1 w-14 h-[1px] bg-gradient-to-r from-transparent via-[#C9A243]/70 to-transparent" />
+            <p className="text-[9.5px] font-semibold text-[#1E3B34] mt-1 leading-tight line-clamp-1">
+              {dualToday.weekday} · {dualToday.hijriDate}
+            </p>
+            <p className="text-[9px] text-[#5F4B26] leading-tight">
+              {dualToday.gregorianDate}
+            </p>
+          </button>
+        </div>
+      </header>
+
+      {/* المحتوى الرئيسي: شريط الصلاة القادمة ثم شبكة الأقسام ثم بطاقة آية وتدبر اليوم */}
+      <div className="p-3.5 space-y-3">
+        {/* شريط ميعاد أقرب صلاة قادمة */}
         <button
           type="button"
           onClick={onOpenPrayer}
-          className="relative z-10 mt-3 w-full rounded-xl bg-white/10 hover:bg-white/15 border border-[#D4AF37]/45 px-3 py-2 flex items-center justify-between gap-2 text-right transition-colors"
+          className={`w-full rounded-xl ${themeTokens.cardBg} ${themeTokens.cardHover} border ${themeTokens.goldBorder} px-3 py-2 flex items-center justify-between gap-2 text-right shadow-sm transition-colors`}
         >
           <span className="inline-flex items-center gap-1.5 min-w-0">
-            <Compass className="w-4 h-4 text-[#E6C567] shrink-0" />
-            <span className={`text-xs font-bold truncate ${themeTokens.headerText}`}>
+            <Compass className={`w-4 h-4 ${themeTokens.goldText} shrink-0`} />
+            <span className={`text-xs font-bold truncate ${themeTokens.textPrimary}`}>
               الصلاة القادمة: {nextPrayerName} · {nextPrayerTime}
             </span>
           </span>
-          <span className="text-[11px] font-bold tabular-nums text-[#F4D57A] shrink-0">
+          <span className={`text-[11px] font-bold tabular-nums ${themeTokens.emeraldText} shrink-0`}>
             متبقي {countdownText}
           </span>
         </button>
-      </header>
-
-      {/* المحتوى الرئيسي: شبكة أيقونات الأقسام بأسمائها ثم بطاقة آية وتدبر اليوم فقط */}
-      <div className="p-3.5 space-y-3">
         {/* شبكة أيقونات أقسام التطبيق بأسمائها ومحتواها */}
         <div className="space-y-2">
           <div className="flex items-center justify-between px-0.5">
@@ -488,29 +500,23 @@ export function HomePhoneTab({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={handleCopyDailyAyah}
-                aria-label="نسخ الآية"
-                title="نسخ الآية"
+                onClick={() =>
+                  onShareAyahCard?.({
+                    textUthmani: dailyAyah.ayah,
+                    surahLabel: dailyAyah.surah,
+                    reflection: dailyAyah.reflection,
+                  })
+                }
+                aria-label="مشاركة الآية كصورة"
+                title="مشاركة الآية كصورة"
                 className={`h-7 px-2.5 rounded-lg border ${themeTokens.goldBorder} ${themeTokens.emeraldText} text-[11px] font-bold inline-flex items-center gap-1 hover:opacity-85 transition-opacity`}
               >
-                {copiedAyah ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>تم النسخ</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>نسخ</span>
-                  </>
-                )}
+                <Share2 className="w-3.5 h-3.5" />
+                <span>صورة</span>
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setCopiedAyah(false);
-                  setAyahIndex((prev) => getRandomAyahIndex(prev));
-                }}
+                onClick={() => setAyahIndex((prev) => getRandomAyahIndex(prev))}
                 aria-label="تبديل الآية"
                 title="آية أخرى"
                 className={`w-7 h-7 rounded-lg border ${themeTokens.goldBorder} ${themeTokens.emeraldText} inline-flex items-center justify-center hover:opacity-85 transition-opacity`}
@@ -588,6 +594,12 @@ export function HomePhoneTab({
                   { label: 'التقويم الهجري والمناسبات', icon: CalendarDays, action: onOpenCalendar },
                   { label: 'إحصائيات القراءة والختمة', icon: TrendingUp, action: onOpenStats },
                   { label: 'أسماء الله الحسنى', icon: Sparkles, action: onOpenAsma },
+                  ...(onOpenWidgetPreview
+                    ? [{ label: 'معاينة ويدجت الشاشة الرئيسية', icon: Smartphone, action: onOpenWidgetPreview }]
+                    : []),
+                  ...(onOpenWelcome
+                    ? [{ label: 'عرض رسالة الترحيب', icon: Sparkles, action: onOpenWelcome }]
+                    : []),
                   { label: 'الإعدادات والخطوط وعن التطبيق', icon: Settings, action: onOpenSettings },
                 ] as const
               ).map((row) => {

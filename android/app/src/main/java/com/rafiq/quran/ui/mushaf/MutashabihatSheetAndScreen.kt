@@ -23,9 +23,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -192,6 +194,7 @@ fun MutashabihatExplorerScreen(
     onOpenMushafPage: (Int) -> Unit
 ) {
     val homePalette = LocalHomePalette.current
+    var isQuizMode by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("الكل") }
 
@@ -259,7 +262,32 @@ fun MutashabihatExplorerScreen(
         }
 
         item {
-            OutlinedTextField(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = !isQuizMode,
+                    onClick = { isQuizMode = false },
+                    label = { Text("الدليل والمقارنة", fontWeight = FontWeight.Bold) },
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = isQuizMode,
+                    onClick = { isQuizMode = true },
+                    label = { Text("اختبار الحفظ السريع", fontWeight = FontWeight.Bold) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        if (isQuizMode) {
+            item {
+                MutashabihatQuickQuizSection(onOpenPage = onOpenMushafPage)
+            }
+        } else {
+            item {
+                OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 modifier = Modifier.fillMaxWidth(),
@@ -461,6 +489,7 @@ private fun MutashabihGroupCard(
                 }
             }
         }
+        }
     }
 }
 
@@ -481,4 +510,189 @@ private fun normalizeArabicForMutashabihatSearch(input: String): String {
     }
     return sb.toString()
 }
+
+@Composable
+private fun MutashabihatQuickQuizSection(
+    onOpenPage: (Int) -> Unit
+) {
+    val homePalette = LocalHomePalette.current
+    val mushafTypography = LocalMushafTypography.current
+    val allGroups = remember { MutashabihatCatalog.groups.filter { it.verses.size >= 2 } }
+    val allSurahNames = remember { allGroups.flatMap { g -> g.verses.map { it.surahNameAr } }.distinct() }
+
+    var roundSeed by remember { mutableStateOf(0) }
+    var selectedAnswer by remember(roundSeed) { mutableStateOf<String?>(null) }
+    var correctCount by remember { mutableStateOf(0) }
+    var answeredCount by remember { mutableStateOf(0) }
+
+    val question = remember(roundSeed) {
+        val group = allGroups.randomOrNull() ?: MutashabihatCatalog.groups.first()
+        val target = group.verses.random()
+        val distractors = allSurahNames.filter { it != target.surahNameAr }.shuffled().take(3)
+        Triple(group, target, (listOf(target.surahNameAr) + distractors).shuffled())
+    }
+    val (group, targetVerse, options) = question
+    val isAnswered = selectedAnswer != null
+    val isCorrect = selectedAnswer == targetVerse.surahNameAr
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, homePalette.goldBorder, RoundedCornerShape(18.dp))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "اختبار تمييز السور والمتشابهات",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "النتيجة: $correctCount / $answeredCount",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = homePalette.goldAccent
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, homePalette.goldBorder, RoundedCornerShape(14.dp))
+            ) {
+                Text(
+                    text = "﴿${targetVerse.textUthmani}﴾",
+                    fontFamily = mushafTypography.fontFamily,
+                    fontSize = 18.sp,
+                    lineHeight = 32.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+
+            Text(
+                text = "في أي سورة ورد هذا الموضع؟",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            options.forEach { surahOption ->
+                val isSelected = selectedAnswer == surahOption
+                val isOptionCorrect = surahOption == targetVerse.surahNameAr
+                val borderColor = when {
+                    !isAnswered -> homePalette.goldBorder
+                    isOptionCorrect -> Color(0xFF10B981)
+                    isSelected -> Color(0xFFEF4444)
+                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                }
+                val bgColor = when {
+                    !isAnswered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                    isOptionCorrect -> Color(0xFF10B981).copy(alpha = 0.16f)
+                    isSelected -> Color(0xFFEF4444).copy(alpha = 0.14f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = bgColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.5.dp, borderColor, RoundedCornerShape(12.dp))
+                        .clickable(enabled = !isAnswered) {
+                            selectedAnswer = surahOption
+                            answeredCount += 1
+                            if (surahOption == targetVerse.surahNameAr) {
+                                correctCount += 1
+                            }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "سورة $surahOption",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (isAnswered && isOptionCorrect) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = Color(0xFF10B981),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isAnswered) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFD97706).copy(alpha = 0.10f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, Color(0xFFD97706).copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (isCorrect) {
+                                "أحسنت! إجابة صحيحة — سورة ${targetVerse.surahNameAr} آية ${targetVerse.ayahNumber}"
+                            } else {
+                                "الصواب: سورة ${targetVerse.surahNameAr} · آية ${targetVerse.ayahNumber}"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isCorrect) Color(0xFF047857) else Color(0xFFB91C1C)
+                        )
+                        Text(
+                            text = "ضابط الحفظ: ${group.hintAr}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { roundSeed += 1 },
+                        modifier = Modifier.weight(1.4f)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("السؤال التالي")
+                    }
+                    OutlinedButton(
+                        onClick = { onOpenPage(targetVerse.page) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("ص ${targetVerse.page}")
+                    }
+                }
+            }
+        }
+    }
+}
+
 
