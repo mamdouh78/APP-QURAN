@@ -203,6 +203,13 @@ interface Props {
   onToggleAutoCache: (v: boolean) => void;
   dataSaverAudio?: boolean;
   onToggleDataSaverAudio?: (v: boolean) => void;
+  autoPlayBismillah?: boolean;
+  onToggleAutoPlayBismillah?: (v: boolean) => void;
+  autoPlayIstiadhah?: boolean;
+  onToggleAutoPlayIstiadhah?: (v: boolean) => void;
+  sleepTimerMinutes?: number;
+  sleepTimerRemainingSec?: number;
+  onSetSleepTimer?: (minutes: number) => void;
   selectedReciterId?: string;
   favoriteReciterIds?: string[];
   reciters?: ReadonlyArray<{ id: string; name: string }>;
@@ -314,6 +321,13 @@ export function SettingsPhoneTab({
   onToggleAutoCache,
   dataSaverAudio = false,
   onToggleDataSaverAudio,
+  autoPlayBismillah = true,
+  onToggleAutoPlayBismillah,
+  autoPlayIstiadhah = false,
+  onToggleAutoPlayIstiadhah,
+  sleepTimerMinutes = 0,
+  sleepTimerRemainingSec = 0,
+  onSetSleepTimer,
   selectedReciterId,
   favoriteReciterIds = [],
   reciters,
@@ -748,6 +762,71 @@ export function SettingsPhoneTab({
               className="accent-teal-700"
             />
           </label>
+        )}
+
+        {onToggleAutoPlayBismillah && (
+          <label className="flex items-center justify-between text-[11px] cursor-pointer py-0.5">
+            <div className="min-w-0 pr-1">
+              <div className="font-semibold">نطق البسملة في بداية كل سورة</div>
+              <div className={`text-[10px] ${palette.muted}`}>تعمل لجميع القراء بصوتهم أو بصوت الشيخ العفاسي عند عدم توفرها (عدا الفاتحة والتوبة)</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={autoPlayBismillah}
+              onChange={(e) => onToggleAutoPlayBismillah(e.target.checked)}
+              className="accent-teal-700"
+            />
+          </label>
+        )}
+
+        {onToggleAutoPlayIstiadhah && (
+          <label className="flex items-center justify-between text-[11px] cursor-pointer py-0.5">
+            <div className="min-w-0 pr-1">
+              <div className="font-semibold">الاستعاذة عند بدء جلسة التلاوة</div>
+              <div className={`text-[10px] ${palette.muted}`}>تعمل لجميع القراء: بصوت ٢١ قارئاً أصلياً وبصوت الشيخ العفاسي لباقي القراء</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={autoPlayIstiadhah}
+              onChange={(e) => onToggleAutoPlayIstiadhah(e.target.checked)}
+              className="accent-teal-700"
+            />
+          </label>
+        )}
+
+        {onSetSleepTimer && (
+          <div className="space-y-1.5 pt-1 border-t border-black/10 dark:border-white/10">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-semibold">مؤقت إيقاف التلاوة (النوم)</span>
+              {sleepTimerRemainingSec > 0 && (
+                <span className={`text-[10px] font-bold tabular-nums ${palette.accent}`}>
+                  متبقٍ {Math.floor(sleepTimerRemainingSec / 60)}:{String(sleepTimerRemainingSec % 60).padStart(2, '0')}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-5 gap-1">
+              {[0, 15, 30, 45, 60].map((min) => {
+                const active = sleepTimerMinutes === min && (min === 0 || sleepTimerRemainingSec > 0);
+                return (
+                  <button
+                    key={min}
+                    type="button"
+                    onClick={() => onSetSleepTimer(min)}
+                    className={`py-1.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                      active
+                        ? `${palette.chipActive} border-transparent`
+                        : `${palette.chipIdle} border-black/10`
+                    }`}
+                  >
+                    {min === 0 ? 'إيقاف' : `${min} د`}
+                  </button>
+                );
+              })}
+            </div>
+            <div className={`text-[9.5px] ${palette.muted}`}>
+              ينخفض الصوت تدريجياً خلال آخر ١٥ ثانية قبل الإيقاف التلقائي.
+            </div>
+          </div>
         )}
 
         <label className="flex items-center justify-between text-[11px] cursor-pointer">

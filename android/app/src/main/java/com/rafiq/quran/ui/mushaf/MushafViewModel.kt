@@ -137,7 +137,8 @@ data class MushafUiState(
     val bookmarks: List<MushafBookmarkEntity> = emptyList(),
     val latestBookmark: MushafBookmarkEntity? = null,
     val isCurrentPageBookmarked: Boolean = false,
-    val bookmarkedAyahKeys: Set<Pair<Int, Int>> = emptySet()
+    val bookmarkedAyahKeys: Set<Pair<Int, Int>> = emptySet(),
+    val sleepTimerRemainingSeconds: Int = 0
 ) {
     val isAutoPlayNextEnabled: Boolean get() = repeatConfig.isAutoPlayNextEnabled
     val repeatMode: RepeatMode get() = repeatConfig.repeatMode
@@ -173,6 +174,11 @@ class MushafViewModel @Inject constructor(
     private val _playingAyahTarget = MutableStateFlow<Pair<Int, Int>?>(null)
     private val _multiSurahPlayOptions = MutableStateFlow<List<PageSurahPlayOption>>(emptyList())
     private val _bringPlayingAyahIntoViewTick = MutableStateFlow(0)
+    private val _sleepTimerRemainingSeconds = MutableStateFlow(0)
+    private var sleepTimerJob: Job? = null
+    private var bismillahPauseJob: Job? = null
+    private var lastTransitionMediaId: String? = null
+    private var sessionPlayedIstiadhah = false
     private val _selectedAyah = MutableStateFlow<MushafPageAyah?>(null)
     private val _loadedTafsir = MutableStateFlow<AyahTafsir?>(null)
     private val _isTafsirLoading = MutableStateFlow(false)
@@ -232,7 +238,8 @@ class MushafViewModel @Inject constructor(
         _favoriteTafsirs,
         bookmarkDao.observeAllBookmarks(),
         _multiSurahPlayOptions,
-        _bringPlayingAyahIntoViewTick
+        _bringPlayingAyahIntoViewTick,
+        _sleepTimerRemainingSeconds
     ) { values ->
         val page = (values[0] as Int).coerceIn(1, 604)
         val fullScreen = values[1] as Boolean
@@ -266,6 +273,7 @@ class MushafViewModel @Inject constructor(
         @Suppress("UNCHECKED_CAST")
         val multiSurahOptions = values[24] as List<PageSurahPlayOption>
         val bringIntoViewTick = values[25] as Int
+        val sleepTimerSec = values[26] as Int
 
         val qari = allQaris.firstOrNull { it.id == prefs.selectedQariId } ?: allQaris.first()
         val filteredQaris = allQaris
@@ -370,7 +378,8 @@ class MushafViewModel @Inject constructor(
             bookmarks = bookmarks,
             latestBookmark = latestBookmark,
             isCurrentPageBookmarked = isCurrentPageBookmarked,
-            bookmarkedAyahKeys = bookmarkedAyahKeys
+            bookmarkedAyahKeys = bookmarkedAyahKeys,
+            sleepTimerRemainingSeconds = sleepTimerSec
         )
     }.stateIn(
         scope = viewModelScope,
@@ -455,12 +464,36 @@ class MushafViewModel @Inject constructor(
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     _isPlaying.value = isPlaying
                     if (isPlaying) {
-                        controller.volume = 1.0f
+                        val rem = _sleepTimerRemainingSeconds.value
+                        if (rem <= 0 || rem > 15) {
+                            controller.volume = 1.0f
+                        }
                         updateActiveAyahFromMediaItem(controller.currentMediaItem)
                     }
                 }
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    val prevId = lastTransitionMediaId
+                    val nextId = mediaItem?.mediaId
+                    lastTransitionMediaId = nextId
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                        prevId != null &&
+                        nextId != null &&
+                        (prevId.contains("_bismillah_") || prevId.contains("_istiadhah_")) &&
+                        !nextId.contains("_bismillah_") &&
+                        !nextId.contains("_istiadhah_")
+                    ) {
+                        val pauseMs = if (prevId.contains("_bismillah_")) 400L else 350L
+                        val gen = playbackGenerationId
+                        bismillahPauseJob?.cancel()
+                        controller.pause()
+                        bismillahPauseJob = viewModelScope.launch {
+                            delay(pauseMs)
+                            if (playbackGenerationId == gen && mediaController === controller) {
+                                controller.play()
+                            }
+                        }
+                    }
                     updateActiveAyahFromMediaItem(mediaItem)
                 }
 
@@ -477,6 +510,14 @@ class MushafViewModel @Inject constructor(
                 override fun onPlayerError(error: PlaybackException) {
                     val mediaItem = controller.currentMediaItem ?: return
                     val mediaId = mediaItem.mediaId
+                    if (mediaId.contains("_bismillah_") || mediaId.contains("_istiadhah_")) {
+                        if (controller.hasNextMediaItem()) {
+                            controller.seekToNextMediaItem()
+                            controller.prepare()
+                            controller.play()
+                        }
+                        return
+                    }
                     val parts = mediaId.split("_")
                     val sNum = parts.getOrNull(parts.size - 2)?.toIntOrNull()
                     val aNum = parts.lastOrNull()?.toIntOrNull()
@@ -969,18 +1010,63 @@ class MushafViewModel @Inject constructor(
             ayahsInSequence
         }
 
-        val items = repeatedPairs.map { (sNum, aNum) ->
-            val sName = allSurahDirectory.firstOrNull { it.number == sNum }?.nameAr ?: "السورة"
-            MediaItem.Builder()
-                .setUri(qari.buildAyahAudioUrl(sNum, aNum, lowDataSaver = useLowDataSaver))
-                .setMediaId("${qari.id}_${sNum}_$aNum")
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle("سورة $sName — آية $aNum")
-                        .setArtist("${qari.nameAr} · ${qari.riwayah.titleAr}")
+        bismillahPauseJob?.cancel()
+        bismillahPauseJob = null
+        val autoBismillah = state.preferences.autoPlayBismillah
+        val autoIstiadhah = state.preferences.autoPlayIstiadhah
+        val istiadhahUrl = qari.buildIstiadhahAudioUrl()
+
+        val items = buildList {
+            if (autoIstiadhah && !sessionPlayedIstiadhah && eachAyahRepeat != -1) {
+                sessionPlayedIstiadhah = true
+                val firstSNum = repeatedPairs.firstOrNull()?.first ?: surahNumber
+                val firstSName = allSurahDirectory.firstOrNull { it.number == firstSNum }?.nameAr ?: "السورة"
+                add(
+                    MediaItem.Builder()
+                        .setUri(istiadhahUrl)
+                        .setMediaId("${qari.id}_istiadhah_${firstSNum}_1")
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle("أعوذ بالله من الشيطان الرجيم — سورة $firstSName")
+                                .setArtist("${qari.nameAr} · ${qari.riwayah.titleAr}")
+                                .build()
+                        )
                         .build()
                 )
-                .build()
+            }
+            var prevPair: Pair<Int, Int>? = null
+            repeatedPairs.forEach { pair ->
+                val (sNum, aNum) = pair
+                val sName = allSurahDirectory.firstOrNull { it.number == sNum }?.nameAr ?: "السورة"
+                // نطق البسملة بصوت نفس القارئ قبل الآية الأولى في جميع السور عدا الفاتحة (1) وبراءة/التوبة (9)
+                if (autoBismillah && aNum == 1 && sNum != 1 && sNum != 9 && pair != prevPair && eachAyahRepeat != -1) {
+                    add(
+                        MediaItem.Builder()
+                            .setUri(qari.buildAyahAudioUrl(1, 1, lowDataSaver = useLowDataSaver))
+                            .setMediaId("${qari.id}_bismillah_${sNum}_1")
+                            .setMediaMetadata(
+                                MediaMetadata.Builder()
+                                    .setTitle("بسم الله الرحمن الرحيم — سورة $sName")
+                                    .setArtist("${qari.nameAr} · ${qari.riwayah.titleAr}")
+                                    .build()
+                            )
+                            .build()
+                    )
+                }
+                add(
+                    MediaItem.Builder()
+                        .setUri(qari.buildAyahAudioUrl(sNum, aNum, lowDataSaver = useLowDataSaver))
+                        .setMediaId("${qari.id}_${sNum}_$aNum")
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle("سورة $sName — آية $aNum")
+                                .setArtist("${qari.nameAr} · ${qari.riwayah.titleAr}")
+                                .build()
+                        )
+                        .build()
+                )
+                prevPair = pair
+            }
         }
 
         val firstTarget = ayahsInSequence.firstOrNull() ?: (surahNumber to startAyah)
@@ -989,6 +1075,7 @@ class MushafViewModel @Inject constructor(
         if (targetPage != null && targetPage != _currentPage.value) {
             jumpToPage(targetPage)
         }
+        lastTransitionMediaId = items.firstOrNull()?.mediaId
         controller.repeatMode = if (eachAyahRepeat == -1) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         controller.stop()
         controller.clearMediaItems()
@@ -1599,16 +1686,53 @@ class MushafViewModel @Inject constructor(
 
     fun stopPlayback() {
         playbackGenerationId += 1
+        bismillahPauseJob?.cancel()
+        bismillahPauseJob = null
+        lastTransitionMediaId = null
+        sessionPlayedIstiadhah = false
         isPlayingContinuationTail = false
         activePlaybackSurah = null
         activePlaybackRange = null
         _multiSurahPlayOptions.value = emptyList()
         mediaController?.apply {
+            volume = 1.0f
             stop()
             clearMediaItems()
         }
         _isPlaying.value = false
         _playingAyahTarget.value = null
+    }
+
+    fun startSleepTimer(minutes: Int) {
+        sleepTimerJob?.cancel()
+        if (minutes <= 0) {
+            _sleepTimerRemainingSeconds.value = 0
+            mediaController?.volume = 1.0f
+            _statusMessage.value = "تم إلغاء مؤقت النوم"
+            return
+        }
+        val totalSeconds = minutes * 60
+        _sleepTimerRemainingSeconds.value = totalSeconds
+        mediaController?.volume = 1.0f
+        _statusMessage.value = "تم ضبط مؤقت النوم على $minutes دقيقة مع خفض تدريجي للصوت"
+        sleepTimerJob = viewModelScope.launch {
+            var remaining = totalSeconds
+            while (remaining > 0) {
+                delay(1000L)
+                remaining -= 1
+                _sleepTimerRemainingSeconds.value = remaining
+                if (remaining in 1..15) {
+                    mediaController?.volume = (remaining / 15f).coerceIn(0.05f, 1.0f)
+                }
+            }
+            _sleepTimerRemainingSeconds.value = 0
+            stopPlayback()
+            _statusMessage.value = "تم إيقاف التلاوة تلقائياً بعد انتهاء مؤقت النوم"
+        }
+    }
+
+    fun cancelSleepTimer() {
+        startSleepTimer(0)
     }
 
     fun jumpToPlayingAyah() {
@@ -1679,6 +1803,14 @@ class MushafViewModel @Inject constructor(
         viewModelScope.launch { preferencesDataStore.setAudioDataSaverEnabled(enabled) }
     }
 
+    fun setAutoPlayBismillah(enabled: Boolean) {
+        viewModelScope.launch { preferencesDataStore.setAutoPlayBismillah(enabled) }
+    }
+
+    fun setAutoPlayIstiadhah(enabled: Boolean) {
+        viewModelScope.launch { preferencesDataStore.setAutoPlayIstiadhah(enabled) }
+    }
+
     fun setThemeMode(mode: AppThemeMode) {
         viewModelScope.launch { preferencesDataStore.setThemeMode(mode) }
     }
@@ -1711,6 +1843,8 @@ class MushafViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        sleepTimerJob?.cancel()
+        bismillahPauseJob?.cancel()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         super.onCleared()
     }

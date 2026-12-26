@@ -55,6 +55,8 @@ class AppPreferencesDataStore @Inject constructor(
         val WIFI_ONLY_DOWNLOAD = booleanPreferencesKey("wifi_only_download")
         val AUTO_CACHE_AFTER_LISTEN = booleanPreferencesKey("auto_cache_after_listen")
         val AUDIO_DATA_SAVER = booleanPreferencesKey("audio_data_saver")
+        val AUTO_PLAY_BISMILLAH = booleanPreferencesKey("auto_play_bismillah")
+        val AUTO_PLAY_ISTIADHAH = booleanPreferencesKey("auto_play_istiadhah")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val HAPTIC_PAGE_TURN = booleanPreferencesKey("haptic_page_turn")
         val AUTO_FULLSCREEN_READ = booleanPreferencesKey("auto_fullscreen_read")
@@ -169,6 +171,8 @@ class AppPreferencesDataStore @Inject constructor(
             wifiOnlyDownload = prefs[Keys.WIFI_ONLY_DOWNLOAD] ?: true,
             autoCacheAfterListen = prefs[Keys.AUTO_CACHE_AFTER_LISTEN] ?: true,
             audioDataSaverEnabled = prefs[Keys.AUDIO_DATA_SAVER] ?: false,
+            autoPlayBismillah = prefs[Keys.AUTO_PLAY_BISMILLAH] ?: true,
+            autoPlayIstiadhah = prefs[Keys.AUTO_PLAY_ISTIADHAH] ?: false,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
             hapticPageTurn = prefs[Keys.HAPTIC_PAGE_TURN] ?: true,
             autoFullScreenOnRead = prefs[Keys.AUTO_FULLSCREEN_READ] ?: false,
@@ -241,6 +245,14 @@ class AppPreferencesDataStore @Inject constructor(
 
     suspend fun setAudioDataSaverEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[Keys.AUDIO_DATA_SAVER] = enabled }
+    }
+
+    suspend fun setAutoPlayBismillah(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.AUTO_PLAY_BISMILLAH] = enabled }
+    }
+
+    suspend fun setAutoPlayIstiadhah(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.AUTO_PLAY_ISTIADHAH] = enabled }
     }
 
     suspend fun setKeepScreenOn(enabled: Boolean) {

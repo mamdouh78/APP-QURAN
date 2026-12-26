@@ -779,6 +779,18 @@ fun SettingsScreen(
                     checked = state.userPrefs.audioDataSaverEnabled,
                     onCheckedChange = viewModel::setAudioDataSaverEnabled
                 )
+                SettingSwitchRow(
+                    title = "نطق البسملة في بداية كل سورة",
+                    subtitle = "تعمل لجميع القراء بصوتهم أو بصوت الشيخ العفاسي عند عدم توفرها (عدا الفاتحة والتوبة)",
+                    checked = state.userPrefs.autoPlayBismillah,
+                    onCheckedChange = viewModel::setAutoPlayBismillah
+                )
+                SettingSwitchRow(
+                    title = "الاستعاذة عند بدء جلسة التلاوة",
+                    subtitle = "تعمل لجميع القراء: بصوت ٢١ قارئاً أصلياً وبصوت الشيخ العفاسي لباقي القراء",
+                    checked = state.userPrefs.autoPlayIstiadhah,
+                    onCheckedChange = viewModel::setAutoPlayIstiadhah
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 

@@ -202,6 +202,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { appPreferences.setAudioDataSaverEnabled(enabled) }
     }
 
+    fun setAutoPlayBismillah(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setAutoPlayBismillah(enabled) }
+    }
+
+    fun setAutoPlayIstiadhah(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setAutoPlayIstiadhah(enabled) }
+    }
+
     fun compressSavedSurahsNow() {
         if (offlineAudioManager.isCompressing.value) return
         viewModelScope.launch {

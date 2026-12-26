@@ -1998,6 +1998,77 @@ fun MushafScreen(
                     )
                 }
 
+                // مؤقت النوم (إيقاف التلاوة مع خفض تدريجي للصوت)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val timerSec = state.sleepTimerRemainingSeconds
+                        if (timerSec > 0) {
+                            Text(
+                                text = "متبقٍ ${timerSec / 60}:${(timerSec % 60).toString().padStart(2, '0')}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.width(1.dp))
+                        }
+                        Text(
+                            text = "مؤقت النوم (خفض تدريجي):",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val timerOptions = listOf(0 to "إيقاف", 15 to "15 د", 30 to "30 د", 45 to "45 د", 60 to "60 د")
+                        timerOptions.forEach { (minutes, label) ->
+                            val isSelected = if (minutes == 0) {
+                                state.sleepTimerRemainingSeconds <= 0
+                            } else {
+                                state.sleepTimerRemainingSeconds > 0 &&
+                                    ((state.sleepTimerRemainingSeconds + 59) / 60) in (minutes - 14)..minutes &&
+                                    minutes == timerOptions.firstOrNull { (m, _) ->
+                                        m > 0 && state.sleepTimerRemainingSeconds <= m * 60
+                                    }?.first
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { viewModel.startSleepTimer(minutes) }
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // خيار: [✓] شغل ما تم اختياره من الآيات فقط
                 Row(
                     modifier = Modifier

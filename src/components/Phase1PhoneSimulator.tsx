@@ -322,6 +322,40 @@ function buildEveryAyahUrl(
   return `https://everyayah.com/data/${folder}/${s3}${a3}.mp3`;
 }
 
+// Verified HTTP-200 reciter-specific Isti'adhah clips on everyayah.com (001000.mp3 / audhubillah.mp3)
+const FALLBACK_BISMILLAH_URL = 'https://everyayah.com/data/Alafasy_128kbps/001001.mp3';
+const FALLBACK_ISTIADHAH_URL = 'https://everyayah.com/data/Alafasy_128kbps/audhubillah.mp3';
+
+const ISTIADHAH_CLIP_BY_RECITER: Record<string, string> = {
+  Alafasy_128kbps: 'audhubillah.mp3',
+  Husary_128kbps: '001000.mp3',
+  Minshawy_Murattal_128kbps: '001000.mp3',
+  Minshawy_Mujawwad_192kbps: '001000.mp3',
+  Abdul_Basit_Murattal_192kbps: '001000.mp3',
+  Abdul_Basit_Mujawwad_128kbps: '001000.mp3',
+  Muhammad_Jibreel_128kbps: '001000.mp3',
+  Ahmed_Neana_128kbps: '001000.mp3',
+  Hudhaify_128kbps: '001000.mp3',
+  'Saood_ash-Shuraym_128kbps': '001000.mp3',
+  'Abdurrahmaan_As-Sudais_192kbps': '001000.mp3',
+  'Yasser_Ad-Dussary_128kbps': '001000.mp3',
+  'Abu_Bakr_Ash-Shaatree_128kbps': '001000.mp3',
+  'Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net': '001000.mp3',
+  Muhammad_Ayyoub_128kbps: '001000.mp3',
+  Ali_Jaber_64kbps: 'audhubillah.mp3',
+  Salah_Al_Budair_128kbps: '001000.mp3',
+  'Abdullaah_3awwaad_Al-Juhaynee_128kbps': '001000.mp3',
+  Abdullah_Basfar_192kbps: '001000.mp3',
+  Salaah_AbdulRahman_Bukhatir_128kbps: '001000.mp3',
+  'warsh/warsh_yassin_al_jazaery_64kbps': '001000.mp3',
+};
+
+function buildIstiadhahUrl(reciterId: string): string {
+  const clip = ISTIADHAH_CLIP_BY_RECITER[reciterId];
+  if (clip) return `https://everyayah.com/data/${reciterId}/${clip}`;
+  return FALLBACK_ISTIADHAH_URL;
+}
+
 export function Phase1PhoneSimulator({
   isDesktopApp = false,
 }: { isDesktopApp?: boolean } = {}) {
@@ -357,6 +391,40 @@ export function Phase1PhoneSimulator({
       // ignore storage errors
     }
   }, []);
+  const [autoPlayBismillah, setAutoPlayBismillah] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('rafiq_auto_bismillah_v1');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const handleToggleAutoPlayBismillah = useCallback((enabled: boolean) => {
+    setAutoPlayBismillah(enabled);
+    try {
+      localStorage.setItem('rafiq_auto_bismillah_v1', enabled ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+  const [autoPlayIstiadhah, setAutoPlayIstiadhah] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('rafiq_auto_istiadhah_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const handleToggleAutoPlayIstiadhah = useCallback((enabled: boolean) => {
+    setAutoPlayIstiadhah(enabled);
+    try {
+      localStorage.setItem('rafiq_auto_istiadhah_v1', enabled ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+  const [sleepTimerMinutes, setSleepTimerMinutes] = useState<number>(0);
+  const [sleepTimerRemainingSec, setSleepTimerRemainingSec] = useState<number>(0);
+  const sleepTimerEndAtRef = useRef<number | null>(null);
   const [flipToSilence, setFlipToSilence] = useState(true);
   const [flashWithAdhan, setFlashWithAdhan] = useState(true);
   const [vibrateWithAdhan, setVibrateWithAdhan] = useState(true);
@@ -571,6 +639,8 @@ export function Phase1PhoneSimulator({
   const ayahAudioRef = useRef<HTMLAudioElement | null>(null);
   const audioPlaybackTokenRef = useRef<number>(0);
   const isPlayingContinuationTailRef = useRef<boolean>(false);
+  const bismillahPauseTimerRef = useRef<number | null>(null);
+  const sessionPlayedIstiadhahRef = useRef<boolean>(false);
   const downloadedPagesRef = useRef<Record<number, MushafPageItem>>({});
   downloadedPagesRef.current = downloadedMushafPages;
 
@@ -645,6 +715,8 @@ export function Phase1PhoneSimulator({
     playSelectedOnly: false,
     selectedReciterId: MUSHAF_RECITERS[0].id as string,
     dataSaverAudio: false,
+    autoPlayBismillah: true,
+    autoPlayIstiadhah: false,
   });
   repeatConfigRef.current = {
     repeatMode,
@@ -661,6 +733,8 @@ export function Phase1PhoneSimulator({
     playSelectedOnly,
     selectedReciterId,
     dataSaverAudio,
+    autoPlayBismillah,
+    autoPlayIstiadhah,
   };
   const pageAyahsRef = useRef<MushafPageAyahItem[]>([]);
   pageAyahsRef.current = pageAyahs;
@@ -918,6 +992,10 @@ export function Phase1PhoneSimulator({
   const pauseCompetingAudio = useCallback(() => {
     audioPlaybackTokenRef.current += 1;
     isPlayingContinuationTailRef.current = false;
+    if (bismillahPauseTimerRef.current !== null) {
+      window.clearTimeout(bismillahPauseTimerRef.current);
+      bismillahPauseTimerRef.current = null;
+    }
     if (ayahAudioRef.current) {
       ayahAudioRef.current.onended = null;
       ayahAudioRef.current.onerror = null;
@@ -1456,9 +1534,14 @@ export function Phase1PhoneSimulator({
       surahNumber: number,
       ayahNumber: number,
       reciterIdOverride?: string,
-      targetPageHint?: number
+      targetPageHint?: number,
+      skipBismillah = false
     ) => {
       const myToken = ++audioPlaybackTokenRef.current;
+      if (bismillahPauseTimerRef.current !== null) {
+        window.clearTimeout(bismillahPauseTimerRef.current);
+        bismillahPauseTimerRef.current = null;
+      }
       tafsirSpeech.stop();
       if (radioAudioRef.current) {
         radioAudioRef.current.pause();
@@ -1473,6 +1556,22 @@ export function Phase1PhoneSimulator({
       const useLowData = repeatConfigRef.current.dataSaverAudio;
       const url = buildEveryAyahUrl(reciter, surahNumber, safeAyah, useLowData);
       const fallbackUrl = buildEveryAyahUrl(reciter, surahNumber, safeAyah, false);
+      const istiadhahUrl = buildIstiadhahUrl(reciter);
+      const shouldPlayIstiadhah =
+        !skipBismillah &&
+        repeatConfigRef.current.autoPlayIstiadhah &&
+        !sessionPlayedIstiadhahRef.current &&
+        Boolean(istiadhahUrl) &&
+        currentAyahRepeatRef.current === 0;
+      const shouldPlayBismillah =
+        !skipBismillah &&
+        repeatConfigRef.current.autoPlayBismillah &&
+        safeAyah === 1 &&
+        surahNumber !== 1 &&
+        surahNumber !== 9 &&
+        currentAyahRepeatRef.current === 0;
+      const bismillahUrl = buildEveryAyahUrl(reciter, 1, 1, useLowData);
+      const bismillahFallbackUrl = buildEveryAyahUrl(reciter, 1, 1, false);
 
       if (!ayahAudioRef.current) {
         ayahAudioRef.current = new Audio();
@@ -1483,25 +1582,122 @@ export function Phase1PhoneSimulator({
       audio.pause();
       audio.currentTime = 0;
 
-      let triedFallback = false;
-      audio.onerror = () => {
+      const startAyahAudio = (autoPlayAfterPrelude = false) => {
         if (audioPlaybackTokenRef.current !== myToken) return;
-        if (!triedFallback && url !== fallbackUrl) {
-          triedFallback = true;
-          prepareAudioForLoudPlayback(audio, fallbackUrl, 'reciter');
-          audio.src = fallbackUrl;
+        let triedFallback = false;
+        audio.onerror = () => {
+          if (audioPlaybackTokenRef.current !== myToken) return;
+          if (!triedFallback && url !== fallbackUrl) {
+            triedFallback = true;
+            prepareAudioForLoudPlayback(audio, fallbackUrl, 'reciter');
+            audio.src = fallbackUrl;
+            audio.play().catch(() => {
+              if (audioPlaybackTokenRef.current === myToken) {
+                setIsAyahAudioPlaying(false);
+              }
+            });
+          } else {
+            setIsAyahAudioPlaying(false);
+          }
+        };
+        prepareAudioForLoudPlayback(audio, url, 'reciter');
+        audio.src = url;
+        audio.playbackRate = repeatConfigRef.current.playbackSpeed || 1.0;
+        audio.onended = handleAyahEnded;
+        if (autoPlayAfterPrelude) {
           audio.play().catch(() => {
             if (audioPlaybackTokenRef.current === myToken) {
               setIsAyahAudioPlaying(false);
             }
           });
-        } else {
-          setIsAyahAudioPlaying(false);
         }
       };
-      prepareAudioForLoudPlayback(audio, url, 'reciter');
-      audio.src = url;
-      audio.playbackRate = repeatConfigRef.current.playbackSpeed || 1.0;
+
+      const startBismillahThenAyah = (autoPlayStart = false) => {
+        if (audioPlaybackTokenRef.current !== myToken) return;
+        let fallbackStage = 0;
+        audio.onerror = () => {
+          if (audioPlaybackTokenRef.current !== myToken) return;
+          if (fallbackStage === 0 && bismillahUrl !== bismillahFallbackUrl) {
+            fallbackStage = 1;
+            prepareAudioForLoudPlayback(audio, bismillahFallbackUrl, 'reciter');
+            audio.src = bismillahFallbackUrl;
+            audio.play().catch(() => {
+              startAyahAudio(true);
+            });
+          } else if (fallbackStage < 2 && audio.src !== FALLBACK_BISMILLAH_URL) {
+            fallbackStage = 2;
+            prepareAudioForLoudPlayback(audio, FALLBACK_BISMILLAH_URL, 'reciter');
+            audio.src = FALLBACK_BISMILLAH_URL;
+            audio.play().catch(() => {
+              startAyahAudio(true);
+            });
+          } else {
+            startAyahAudio(true);
+          }
+        };
+        audio.onended = () => {
+          if (audioPlaybackTokenRef.current !== myToken) return;
+          // Natural 0.4s breath pause between Bismillah and Ayah 1
+          bismillahPauseTimerRef.current = window.setTimeout(() => {
+            bismillahPauseTimerRef.current = null;
+            if (audioPlaybackTokenRef.current !== myToken) return;
+            startAyahAudio(true);
+          }, 400);
+        };
+        prepareAudioForLoudPlayback(audio, bismillahUrl, 'reciter');
+        audio.src = bismillahUrl;
+        audio.playbackRate = repeatConfigRef.current.playbackSpeed || 1.0;
+        if (autoPlayStart) {
+          audio.play().catch(() => {
+            if (audioPlaybackTokenRef.current === myToken) {
+              startAyahAudio(true);
+            }
+          });
+        }
+      };
+
+      const startIstiadhahThenNext = () => {
+        sessionPlayedIstiadhahRef.current = true;
+        let triedAlafasyIstiadhah = istiadhahUrl === FALLBACK_ISTIADHAH_URL;
+        audio.onerror = () => {
+          if (audioPlaybackTokenRef.current !== myToken) return;
+          if (!triedAlafasyIstiadhah) {
+            triedAlafasyIstiadhah = true;
+            prepareAudioForLoudPlayback(audio, FALLBACK_ISTIADHAH_URL, 'reciter');
+            audio.src = FALLBACK_ISTIADHAH_URL;
+            audio.play().catch(() => {
+              if (shouldPlayBismillah) {
+                startBismillahThenAyah(true);
+              } else {
+                startAyahAudio(true);
+              }
+            });
+            return;
+          }
+          if (shouldPlayBismillah) {
+            startBismillahThenAyah(true);
+          } else {
+            startAyahAudio(true);
+          }
+        };
+        audio.onended = () => {
+          if (audioPlaybackTokenRef.current !== myToken) return;
+          bismillahPauseTimerRef.current = window.setTimeout(() => {
+            bismillahPauseTimerRef.current = null;
+            if (audioPlaybackTokenRef.current !== myToken) return;
+            if (shouldPlayBismillah) {
+              startBismillahThenAyah(true);
+            } else {
+              startAyahAudio(true);
+            }
+          }, 350);
+        };
+        prepareAudioForLoudPlayback(audio, istiadhahUrl, 'reciter');
+        audio.src = istiadhahUrl;
+        audio.playbackRate = repeatConfigRef.current.playbackSpeed || 1.0;
+      };
+
       setPlayingAyahKey(key);
       setIsAyahAudioPlaying(true);
 
@@ -1542,7 +1738,7 @@ export function Phase1PhoneSimulator({
         }
       }
 
-      audio.onended = () => {
+      const handleAyahEnded = () => {
         if (audioPlaybackTokenRef.current !== myToken) return;
         const cfg = repeatConfigRef.current;
 
@@ -1708,6 +1904,14 @@ export function Phase1PhoneSimulator({
         }
       };
 
+      if (shouldPlayIstiadhah) {
+        startIstiadhahThenNext();
+      } else if (shouldPlayBismillah) {
+        startBismillahThenAyah();
+      } else {
+        startAyahAudio();
+      }
+
       audio.play().catch(() => {
         if (audioPlaybackTokenRef.current === myToken) {
           setIsAyahAudioPlaying(false);
@@ -1745,18 +1949,81 @@ export function Phase1PhoneSimulator({
   const stopAyahAudio = useCallback(() => {
     audioPlaybackTokenRef.current += 1;
     isPlayingContinuationTailRef.current = false;
+    sessionPlayedIstiadhahRef.current = false;
+    if (bismillahPauseTimerRef.current !== null) {
+      window.clearTimeout(bismillahPauseTimerRef.current);
+      bismillahPauseTimerRef.current = null;
+    }
     if (ayahAudioRef.current) {
       ayahAudioRef.current.onended = null;
       ayahAudioRef.current.onerror = null;
       ayahAudioRef.current.pause();
       ayahAudioRef.current.currentTime = 0;
+      ayahAudioRef.current.volume = 1;
     }
     setIsAyahAudioPlaying(false);
     setPlayingAyahKey(null);
   }, []);
 
+  const handleSetSleepTimer = useCallback(
+    (minutes: number) => {
+      if (minutes <= 0) {
+        sleepTimerEndAtRef.current = null;
+        setSleepTimerMinutes(0);
+        setSleepTimerRemainingSec(0);
+        if (ayahAudioRef.current) {
+          ayahAudioRef.current.volume = 1;
+        }
+        showNotice('تم إلغاء مؤقت إيقاف التلاوة.');
+        return;
+      }
+      const endAt = Date.now() + minutes * 60 * 1000;
+      sleepTimerEndAtRef.current = endAt;
+      setSleepTimerMinutes(minutes);
+      setSleepTimerRemainingSec(minutes * 60);
+      if (ayahAudioRef.current) {
+        ayahAudioRef.current.volume = 1;
+      }
+      showNotice(`تم ضبط مؤقت النوم على ${minutes} دقيقة مع خفض تدريجي للصوت.`);
+    },
+    [showNotice]
+  );
+
+  useEffect(() => {
+    if (sleepTimerMinutes <= 0) return;
+    const id = window.setInterval(() => {
+      const endAt = sleepTimerEndAtRef.current;
+      if (!endAt) return;
+      const remainingMs = endAt - Date.now();
+      const remainingSec = Math.max(0, Math.ceil(remainingMs / 1000));
+      setSleepTimerRemainingSec(remainingSec);
+
+      if (ayahAudioRef.current && remainingSec <= 15 && remainingSec > 0) {
+        ayahAudioRef.current.volume = Math.max(0.05, Math.min(1, remainingSec / 15));
+      }
+
+      if (remainingSec <= 0) {
+        sleepTimerEndAtRef.current = null;
+        setSleepTimerMinutes(0);
+        setSleepTimerRemainingSec(0);
+        stopAyahAudio();
+        showNotice('تم إيقاف التلاوة تلقائياً بعد انتهاء مؤقت النوم.');
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [sleepTimerMinutes, showNotice, stopAyahAudio]);
+
+  useEffect(() => {
+    return () => {
+      if (bismillahPauseTimerRef.current !== null) {
+        window.clearTimeout(bismillahPauseTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleChangeReciter = useCallback(
     (nextReciterId: string) => {
+      sessionPlayedIstiadhahRef.current = false;
       setSelectedReciterId(nextReciterId);
       repeatConfigRef.current.selectedReciterId = nextReciterId;
       try {
@@ -1769,7 +2036,7 @@ export function Phase1PhoneSimulator({
         const s = Number(sStr);
         const a = Number(aStr);
         if (s >= 1 && a >= 1) {
-          void playSurahAyah(s, a, nextReciterId);
+          void playSurahAyah(s, a, nextReciterId, undefined, true);
         }
       }
     },
@@ -2571,6 +2838,11 @@ export function Phase1PhoneSimulator({
                           القارئ: {MUSHAF_RECITERS.find((r) => r.id === selectedReciterId)?.name}
                         </span>
                         <span className="inline-flex items-center gap-1 shrink-0">
+                          {sleepTimerRemainingSec > 0 && (
+                            <span className="rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                              {Math.floor(sleepTimerRemainingSec / 60)}:{String(sleepTimerRemainingSec % 60).padStart(2, '0')}
+                            </span>
+                          )}
                           {playbackSpeed !== 1 && (
                             <span className={`${palette.accent} font-bold`}>{playbackSpeed}x</span>
                           )}
@@ -4066,6 +4338,41 @@ export function Phase1PhoneSimulator({
                           </span>
                         </div>
 
+                        {/* مؤقت النوم (إيقاف تدريجي للتلاوة) */}
+                        <div className="space-y-1.5 pt-1 border-t border-slate-500/15">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className={`font-semibold ${palette.text}`}>
+                              مؤقت النوم (خفض تدريجي للصوت)
+                            </span>
+                            {sleepTimerRemainingSec > 0 && (
+                              <span className={`text-[10px] font-bold tabular-nums ${palette.accent}`}>
+                                متبقٍ {Math.floor(sleepTimerRemainingSec / 60)}:{String(sleepTimerRemainingSec % 60).padStart(2, '0')}
+                              </span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-5 gap-1">
+                            {[0, 15, 30, 45, 60].map((min) => {
+                              const active =
+                                sleepTimerMinutes === min &&
+                                (min === 0 || sleepTimerRemainingSec > 0);
+                              return (
+                                <button
+                                  key={min}
+                                  type="button"
+                                  onClick={() => handleSetSleepTimer(min)}
+                                  className={`py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                                    active
+                                      ? `${palette.primaryBg} text-white border-transparent`
+                                      : `border-slate-500/25 ${palette.text}`
+                                  }`}
+                                >
+                                  {min === 0 ? 'إيقاف' : `${min} د`}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
                         {/* شغل ما تم اختياره من الآيات فقط */}
                         <label className="flex items-center justify-end gap-2 text-xs cursor-pointer py-1">
                           <span className={palette.text}>
@@ -5090,6 +5397,13 @@ export function Phase1PhoneSimulator({
                 onToggleAutoCache={setAutoCache}
                 dataSaverAudio={dataSaverAudio}
                 onToggleDataSaverAudio={handleToggleDataSaverAudio}
+                autoPlayBismillah={autoPlayBismillah}
+                onToggleAutoPlayBismillah={handleToggleAutoPlayBismillah}
+                autoPlayIstiadhah={autoPlayIstiadhah}
+                onToggleAutoPlayIstiadhah={handleToggleAutoPlayIstiadhah}
+                sleepTimerMinutes={sleepTimerMinutes}
+                sleepTimerRemainingSec={sleepTimerRemainingSec}
+                onSetSleepTimer={handleSetSleepTimer}
                 selectedReciterId={selectedReciterId}
                 favoriteReciterIds={favoriteReciterIds}
                 reciters={MUSHAF_RECITERS}

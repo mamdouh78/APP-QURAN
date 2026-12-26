@@ -17,6 +17,7 @@ import {
   Sun,
   TrendingUp,
 } from 'lucide-react';
+import { RajabShabanPanel } from './RajabShabanPanel';
 
 export interface PhonePalette {
   bg: string;
@@ -503,6 +504,8 @@ export function HijriCalendarPhoneTab({
         <Bell className="w-4 h-4" />
         <span>تفعيل التذكير بالمناسبات المباركة</span>
       </button>
+
+      <RajabShabanPanel palette={palette} />
 
       <div className="space-y-2">
         <div className={`text-[11px] font-bold ${palette.accent}`}>

@@ -275,6 +275,35 @@ data class Qari(
         val a = ayahNumber.toString().padStart(3, '0')
         return "https://everyayah.com/data/$folder/$s$a.mp3"
     }
+
+    /** Verified HTTP-200 reciter-specific Isti'adhah clips on everyayah.com, with Alafasy fallback for all remaining reciters */
+    fun buildIstiadhahAudioUrl(): String {
+        val path = when {
+            id == "alafasy_hafs" -> "Alafasy_128kbps/audhubillah.mp3"
+            id.contains("husary") && id != "husary_muallim" -> "Husary_128kbps/001000.mp3"
+            id.contains("minshawi_mojawwad") -> "Minshawy_Mujawwad_192kbps/001000.mp3"
+            id.contains("minshawi") && id != "minshawi_muallim" -> "Minshawy_Murattal_128kbps/001000.mp3"
+            id.contains("abdulbasit_mojawwad") -> "Abdul_Basit_Mujawwad_128kbps/001000.mp3"
+            id == "abdulbasit_murattal" -> "Abdul_Basit_Murattal_192kbps/001000.mp3"
+            id.contains("jibreel") -> "Muhammad_Jibreel_128kbps/001000.mp3"
+            id.contains("ahmed_neana") -> "Ahmed_Neana_128kbps/001000.mp3"
+            id.contains("hudhaify") -> "Hudhaify_128kbps/001000.mp3"
+            id.contains("shuraim") -> "Saood_ash-Shuraym_128kbps/001000.mp3"
+            id.contains("sudais") -> "Abdurrahmaan_As-Sudais_192kbps/001000.mp3"
+            id.contains("dosari") && !id.contains("warsh") -> "Yasser_Ad-Dussary_128kbps/001000.mp3"
+            id.contains("shatri") -> "Abu_Bakr_Ash-Shaatree_128kbps/001000.mp3"
+            id.contains("ajmi") -> "Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net/001000.mp3"
+            id.contains("ayyub") -> "Muhammad_Ayyoub_128kbps/001000.mp3"
+            id.contains("ali_jaber") -> "Ali_Jaber_64kbps/audhubillah.mp3"
+            id.contains("budair") -> "Salah_Al_Budair_128kbps/001000.mp3"
+            id.contains("juhany") -> "Abdullaah_3awwaad_Al-Juhaynee_128kbps/001000.mp3"
+            id.contains("basfar") -> "Abdullah_Basfar_192kbps/001000.mp3"
+            id.contains("bukhatir") -> "Salaah_AbdulRahman_Bukhatir_128kbps/001000.mp3"
+            id == "yassin_warsh" -> "warsh/warsh_yassin_al_jazaery_64kbps/001000.mp3"
+            else -> "Alafasy_128kbps/audhubillah.mp3"
+        }
+        return "https://everyayah.com/data/$path"
+    }
 }
 
 @Serializable
@@ -387,6 +416,8 @@ data class UserPreferences(
     val wifiOnlyDownload: Boolean = true,
     val autoCacheAfterListen: Boolean = true,
     val audioDataSaverEnabled: Boolean = false,
+    val autoPlayBismillah: Boolean = true,
+    val autoPlayIstiadhah: Boolean = false,
     val keepScreenOn: Boolean = true,
     val hapticPageTurn: Boolean = true,
     val autoFullScreenOnRead: Boolean = false,
