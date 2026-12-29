@@ -51,6 +51,9 @@ jobs:
           ALIAS_NAME: ${{ secrets.RELEASE_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+          umask 077
+
           WORKDIR="."
           if [ -f "android/gradlew" ]; then WORKDIR="android"; fi
           echo "workdir=$WORKDIR" >> "$GITHUB_OUTPUT"
@@ -58,17 +61,56 @@ jobs:
           VER_NAME=$(python3 -c 'import json, os; paths=[p for p in ("version.json","android/version.json") if os.path.exists(p)]; print(json.load(open(paths[0]))["versionName"] if paths else "latest")')
           echo "version=$VER_NAME" >> "$GITHUB_OUTPUT"
 
-          mkdir -p "$WORKDIR/app"
-          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$ALIAS_NAME" ]; then
-            echo "$KEYSTORE_B64" | base64 --decode > "$WORKDIR/app/upload-keystore.jks"
-            printf 'storeFile=app/upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
-              "$STORE_PASS" "$ALIAS_NAME" "${KEY_PASS:-$STORE_PASS}" > "$WORKDIR/keystore.properties"
-          elif [ -f "$WORKDIR/app/rafiq-fixed-keystore.p12" ] && [ -f "$WORKDIR/keystore.properties" ]; then
-            echo "Using permanent repository keystore for consistent beta updates."
-          else
-            keytool -genkey -v -keystore "$WORKDIR/app/upload-keystore.jks" -keyalg RSA -keysize 2048 -validity 10000 -alias upload-key -storepass rafiq123456 -keypass rafiq123456 -dname "CN=Rafiq, OU=Quran, O=Dev, L=Cairo, C=EG"
-            printf 'storeFile=app/upload-keystore.jks\nstorePassword=rafiq123456\nkeyAlias=upload-key\nkeyPassword=rafiq123456\n' > "$WORKDIR/keystore.properties"
+          MISSING=""
+          [ -z "$KEYSTORE_B64" ] && MISSING="$MISSING RELEASE_KEYSTORE_BASE64"
+          [ -z "$STORE_PASS" ] && MISSING="$MISSING RELEASE_STORE_PASSWORD"
+          [ -z "$ALIAS_NAME" ] && MISSING="$MISSING RELEASE_KEY_ALIAS"
+          [ -z "$KEY_PASS" ] && MISSING="$MISSING RELEASE_KEY_PASSWORD"
+          if [ -n "$MISSING" ]; then
+            echo "::error::Missing required GitHub Actions secrets:$MISSING"
+            exit 1
           fi
+
+          mkdir -p "$WORKDIR/app"
+          KEYSTORE_PATH="$WORKDIR/app/upload-keystore.p12"
+          PROPS_PATH="$WORKDIR/keystore.properties"
+
+          python3 - "$KEYSTORE_PATH" "$PROPS_PATH" <<'PY'
+          import base64, os, sys
+
+          keystore_path, props_path = sys.argv[1], sys.argv[2]
+          b64_clean = "".join(os.environ["KEYSTORE_B64"].split())
+          try:
+              raw = base64.b64decode(b64_clean, validate=True)
+          except Exception:
+              print("::error::RELEASE_KEYSTORE_BASE64 is not valid Base64.", file=sys.stderr)
+              sys.exit(1)
+
+          if not raw:
+              print("::error::Decoded keystore file is empty.", file=sys.stderr)
+              sys.exit(1)
+
+          with open(keystore_path, "wb") as f:
+              f.write(raw)
+
+          def escape_prop(val: str) -> str:
+              return (
+                  val.replace("\\", "\\\\")
+                  .replace("\r", "\\r")
+                  .replace("\n", "\\n")
+              )
+
+          with open(props_path, "w", encoding="utf-8") as f:
+              f.write("storeFile=app/upload-keystore.p12\n")
+              f.write("storeType=PKCS12\n")
+              f.write(f"storePassword={escape_prop(os.environ['STORE_PASS'])}\n")
+              f.write(f"keyAlias={escape_prop(os.environ['ALIAS_NAME'])}\n")
+              f.write(f"keyPassword={escape_prop(os.environ['KEY_PASS'])}\n")
+          PY
+
+          chmod 600 "$KEYSTORE_PATH" "$PROPS_PATH"
+          keytool -list -storetype PKCS12 -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASS -alias "$ALIAS_NAME" >/dev/null
+          echo "Signing keystore configured and verified (PKCS12, app/upload-keystore.p12)."
 
       - name: Build Beta APK (com.rafiq.quran.beta)
         run: |
@@ -88,6 +130,13 @@ jobs:
           name: RafiqAlQuran-Beta-APK
           path: beta-out/RafiqAlQuran-beta.apk
           retention-days: 14
+
+      - name: Clean up temporary signing files from runner
+        if: always()
+        run: |
+          WORKDIR="${{ steps.keystore.outputs.workdir || '.' }}"
+          if [ -f "android/gradlew" ]; then WORKDIR="android"; fi
+          rm -f "$WORKDIR/app/upload-keystore.p12" "$WORKDIR/keystore.properties"
 
   publish-beta-release:
     runs-on: ubuntu-latest

@@ -57,24 +57,43 @@ android {
             ?.takeIf { it.isNotBlank() }
             ?: props.getProperty("storeFile")?.takeIf { it.isNotBlank() }
         val resolvedStoreFile = resolvedPath?.let { rootProject.file(it) }
-        
+        val resolvedStoreType: String? = System.getenv("RELEASE_STORE_TYPE")
+            ?.takeIf { it.isNotBlank() }
+            ?: props.getProperty("storeType")?.takeIf { it.isNotBlank() }
+            ?: if (
+                resolvedStoreFile != null &&
+                (resolvedStoreFile.name.endsWith(".p12", ignoreCase = true) ||
+                    resolvedStoreFile.name.endsWith(".pfx", ignoreCase = true))
+            ) {
+                "PKCS12"
+            } else {
+                null
+            }
+        val resolvedStorePassword: String? = System.getenv("RELEASE_STORE_PASSWORD")
+            ?.takeIf { it.isNotBlank() }
+            ?: props.getProperty("storePassword")?.takeIf { it.isNotBlank() }
+        val resolvedKeyAlias: String? = System.getenv("RELEASE_KEY_ALIAS")
+            ?.takeIf { it.isNotBlank() }
+            ?: props.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
+        val resolvedKeyPassword: String? = System.getenv("RELEASE_KEY_PASSWORD")
+            ?.takeIf { it.isNotBlank() }
+            ?: props.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+
         create("release") {
             if (resolvedStoreFile != null && resolvedStoreFile.exists()) {
                 storeFile = resolvedStoreFile
-                if (resolvedStoreFile.name.endsWith(".p12", ignoreCase = true)) {
-                    storeType = "PKCS12"
+                if (resolvedStoreType != null) {
+                    storeType = resolvedStoreType
                 }
-                storePassword = System.getenv("RELEASE_STORE_PASSWORD")
-                    ?: props.getProperty("storePassword") ?: "rafiq123456"
-                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
-                    ?: props.getProperty("keyAlias") ?: "upload-key"
-                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
-                    ?: props.getProperty("keyPassword") ?: "rafiq123456"
-            } else {
-                storeFile = rootProject.file("app/upload-keystore.jks")
-                storePassword = "rafiq123456"
-                keyAlias = "upload-key"
-                keyPassword = "rafiq123456"
+                if (resolvedStorePassword != null) {
+                    storePassword = resolvedStorePassword
+                }
+                if (resolvedKeyAlias != null) {
+                    keyAlias = resolvedKeyAlias
+                }
+                if (resolvedKeyPassword != null) {
+                    keyPassword = resolvedKeyPassword
+                }
             }
         }
     }
